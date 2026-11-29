@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { LayoutChangeEvent, StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from "react-native-reanimated";
 import { useLanguage } from "../../../../context/LanguageContext";
@@ -77,10 +77,13 @@ export function WordSearchView({
   hideHints,
 }: EngineViewProps<WordSearchState, WordSearchAction>) {
   const { t } = useLanguage();
-  const { width } = useWindowDimensions();
   const n = state.grid.length;
-  const pad = compact ? spacing.sm : spacing.margin * 2;
-  const cell = n ? Math.floor((Math.min(width, compact ? 400 : 480) - pad) / n) : 0;
+  const outerPad = compact ? 0 : spacing.margin;
+  const [containerWidth, setContainerWidth] = useState(0);
+  const onLayout = (e: LayoutChangeEvent) => setContainerWidth(e.nativeEvent.layout.width);
+  const usableWidth = Math.max(0, containerWidth - outerPad * 2);
+  const boardWidth = Math.min(usableWidth || (compact ? 400 : 480), compact ? 400 : 480);
+  const cell = n ? Math.max(1, Math.floor(boardWidth / n)) : 0;
   const [sel, setSelState] = useState<{ from: Cell; to: Cell } | null>(null);
   const [pending, setPendingState] = useState<Cell | null>(null);
   const startRef = useRef<Cell | null>(null);
@@ -222,10 +225,11 @@ export function WordSearchView({
 
   return (
     <View
+      onLayout={onLayout}
       style={{
         flex: 1,
         alignItems: "center",
-        paddingHorizontal: compact ? 0 : spacing.margin,
+        paddingHorizontal: outerPad,
         gap: compact ? spacing.xs : spacing.md,
         minHeight: 0,
         justifyContent: compact ? "center" : undefined,

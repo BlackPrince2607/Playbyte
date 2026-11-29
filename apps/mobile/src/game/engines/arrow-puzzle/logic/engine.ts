@@ -1,8 +1,9 @@
 import type { EngineEvent, EngineMeta, GameEngine } from "../../../core/engine";
+import type { GameDefinition } from "../../../core/definition";
 import { Json, Result, err, invalid, ok, valid } from "../../../core/types";
 import { interpolate } from "../../../difficulty/controllers";
 import type { DifficultyModel, DimensionSpec } from "../../../difficulty/types";
-import { addBreakdown, applyPct, difficultyMultiplier, streakBonus } from "../../../scoring";
+import { addBreakdown, applyPct, difficultyMultiplier, streakBonus, timeRemainingBonus } from "../../../scoring";
 import { Cell, Dir, arrowCount, generateBoard, isCell, isFree } from "./board";
 
 export type ArrowParams = { size: number; fill: number };
@@ -32,6 +33,8 @@ export type ArrowState = {
   penaltyMs: number;
   /** Wall+penalty ms when the board cleared; null while playing. */
   finishMs: number | null;
+  roundEnd: number;
+  roundLimitMs: number;
   roundOver: boolean;
   level: number;
   breakdown: Record<string, number>;
@@ -46,9 +49,10 @@ export const ARROW_POINTS = 10;
 export const STREAK_STEP = 1;
 export const STREAK_CAP = 5;
 export const CLEAR_BONUS = 40;
+export const TIME_BONUS = 40;
 export const BLOCK_MS = 1000;
-/** Platform score = this minus finish ms, so faster clears rank higher. */
-export const TIME_SCORE_CAP = 180_000;
+
+const DEFAULT_LIMIT_MS = 10_000;
 
 export type ArrowVariation = {
   /** Added to difficulty size before clamping (harder boards). */
@@ -61,7 +65,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 
 
 function isArrowState(x: unknown): x is ArrowState {
   if (!isObj(x) || x.v !== 2 || typeof x.variation !== "string") return false;
-  const nums = ["round", "score", "streak", "bestStreak", "cleared", "attempts", "misses", "total", "cols", "rows", "fill", "lastAt", "roundStart", "penaltyMs", "level"];
+  const nums = ["round", "score", "streak", "bestStreak", "cleared", "attempts", "misses", "total", "cols", "rows", "fill", "lastAt", "roundStart", "penaltyMs", "roundEnd", "roundLimitMs", "level"];
   if (!nums.every((k) => typeof x[k] === "number" && Number.isFinite(x[k] as number))) return false;
   if (typeof x.roundOver !== "boolean" || !Array.isArray(x.cells)) return false;
   if (x.finishMs !== null && (typeof x.finishMs !== "number" || !Number.isFinite(x.finishMs))) return false;
@@ -74,15 +78,23 @@ function isArrowState(x: unknown): x is ArrowState {
   return isObj(x.breakdown);
 }
 
-export function maxArrowScore(): number {
-  // Theoretical ceiling: near-instant clear of a dense 6×6 with full streak + clear bonus.
-  const taps = 36;
-  const per = applyPct(ARROW_POINTS + STREAK_CAP, difficultyMultiplier(1));
-  return taps * per + CLEAR_BONUS + TIME_SCORE_CAP;
+function normalizeArrowState(json: unknown): ArrowState | null {
+  if (isArrowState(json)) return json;
+  if (!isObj(json) || json.v !== 2) return null;
+  const legacy = json as Record<string, unknown>;
+  if (typeof legacy.roundStart !== "number" || typeof legacy.penaltyMs !== "number" || typeof legacy.roundOver !== "boolean") return null;
+  const roundLimitMs = typeof legacy.roundLimitMs === "number" && Number.isFinite(legacy.roundLimitMs) ? Math.max(1, Math.round(legacy.roundLimitMs)) : DEFAULT_LIMIT_MS;
+  const roundEnd =
+    typeof legacy.roundEnd === "number" && Number.isFinite(legacy.roundEnd) ? Math.round(legacy.roundEnd) : Math.round(legacy.roundStart) + roundLimitMs;
+  const next = { ...legacy, roundEnd, roundLimitMs } as ArrowState;
+  return isArrowState(next) ? next : null;
 }
 
-export function finishScore(finishMs: number): number {
-  return Math.max(0, TIME_SCORE_CAP - Math.max(0, Math.round(finishMs)));
+export function maxArrowScore(): number {
+  // Theoretical ceiling: near-instant clear of a dense 6x6 with full streak + clear + time bonus.
+  const taps = 36;
+  const per = applyPct(ARROW_POINTS + STREAK_CAP, difficultyMultiplier(1));
+  return taps * per + CLEAR_BONUS + TIME_BONUS;
 }
 
 export function createArrowEngine(meta: EngineMeta, variations: Record<string, ArrowVariation>): GameEngine<ArrowState, ArrowAction, ArrowParams> {
@@ -92,6 +104,7 @@ export function createArrowEngine(meta: EngineMeta, variations: Record<string, A
     defaultController: "staircase",
   };
   const vOf = (id: string) => variations[id];
+  const roundLimitMs = (def?: GameDefinition) => Math.round(Math.max(1, def?.timeLimitSec ?? DEFAULT_LIMIT_MS / 1000) * 1000);
 
   return {
     meta,
@@ -129,6 +142,8 @@ export function createArrowEngine(meta: EngineMeta, variations: Record<string, A
         roundStart: ctx.now,
         penaltyMs: 0,
         finishMs: null,
+        roundEnd: ctx.now,
+        roundLimitMs: roundLimitMs(ctx.def),
         roundOver: false,
         level: ctx.def.difficulty.start,
         breakdown: {},
@@ -156,6 +171,8 @@ export function createArrowEngine(meta: EngineMeta, variations: Record<string, A
         roundStart: now,
         penaltyMs: 0,
         finishMs: null,
+        roundEnd: now + s.roundLimitMs,
+        roundLimitMs: s.roundLimitMs,
         roundOver: false,
         level,
       };
@@ -203,7 +220,7 @@ export function createArrowEngine(meta: EngineMeta, variations: Record<string, A
       if (clearedBoard) {
         finishMs = Math.max(0, now - s.roundStart) + s.penaltyMs;
         clearBonus = CLEAR_BONUS;
-        timePts = finishScore(finishMs);
+        timePts = timeRemainingBonus(s.roundEnd - now - s.penaltyMs, s.roundLimitMs, TIME_BONUS);
         roundOver = true;
         events.push({ name: "arrow_board", props: { finishMs, penaltyMs: s.penaltyMs } });
       }
@@ -236,7 +253,19 @@ export function createArrowEngine(meta: EngineMeta, variations: Record<string, A
       };
     },
 
-    tick(s) {
+    tick(s, { now }) {
+      if (!s.roundOver && now >= s.roundEnd) {
+        return {
+          state: {
+            ...s,
+            roundOver: true,
+            streak: 0,
+            lastAt: now,
+          },
+          outcome: { correct: false, responseMs: Math.max(0, now - s.lastAt), mistakes: 1 },
+          events: [{ name: "arrow_timeout", props: { left: arrowCount(s.cells) } }],
+        };
+      }
       return { state: s };
     },
 
@@ -249,7 +278,7 @@ export function createArrowEngine(meta: EngineMeta, variations: Record<string, A
       totalRounds: 1,
       score: s.score,
       streak: s.streak,
-      deadline: undefined,
+      deadline: s.roundOver ? undefined : s.roundEnd,
     }),
 
     result: (s) => ({
@@ -269,7 +298,8 @@ export function createArrowEngine(meta: EngineMeta, variations: Record<string, A
     serialize: (s) => s as unknown as Json,
 
     restore(json): Result<ArrowState> {
-      return isArrowState(json) ? ok(json) : err("arrow_puzzle: invalid saved state");
+      const state = normalizeArrowState(json);
+      return state ? ok(state) : err("arrow_puzzle: invalid saved state");
     },
   };
 }

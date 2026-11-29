@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { createRng } from "../../../core/rng";
+import { timeRemainingBonus } from "../../../scoring";
 import { definition, playHeadless, runConformance } from "../../../testing/harness";
 import { arrowMeta } from "../meta";
 import { arrowEngine } from "./arrowPuzzle";
 import { Cell, arrowCount, generateBoard, isFree, solvable } from "./board";
-import { ArrowAction, ArrowState, BLOCK_MS, CLEAR_BONUS, TIME_SCORE_CAP, finishScore, maxArrowScore } from "./engine";
+import { ArrowAction, ArrowState, BLOCK_MS, CLEAR_BONUS, TIME_BONUS, maxArrowScore } from "./engine";
 
 const solver = (s: ArrowState): ArrowAction | null => {
   if (s.roundOver || !s.cells.length) return null;
@@ -27,10 +28,10 @@ for (const v of arrowMeta.variations) {
   });
 }
 
-const opened = (variation: string, seed = "rules") =>
+const opened = (variation: string, seed = "rules", timeLimitSec = variation === "s25" ? 12 : 10) =>
   playHeadless({
     engine: arrowEngine,
-    definition: definition({ engine: "arrow_puzzle", variation }),
+    definition: definition({ engine: "arrow_puzzle", variation, timeLimitSec }),
     pickAction: () => null,
     stopAfter: 0,
     seed,
@@ -49,16 +50,16 @@ describe("arrow boards", () => {
 });
 
 describe("arrow rules", () => {
-  it("opens a stopwatch run with no countdown deadline", () => {
+  it("opens a timed run with a board deadline", () => {
     const s = opened("s20");
     assert.equal(s.finishMs, null);
     assert.equal(s.penaltyMs, 0);
     assert.ok(s.total > 0);
     assert.equal(s.total, arrowCount(s.cells));
-    assert.equal(arrowEngine.progress(s).deadline, undefined);
+    assert.equal(arrowEngine.progress(s).deadline, s.roundEnd);
     assert.equal(arrowEngine.progress(s).totalRounds, 1);
     assert.equal(arrowEngine.maxScore(definition({ engine: "arrow_puzzle", variation: "s20" })), maxArrowScore());
-    assert.equal(finishScore(12_345), TIME_SCORE_CAP - 12_345);
+    assert.equal(s.roundLimitMs, 10_000);
   });
 
   it("sends a clear arrow and frees whatever was behind it", () => {
@@ -97,7 +98,7 @@ describe("arrow rules", () => {
     assert.equal(arrowCount(cleared.state.cells), 0);
     assert.equal(cleared.state.finishMs, at - board.roundStart + BLOCK_MS);
     assert.equal(cleared.state.breakdown.clear, CLEAR_BONUS);
-    assert.equal(cleared.state.breakdown.speed, finishScore(cleared.state.finishMs!));
+    assert.equal(cleared.state.breakdown.speed, timeRemainingBonus(board.roundEnd - at - BLOCK_MS, board.roundLimitMs, TIME_BONUS));
     assert.equal(arrowEngine.status(cleared.state), "gameOver");
     const result = arrowEngine.result(cleared.state);
     assert.equal(result.breakdown?.finishMs, cleared.state.finishMs);
@@ -109,11 +110,15 @@ describe("arrow rules", () => {
     assert.ok(s.cols >= 4 && s.cols <= 6);
   });
 
-  it("tick never times out a stopwatch run", () => {
+  it("times out when the board deadline expires", () => {
     const s = opened("s25");
-    const waiting = arrowEngine.tick(s, { now: s.roundStart + 60_000, rng: createRng("wait") });
+    assert.equal(s.roundLimitMs, 12_000);
+    const waiting = arrowEngine.tick(s, { now: s.roundEnd - 1, rng: createRng("wait") });
     assert.equal(waiting.state.roundOver, false);
-    assert.equal(waiting.state, s);
+
+    const timedOut = arrowEngine.tick(s, { now: s.roundEnd, rng: createRng("late") });
+    assert.equal(timedOut.state.roundOver, true);
+    assert.equal(arrowEngine.status(timedOut.state), "gameOver");
   });
 
   it("rejects taps on empty cells", () => {
