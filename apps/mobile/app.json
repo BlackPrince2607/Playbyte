@@ -64,7 +64,6 @@
         {
           "icon": "./assets/icon.png",
           "color": "#C6FF5C",
-          "defaultChannel": "streak-reminders",
           "sounds": []
         }
       ],

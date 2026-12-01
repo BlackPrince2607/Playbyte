@@ -1,3 +1,39 @@
+const { withAndroidManifest } = require("@expo/config-plugins");
+
+const FCM_CHANNEL_META = "com.google.firebase.messaging.default_notification_channel_id";
+const FCM_DEFAULT_CHANNEL = "streak-reminders";
+
+/**
+ * expo-notifications and @react-native-firebase/messaging both declare
+ * default_notification_channel_id; without tools:replace the manifest merger fails.
+ */
+function withFcmDefaultChannel(config) {
+  return withAndroidManifest(config, (cfg) => {
+    const manifest = cfg.modResults.manifest;
+    manifest.$ = manifest.$ ?? {};
+    if (!manifest.$["xmlns:tools"]) {
+      manifest.$["xmlns:tools"] = "http://schemas.android.com/tools";
+    }
+    const app = manifest.application?.[0];
+    if (!app) return cfg;
+    app["meta-data"] = app["meta-data"] ?? [];
+    const existing = app["meta-data"].find((m) => m.$?.["android:name"] === FCM_CHANNEL_META);
+    if (existing) {
+      existing.$["android:value"] = FCM_DEFAULT_CHANNEL;
+      existing.$["tools:replace"] = "android:value";
+    } else {
+      app["meta-data"].push({
+        $: {
+          "android:name": FCM_CHANNEL_META,
+          "android:value": FCM_DEFAULT_CHANNEL,
+          "tools:replace": "android:value",
+        },
+      });
+    }
+    return cfg;
+  });
+}
+
 /**
  * Extends app.json. Internal preview APKs are sideloaded onto real phones, so they ship arm64-v8a
  * only instead of a universal 4-ABI APK. Production uses an AAB, where Play splits per ABI itself.
@@ -15,6 +51,7 @@ module.exports = ({ config }) => {
   if (!plugins.includes("expo-localization")) {
     plugins.push("expo-localization");
   }
+  plugins.push(withFcmDefaultChannel);
   // Image + caption shares (result / moment cards) need EXTRA_TEXT alongside the PNG.
   // Plugin requires props — bare "react-native-share" crashes on props.android.
   const hasSharePlugin = plugins.some((p) => (Array.isArray(p) ? p[0] : p) === "react-native-share");
