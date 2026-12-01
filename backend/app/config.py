@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     # Kill switch for online Quick Match / live sync (M11–M12).
     online_matchmaking_enabled: bool = True
 
+    # Firebase Cloud Messaging HTTP v1 (native FCM; not Expo Push).
+    fcm_project_id: str = ""
+    # Raw service-account JSON string, or absolute path to the JSON file.
+    fcm_service_account_json: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

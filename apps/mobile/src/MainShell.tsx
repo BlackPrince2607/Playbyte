@@ -60,6 +60,7 @@ import {
   trackScreen,
 } from "./lib/analytics";
 import { getGamesCompletedLifetime, markDay0AppointmentShown, shouldShowDay0Appointment } from "./lib/retentionStorage";
+import { ensureFcmPushRegistration, startFcmTokenRefreshListener } from "./lib/pushTokens";
 import { startStreakReminderListener } from "./lib/streakReminders";
 import { useFriendInvite } from "./lib/useFriendInvite";
 import { colors, spacing } from "./theme/colors";
@@ -232,6 +233,12 @@ export function MainShell() {
     if (!ready) return;
     return startStreakReminderListener();
   }, [ready]);
+
+  useEffect(() => {
+    if (!ready || !isSignedIn) return;
+    void ensureFcmPushRegistration();
+    return startFcmTokenRefreshListener();
+  }, [ready, isSignedIn]);
 
   // Once the app is up: start analytics, retry plays that failed to submit and offer to resume an interrupted game.
   useEffect(() => {

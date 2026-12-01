@@ -2,7 +2,7 @@
   "expo": {
     "name": "MAJA",
     "slug": "maja",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "scheme": "maja",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
@@ -16,7 +16,8 @@
     },
     "android": {
       "package": "app.maja.mobile",
-      "versionCode": 11,
+      "versionCode": 12,
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -65,6 +66,15 @@
           "color": "#C6FF5C",
           "defaultChannel": "streak-reminders",
           "sounds": []
+        }
+      ],
+      "@react-native-firebase/app",
+      [
+        "@react-native-firebase/messaging",
+        {
+          "android": {
+            "notificationColor": "#C6FF5C"
+          }
         }
       ],
       [

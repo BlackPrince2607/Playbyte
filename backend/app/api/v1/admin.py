@@ -20,6 +20,8 @@ from app.infrastructure.postgres.models import (
     ContentWindow,
     MiniGame,
     Moment,
+    NotificationDelivery,
+    PushToken,
     Report,
 )
 from app.infrastructure.storage.objects import get_object_storage
@@ -29,6 +31,7 @@ from app.modules.content.service import upsert_items, upsert_pack
 from app.modules.content.validation import validate_items
 from app.modules.feed.insights import moment_performance, summarize_for_agent
 from app.modules.feed.service import media_url, tags_for_moments
+from app.modules.notifications.fcm import fcm_configured, send_fcm_notification
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -377,3 +380,72 @@ async def patch_game(
     if g:
         g.status = body.status
     return {"ok": True}
+
+
+class PushTestIn(BaseModel):
+    title: str = "MAJA"
+    body: str = "Test notification"
+    userId: UUID | None = None
+    token: str | None = None
+    data: dict[str, str] | None = None
+
+
+@router.post("/push/test")
+async def push_test(
+    body: PushTestIn,
+    session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_admin),
+) -> dict:
+    """Smoke-test native FCM delivery to a device token or a user's stored tokens."""
+    if not fcm_configured():
+        raise AppError("fcm_not_configured", "FCM_PROJECT_ID / FCM_SERVICE_ACCOUNT_JSON not set.", 503)
+
+    tokens: list[str] = []
+    if body.token:
+        tokens = [body.token.strip()]
+    elif body.userId:
+        rows = (
+            await session.scalars(select(PushToken).where(PushToken.user_id == body.userId))
+        ).all()
+        tokens = [r.token for r in rows]
+    else:
+        raise AppError("invalid_request", "Provide token or userId.", 422)
+
+    if not tokens:
+        raise AppError("not_found", "No push tokens found.", 404)
+
+    results = []
+    for token in tokens:
+        result = await send_fcm_notification(
+            token=token,
+            title=body.title,
+            body=body.body,
+            data=body.data,
+        )
+        if body.userId is not None:
+            session.add(
+                NotificationDelivery(
+                    user_id=body.userId,
+                    event_key="admin.push_test",
+                    status="sent" if result.ok else "failed",
+                    sent_at=datetime.now(UTC) if result.ok else None,
+                )
+            )
+        results.append(
+            {
+                "ok": result.ok,
+                "messageName": result.message_name,
+                "error": result.error,
+                "statusCode": result.status_code,
+            }
+        )
+
+    session.add(
+        AuditLog(
+            actor_id=actor.user_id,
+            action="push.test",
+            resource="push_tokens",
+            resource_id=str(body.userId or "token"),
+        )
+    )
+    return {"sent": sum(1 for r in results if r["ok"]), "results": results}

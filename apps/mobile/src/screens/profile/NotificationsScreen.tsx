@@ -9,6 +9,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { peekPrefs, readPrefs, writePrefs } from "../../lib/profileCache";
 import { isStreakReminderEnabled, setStreakReminderEnabled } from "../../lib/retentionStorage";
+import { ensureFcmPushRegistration } from "../../lib/pushTokens";
 import {
   disableStreakReminder,
   enableStreakReminder,
@@ -86,6 +87,8 @@ export function NotificationsScreen({ onBack, onSignIn }: Props) {
           setStreakReminderOn(false);
           await setStreakReminderEnabled(false);
           setStreakError(t("reminderPermissionDenied"));
+        } else {
+          void ensureFcmPushRegistration();
         }
       } else {
         await disableStreakReminder();

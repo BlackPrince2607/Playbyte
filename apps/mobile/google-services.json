@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "125263414573",
+    "project_id": "maja-b8d59",
+    "storage_bucket": "maja-b8d59.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:125263414573:android:ab0dd8f408db58f5c83fa4",
+        "android_client_info": {
+          "package_name": "app.maja.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyARFRrDwzY5Uy_Y3xrgnqEwbTP91tQTbK4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
