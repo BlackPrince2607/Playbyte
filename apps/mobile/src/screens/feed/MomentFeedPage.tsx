@@ -7,6 +7,7 @@ import { ActionRail } from "../../components/ActionRail";
 import { AnswerButton } from "../../components/AnswerButton";
 import { CommentsSheet } from "../../components/CommentsSheet";
 import { TimerPill } from "../../components/MajaLogo";
+import { ScreenLoading } from "../../components/ScreenLoading";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { displayCopy } from "../../lib/displayLang";
@@ -404,6 +405,11 @@ export function MomentFeedPage({ item, height, isActive, onSignIn }: Props) {
           ) : (
             <View style={styles.list}>{local.options.map((o) => renderOption(o, false))}</View>
           )}
+          {picking && !showResults ? (
+            <View style={styles.submitOverlay} pointerEvents="none">
+              <ScreenLoading label={t("submitting")} style={{ flex: 0, backgroundColor: "transparent" }} />
+            </View>
+          ) : null}
         </View>
 
         <ActionRail
@@ -493,6 +499,13 @@ const styles = StyleSheet.create({
     height: 128,
     borderRadius: 64,
     backgroundColor: "rgba(255,77,141,0.12)",
+  },
+  submitOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(29,16,19,0.55)",
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 2,
   },
   promptBlock: { flexShrink: 1, minHeight: 0, marginBottom: 36 },
   promptImage: {

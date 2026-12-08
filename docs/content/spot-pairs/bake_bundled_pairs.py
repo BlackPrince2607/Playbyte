@@ -315,6 +315,16 @@ def _is_neon_hsv(h: float, s: float, v: float) -> bool:
     return 0.45 < h < 0.55
 
 
+def _is_dirt_smudge_hsv(h: float, s: float, v: float) -> bool:
+    """Brown/rust/mud patches — read as cache corruption, not intentional game diffs."""
+    if v < 0.12 or v > 0.72:
+        return False
+    if s < 0.18 or s > 0.85:
+        return False
+    # Red-brown through ochre.
+    return h <= 0.10 or h >= 0.92
+
+
 def edit_looks_like_blotch(before: Image.Image, after: Image.Image, pts: list[tuple[int, int]]) -> bool:
     """Reject flat rectangular fills / neon patches that read as stamps, not object edits."""
     changed = changed_pixels(before, after, pts)
@@ -330,13 +340,20 @@ def edit_looks_like_blotch(before: Image.Image, after: Image.Image, pts: list[tu
         return True
     pa, pb = before.load(), after.load()
     neon = 0
+    dirt = 0
     for x, y in changed[::2]:
         for c in (pa[x, y], pb[x, y]):
             h, s, v = colorsys.rgb_to_hsv(c[0] / 255.0, c[1] / 255.0, c[2] / 255.0)
             if _is_neon_hsv(h, s, v):
                 neon += 1
                 break
+            if _is_dirt_smudge_hsv(h, s, v):
+                dirt += 1
+                break
     if neon > max(10, len(changed) // 10):
+        return True
+    # Hue-shifted nebula blobs often land as rusty rectangles — reject them.
+    if dirt > max(8, len(changed) // 12):
         return True
     return False
 
@@ -418,6 +435,40 @@ def curated_desk_pair(base: Image.Image) -> tuple[Image.Image, Image.Image]:
     ]
     for x, y in steam:
         rp[x, y] = rp[clamp(x + 14, 0, W - 1), clamp(y + 10, 0, H - 1)]
+
+    return left, right
+
+
+def curated_milky_pair(base: Image.Image) -> tuple[Image.Image, Image.Image]:
+    """
+    Hand-authored Milky Way diffs: recolour moon + stars only.
+    Avoids nebula hue-smears / erase ghosts that read as cache corruption.
+    """
+    left = base.copy()
+    right = base.copy()
+    lp, rp = left.load(), right.load()
+
+    def recolor_yellow(pix, bounds: tuple[int, int, int, int], hue: float) -> None:
+        x0, y0, x1, y1 = bounds
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                r, g, b = pix[x, y]
+                h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+                if v < 0.45:
+                    continue
+                if 0.08 < h < 0.22 and s > 0.35:
+                    rr, gg, bb = colorsys.hsv_to_rgb(hue, min(1.0, max(s, 0.55)), v)
+                    pix[x, y] = (int(rr * 255), int(gg * 255), int(bb * 255))
+                elif s < 0.35 and (r + g + b) / 3 > 200 and 0.08 < h < 0.25:
+                    rr, gg, bb = colorsys.hsv_to_rgb(hue, 0.45, v)
+                    pix[x, y] = (int(rr * 255), int(gg * 255), int(bb * 255))
+
+    # Moon / star recolours — solid bright objects, no nebula smudges.
+    recolor_yellow(rp, (600, 60, 760, 220), 0.92)  # moon → pink
+    recolor_yellow(lp, (40, 45, 100, 105), 0.52)  # top-left star → cyan
+    recolor_yellow(rp, (555, 260, 625, 325), 0.52)  # under-moon star → cyan
+    recolor_yellow(lp, (350, 40, 420, 100), 0.52)  # top-center star → cyan
+    recolor_yellow(rp, (480, 280, 540, 340), 0.78)  # lower mid star → magenta
 
     return left, right
 
@@ -554,6 +605,7 @@ def apply_edit(
     rng: random.Random,
     *,
     relaxed: bool = False,
+    category: str = "",
 ) -> tuple[Image.Image, list[tuple[int, int]], str] | None:
     """Prefer whole-object missing edits; fall back to clean recolours of saturated props."""
     if is_surface_slice(base, obj) and not relaxed:
@@ -567,7 +619,13 @@ def apply_edit(
     colourful = obj["sat"] >= (0.22 if relaxed else 0.25)
 
     ops: list[tuple[str, str]] = []
-    if in_sky or (compact and not busy):
+    # Space scenes: missing stars/planets only. Recolour turns nebula into rusty "cache" smudges.
+    if category == "space":
+        if compact or in_sky or obj["n"] < 2200:
+            ops += [("missing", "full"), ("missing", "part")]
+        else:
+            return None
+    elif in_sky or (compact and not busy):
         ops += [("missing", "full"), ("missing", "part")]
         if colourful:
             for shift in ("0.34", "-0.30", "0.50"):
@@ -682,6 +740,7 @@ def _try_add_diff(
     rng: random.Random,
     *,
     relaxed: bool,
+    category: str = "",
 ) -> tuple[Image.Image, Image.Image, bool]:
     if len(diffs) >= DIFF_COUNT:
         return left, right, False
@@ -689,7 +748,7 @@ def _try_add_diff(
     side_right = i % 2 == 0
     target = right if side_right else left
     other = left if side_right else right
-    applied = apply_edit(target, obj, rng, relaxed=relaxed)
+    applied = apply_edit(target, obj, rng, relaxed=relaxed, category=category)
     if applied is None:
         return left, right, False
     edited, edited_pts, kind = applied
@@ -725,7 +784,7 @@ def make_pair(base: Image.Image, seed: int, category: str) -> tuple[Image.Image,
     diffs: list[dict] = []
     used_centers: list[tuple[float, float]] = []
     for obj in objs:
-        left, right, ok = _try_add_diff(left, right, obj, diffs, rng, relaxed=False)
+        left, right, ok = _try_add_diff(left, right, obj, diffs, rng, relaxed=False, category=category)
         if ok:
             used_centers.append((obj["cx"], obj["cy"]))
         if len(diffs) >= DIFF_COUNT:
@@ -736,7 +795,7 @@ def make_pair(base: Image.Image, seed: int, category: str) -> tuple[Image.Image,
         for obj in more + [o for o in cands if o not in objs][:40]:
             if any(math.hypot(obj["cx"] - cx, obj["cy"] - cy) < 70 for cx, cy in used_centers):
                 continue
-            left, right, ok = _try_add_diff(left, right, obj, diffs, rng, relaxed=True)
+            left, right, ok = _try_add_diff(left, right, obj, diffs, rng, relaxed=True, category=category)
             if ok:
                 used_centers.append((obj["cx"], obj["cy"]))
             if len(diffs) >= DIFF_COUNT:
@@ -810,13 +869,19 @@ def blob_looks_like_blemish(left: Image.Image, right: Image.Image, pts: list[tup
     fill = len(pts) / max(1, bw * bh)
     pa, pb = left.load(), right.load()
     neon = 0
+    dirt = 0
     for x, y in pts[:: max(1, len(pts) // 50)]:
         for c in (pa[x, y], pb[x, y]):
             h, s, v = colorsys.rgb_to_hsv(c[0] / 255.0, c[1] / 255.0, c[2] / 255.0)
             if _is_neon_hsv(h, s, v):
                 neon += 1
                 break
+            if _is_dirt_smudge_hsv(h, s, v):
+                dirt += 1
+                break
     if neon >= max(4, len(pts) // 25):
+        return True
+    if dirt >= max(4, len(pts) // 20):
         return True
     # Near-solid bright rectangle on a busy shelf → stamp, not a missing prop.
     if fill > 0.85 and bw * bh > 1800 and min(bw, bh) < 28:
@@ -995,12 +1060,14 @@ def main() -> None:
         base = Image.open(src).convert("RGB").resize((W, H), Image.Resampling.LANCZOS)
         if key == "shapes_desk_1":
             left, right = curated_desk_pair(base)
+        elif key == "space_milky_1":
+            left, right = curated_milky_pair(base)
         else:
-            left, right = make_pair(base, stable_seed(key + ":v11-sync"), cat)
+            left, right = make_pair(base, stable_seed(key + ":v12-space-clean"), cat)
         left, right, diffs = finalize_pair(left, right)
         if len(diffs) < 3:
             # Retry with a different seed if finalize healed too aggressively.
-            left, right = make_pair(base, stable_seed(key + ":v11-retry"), cat)
+            left, right = make_pair(base, stable_seed(key + ":v12-retry"), cat)
             left, right, diffs = finalize_pair(left, right)
         if len(diffs) < 3:
             raise SystemExit(f"{key}: only {len(diffs)} diffs after finalize")

@@ -161,15 +161,15 @@ POLL_CATEGORY_PLAYBOOK: dict[str, dict[str, Any]] = {
         "tone": "Stay inside Indian TV serials — not Bollywood film as the main topic.",
     },
     "general-knowledge": {
-        "label": "General Knowledge / daily opinions",
+        "label": "General Knowledge",
         "explore": [
-            "India/world opinions with debate heat — not exam recall.",
-            "Internet habits, share-or-verify dilemmas, light social debates.",
+            "Curious India/world facts with a real debate angle — not exam recall dumps.",
+            "Light science, geography, and history-lite: which claim feels truer, and why.",
         ],
         "exampleAngles": [
-            "Would you share a viral claim before checking, or always verify first?",
+            "Is the Pacific larger than all other oceans combined — or is that a myth?",
         ],
-        "tone": "No party politics. Prefer social comparison over capital/date dumps.",
+        "tone": "Stay inside knowledge. No personality vibes, phone habits, or meme-face reactions.",
     },
     "kpop": {
         "label": "K-pop",
@@ -281,10 +281,10 @@ HI_POLL_CATEGORY_PLAYBOOK: dict[str, dict[str, Any]] = {
         "tone": POLL_CATEGORY_PLAYBOOK["tv-serials"]["tone"],
     },
     "general-knowledge": {
-        "label": "General Knowledge / daily opinions",
+        "label": "General Knowledge",
         "explore": POLL_CATEGORY_PLAYBOOK["general-knowledge"]["explore"],
         "exampleAngles": [
-            "वायरल दावा शेयर करने से पहले चेक करोगे या सीधे भेज दोगे?",
+            "प्रशांत महासागर बाकी सब समुद्रों से बड़ा है — सच या मिथक?",
         ],
         "tone": POLL_CATEGORY_PLAYBOOK["general-knowledge"]["tone"],
     },

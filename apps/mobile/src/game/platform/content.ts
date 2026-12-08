@@ -12,9 +12,9 @@ export { resolveAsset } from "./assetCache";
 
 const safeName = (packId: string) => packId.replace(/[^a-z0-9_.-]/gi, "_");
 
-/** Locale-scoped cache. v7: HI spot_pair locale fixed so Hindi feed can load pairs. */
+/** Locale-scoped cache. v8: spot_pair space art rebaked (no rust smudge diffs). */
 function cacheName(packId: string) {
-  return `${safeName(packId)}__${getContentLocale()}__v7.json`;
+  return `${safeName(packId)}__${getContentLocale()}__v8.json`;
 }
 
 function packDir(): Directory {

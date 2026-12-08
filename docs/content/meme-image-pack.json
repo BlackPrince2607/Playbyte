@@ -4,30 +4,51 @@
   "attribution": "Meme frames generated with https://api.memegen.link/ (open-source memegen).",
   "moments": [
     {
-      "categorySlug": "personality-vibe",
+      "categorySlug": "boys-girls",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Which Monday energy are you?",
       "promptImage": {
         "source": "memegen",
         "template": "drake",
-        "lines": ["Meetings all day", "More sleep"]
+        "lines": [
+          "Meetings all day",
+          "More sleep"
+        ]
       },
       "options": [
         {
           "label": "Meetings",
-          "image": { "source": "memegen", "template": "drake", "lines": ["Meetings", ""] }
+          "image": {
+            "source": "memegen",
+            "template": "drake",
+            "lines": [
+              "Meetings",
+              ""
+            ]
+          }
         },
         {
           "label": "Sleep",
-          "image": { "source": "memegen", "template": "drake", "lines": ["", "More sleep"] }
+          "image": {
+            "source": "memegen",
+            "template": "drake",
+            "lines": [
+              "",
+              "More sleep"
+            ]
+          }
         }
       ]
     },
     {
-      "categorySlug": "pop-culture",
+      "categorySlug": "boys-girls",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "When a new meme drops, you…",
       "options": [
         {
@@ -35,7 +56,10 @@
           "image": {
             "source": "memegen",
             "template": "buzz",
-            "lines": ["New meme", "Repost everywhere"]
+            "lines": [
+              "New meme",
+              "Repost everywhere"
+            ]
           }
         },
         {
@@ -43,15 +67,20 @@
           "image": {
             "source": "memegen",
             "template": "fine",
-            "lines": ["This is fine", "Already tired of it"]
+            "lines": [
+              "This is fine",
+              "Already tired of it"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "food",
+      "categorySlug": "indian-foods",
       "type": "predict",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Chai vs coffee - pick a side (visually).",
       "options": [
         {
@@ -59,7 +88,10 @@
           "image": {
             "source": "memegen",
             "template": "success",
-            "lines": ["Chai", "Always wins"]
+            "lines": [
+              "Chai",
+              "Always wins"
+            ]
           }
         },
         {
@@ -67,15 +99,20 @@
           "image": {
             "source": "memegen",
             "template": "grumpycat",
-            "lines": ["Coffee", "Or I perish"]
+            "lines": [
+              "Coffee",
+              "Or I perish"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "tech",
+      "categorySlug": "boys-girls",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Battery at 3% - which face is you?",
       "options": [
         {
@@ -83,7 +120,10 @@
           "image": {
             "source": "memegen",
             "template": "yuno",
-            "lines": ["Y U NO", "Charge phone"]
+            "lines": [
+              "Y U NO",
+              "Charge phone"
+            ]
           }
         },
         {
@@ -91,15 +131,20 @@
           "image": {
             "source": "memegen",
             "template": "fine",
-            "lines": ["This is fine", "Battery at 3"]
+            "lines": [
+              "This is fine",
+              "Battery at 3"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "personality-vibe",
+      "categorySlug": "boys-girls",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Seen-zoned - pick your response vibe.",
       "options": [
         {
@@ -107,7 +152,10 @@
           "image": {
             "source": "memegen",
             "template": "spongebob",
-            "lines": ["Maybe they", "Did not see it"]
+            "lines": [
+              "Maybe they",
+              "Did not see it"
+            ]
           }
         },
         {
@@ -115,7 +163,10 @@
           "image": {
             "source": "memegen",
             "template": "rollsafe",
-            "lines": ["Cannot be seen-zoned", "If you never text"]
+            "lines": [
+              "Cannot be seen-zoned",
+              "If you never text"
+            ]
           }
         }
       ]
@@ -123,7 +174,9 @@
     {
       "categorySlug": "cricket",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Last over of a chase - your face?",
       "options": [
         {
@@ -131,7 +184,10 @@
           "image": {
             "source": "memegen",
             "template": "iw",
-            "lines": ["We got this", "One more six"]
+            "lines": [
+              "We got this",
+              "One more six"
+            ]
           }
         },
         {
@@ -139,15 +195,20 @@
           "image": {
             "source": "memegen",
             "template": "sad-biden",
-            "lines": ["Why did we", "Take that single"]
+            "lines": [
+              "Why did we",
+              "Take that single"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "movies",
+      "categorySlug": "bollywood",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Interval twist just hit - reaction?",
       "options": [
         {
@@ -155,7 +216,10 @@
           "image": {
             "source": "memegen",
             "template": "fry",
-            "lines": ["Not sure if twist", "Or bad writing"]
+            "lines": [
+              "Not sure if twist",
+              "Or bad writing"
+            ]
           }
         },
         {
@@ -163,15 +227,20 @@
           "image": {
             "source": "memegen",
             "template": "wonka",
-            "lines": ["Tell me more", "About your twist"]
+            "lines": [
+              "Tell me more",
+              "About your twist"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "music",
+      "categorySlug": "bollywood",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Concert tickets sold out - which meme are you?",
       "options": [
         {
@@ -179,7 +248,10 @@
           "image": {
             "source": "memegen",
             "template": "cryingfloor",
-            "lines": ["Sold out", "In 12 seconds"]
+            "lines": [
+              "Sold out",
+              "In 12 seconds"
+            ]
           }
         },
         {
@@ -187,15 +259,20 @@
           "image": {
             "source": "memegen",
             "template": "doge",
-            "lines": ["such stream", "very concert at home"]
+            "lines": [
+              "such stream",
+              "very concert at home"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "news",
+      "categorySlug": "boys-girls",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Sudden monsoon on your commute?",
       "options": [
         {
@@ -203,7 +280,10 @@
           "image": {
             "source": "memegen",
             "template": "awesome",
-            "lines": ["Rain", "Main character walk"]
+            "lines": [
+              "Rain",
+              "Main character walk"
+            ]
           }
         },
         {
@@ -211,15 +291,20 @@
           "image": {
             "source": "memegen",
             "template": "yuno",
-            "lines": ["Y U NO", "Bring umbrella"]
+            "lines": [
+              "Y U NO",
+              "Bring umbrella"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "news",
+      "categorySlug": "boys-girls",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Breaking news alert at 11pm - you…",
       "options": [
         {
@@ -227,7 +312,10 @@
           "image": {
             "source": "memegen",
             "template": "interesting",
-            "lines": ["Breaking news", "At midnight"]
+            "lines": [
+              "Breaking news",
+              "At midnight"
+            ]
           }
         },
         {
@@ -235,15 +323,20 @@
           "image": {
             "source": "memegen",
             "template": "success",
-            "lines": ["Tomorrow me", "Can panic"]
+            "lines": [
+              "Tomorrow me",
+              "Can panic"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "sports",
+      "categorySlug": "football",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Your team blew a lead - pick a coping meme.",
       "options": [
         {
@@ -251,7 +344,10 @@
           "image": {
             "source": "memegen",
             "template": "fine",
-            "lines": ["Still in it", "This is fine"]
+            "lines": [
+              "Still in it",
+              "This is fine"
+            ]
           }
         },
         {
@@ -259,15 +355,20 @@
           "image": {
             "source": "memegen",
             "template": "firstworld",
-            "lines": ["Blew a 5 run lead", "Season cancelled"]
+            "lines": [
+              "Blew a 5 run lead",
+              "Season cancelled"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "tech",
+      "categorySlug": "boys-girls",
       "type": "predict",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "AI wrote your email - pride or shame?",
       "options": [
         {
@@ -275,7 +376,10 @@
           "image": {
             "source": "memegen",
             "template": "success",
-            "lines": ["AI draft", "Sounded smart"]
+            "lines": [
+              "AI draft",
+              "Sounded smart"
+            ]
           }
         },
         {
@@ -283,15 +387,20 @@
           "image": {
             "source": "memegen",
             "template": "hide",
-            "lines": ["Please never", "Find out"]
+            "lines": [
+              "Please never",
+              "Find out"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "personality-vibe",
+      "categorySlug": "boys-girls",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Alarm went off - which one are you?",
       "options": [
         {
@@ -299,7 +408,10 @@
           "image": {
             "source": "memegen",
             "template": "leo",
-            "lines": ["One more snooze", "What could go wrong"]
+            "lines": [
+              "One more snooze",
+              "What could go wrong"
+            ]
           }
         },
         {
@@ -307,15 +419,20 @@
           "image": {
             "source": "memegen",
             "template": "buzz",
-            "lines": ["Alarm", "I rise"]
+            "lines": [
+              "Alarm",
+              "I rise"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "personality-vibe",
+      "categorySlug": "boys-girls",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Group chat blowing up at 2am?",
       "options": [
         {
@@ -323,7 +440,10 @@
           "image": {
             "source": "memegen",
             "template": "no",
-            "lines": ["2am group chat", "Absolutely not"]
+            "lines": [
+              "2am group chat",
+              "Absolutely not"
+            ]
           }
         },
         {
@@ -331,15 +451,20 @@
           "image": {
             "source": "memegen",
             "template": "doge",
-            "lines": ["much chaos", "very friends"]
+            "lines": [
+              "much chaos",
+              "very friends"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "pop-culture",
+      "categorySlug": "boys-girls",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Celebrity drama dropped - your move?",
       "options": [
         {
@@ -347,7 +472,10 @@
           "image": {
             "source": "memegen",
             "template": "interesting",
-            "lines": ["One more comment", "Okay ten more"]
+            "lines": [
+              "One more comment",
+              "Okay ten more"
+            ]
           }
         },
         {
@@ -355,15 +483,20 @@
           "image": {
             "source": "memegen",
             "template": "rollsafe",
-            "lines": ["Not my circus", "Closing the app"]
+            "lines": [
+              "Not my circus",
+              "Closing the app"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "food",
+      "categorySlug": "indian-foods",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "1am Maggi vs biryani - visual showdown.",
       "options": [
         {
@@ -371,7 +504,10 @@
           "image": {
             "source": "memegen",
             "template": "success",
-            "lines": ["2 minutes", "Happiness"]
+            "lines": [
+              "2 minutes",
+              "Happiness"
+            ]
           }
         },
         {
@@ -379,15 +515,20 @@
           "image": {
             "source": "memegen",
             "template": "money",
-            "lines": ["Delivery fee", "Worth it"]
+            "lines": [
+              "Delivery fee",
+              "Worth it"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "movies",
+      "categorySlug": "bollywood",
       "type": "predict",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Theatre or OTT tonight?",
       "options": [
         {
@@ -395,7 +536,10 @@
           "image": {
             "source": "memegen",
             "template": "buzz",
-            "lines": ["Big screen", "Big screen everywhere"]
+            "lines": [
+              "Big screen",
+              "Big screen everywhere"
+            ]
           }
         },
         {
@@ -403,15 +547,20 @@
           "image": {
             "source": "memegen",
             "template": "fine",
-            "lines": ["Pajamas", "Unlimited pauses"]
+            "lines": [
+              "Pajamas",
+              "Unlimited pauses"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "music",
+      "categorySlug": "bollywood",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Earworm stuck for 3 days - pick a face.",
       "options": [
         {
@@ -419,7 +568,10 @@
           "image": {
             "source": "memegen",
             "template": "cryingfloor",
-            "lines": ["Same 4 lines", "On loop"]
+            "lines": [
+              "Same 4 lines",
+              "On loop"
+            ]
           }
         },
         {
@@ -427,27 +579,40 @@
           "image": {
             "source": "memegen",
             "template": "rollsafe",
-            "lines": ["Send to friends", "Make them suffer"]
+            "lines": [
+              "Send to friends",
+              "Make them suffer"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "personality-vibe",
+      "categorySlug": "boys-girls",
       "type": "reaction",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Is this your weekend plan?",
       "promptImage": {
         "source": "memegen",
         "template": "success",
-        "lines": ["Weekend plans", "Nap"]
+        "lines": [
+          "Weekend plans",
+          "Nap"
+        ]
       },
-      "options": ["Yes", "Not yet"]
+      "options": [
+        "Yes",
+        "Not yet"
+      ]
     },
     {
-      "categorySlug": "tech",
+      "categorySlug": "boys-girls",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Software update overnight - morning mood?",
       "options": [
         {
@@ -455,7 +620,10 @@
           "image": {
             "source": "memegen",
             "template": "fine",
-            "lines": ["Update complete", "Nothing works"]
+            "lines": [
+              "Update complete",
+              "Nothing works"
+            ]
           }
         },
         {
@@ -463,27 +631,40 @@
           "image": {
             "source": "memegen",
             "template": "nice",
-            "lines": ["Update", "Did not ruin me"]
+            "lines": [
+              "Update",
+              "Did not ruin me"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "news",
+      "categorySlug": "boys-girls",
       "type": "reaction",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Is AC season your personality?",
       "promptImage": {
         "source": "memegen",
         "template": "awesome",
-        "lines": ["AC on", "Personality unlocked"]
+        "lines": [
+          "AC on",
+          "Personality unlocked"
+        ]
       },
-      "options": ["Yes", "No"]
+      "options": [
+        "Yes",
+        "No"
+      ]
     },
     {
       "categorySlug": "cricket",
       "type": "predict",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "DRS - review or trust the call?",
       "options": [
         {
@@ -491,7 +672,10 @@
           "image": {
             "source": "memegen",
             "template": "fry",
-            "lines": ["Must review", "Just in case"]
+            "lines": [
+              "Must review",
+              "Just in case"
+            ]
           }
         },
         {
@@ -499,15 +683,20 @@
           "image": {
             "source": "memegen",
             "template": "success",
-            "lines": ["Umpire said out", "I believe"]
+            "lines": [
+              "Umpire said out",
+              "I believe"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "personality-vibe",
+      "categorySlug": "boys-girls",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Birthday story post vs private text?",
       "options": [
         {
@@ -515,7 +704,10 @@
           "image": {
             "source": "memegen",
             "template": "buzz",
-            "lines": ["Happy birthday", "For the feed"]
+            "lines": [
+              "Happy birthday",
+              "For the feed"
+            ]
           }
         },
         {
@@ -523,15 +715,20 @@
           "image": {
             "source": "memegen",
             "template": "success",
-            "lines": ["Real ones", "Text privately"]
+            "lines": [
+              "Real ones",
+              "Text privately"
+            ]
           }
         }
       ]
     },
     {
-      "categorySlug": "news",
+      "categorySlug": "boys-girls",
       "type": "pulse",
-      "tags": ["poll"],
+      "tags": [
+        "poll"
+      ],
       "prompt": "Fact-check before share - honest meme?",
       "options": [
         {
@@ -539,7 +736,10 @@
           "image": {
             "source": "memegen",
             "template": "wonka",
-            "lines": ["Source", "Or it did not happen"]
+            "lines": [
+              "Source",
+              "Or it did not happen"
+            ]
           }
         },
         {
@@ -547,7 +747,10 @@
           "image": {
             "source": "memegen",
             "template": "facepalm",
-            "lines": ["Shared already", "Looks fake oops"]
+            "lines": [
+              "Shared already",
+              "Looks fake oops"
+            ]
           }
         }
       ]

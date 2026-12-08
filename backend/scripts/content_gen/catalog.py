@@ -379,12 +379,12 @@ POLLS: dict[str, tuple[Poll, ...]] = {
         _p("prediction", "Next big leap will be…", "Time skip", "New villain entry"),
     ),
     "general-knowledge": (
-        _p("habits", "You learn something new mostly from…", "Short videos", "Long reads"),
-        _p("india", "India fact debates with friends feel…", "Fun and competitive", "Too nerdy"),
+        _p("india", "India's national animal is the tiger — still the right symbol today?", "Yes, keep it", "Time for a rethink"),
+        _p("world", "Which feels more impressive as Earth's largest ocean?", "Pacific", "Atlantic"),
+        _p("science_lite", "Does water really freeze at 0°C in everyday life, or only in textbooks?", "Basically yes", "Depends a lot"),
         _p("versus", "What should schools emphasize more?", "Practical skills", "General knowledge"),
-        _p("internet", "Viral 'fact' lands. You…", "Verify first", "Share if it sounds right"),
-        _p("opinions", "Quiz nights are…", "Your comfort zone", "Only for specialists"),
-        _p("social_debate", "Is GK more useful than trending news?", "GK wins", "News wins"),
+        _p("geography", "Mount Everest or the Mariana Trench — which feels like the bigger extreme?", "Highest peak", "Deepest trench"),
+        _p("social_debate", "Is solid GK more useful day-to-day than chasing trending news?", "GK wins", "News wins"),
     ),
 }
 
@@ -735,12 +735,12 @@ def trends_for(
             "puzzles": "math-puzzles",
             "logical-reasoning": "math-puzzles",
             "music": "bollywood",
-            "pop-culture": "general-knowledge",
-            "gaming": "general-knowledge",
-            "news": "general-knowledge",
-            "tech": "general-knowledge",
+            "pop-culture": "boys-girls",
+            "gaming": "boys-girls",
+            "news": "boys-girls",
+            "tech": "boys-girls",
             "fashion": "bollywood",
-            "health": "general-knowledge",
+            "health": "boys-girls",
         }.items():
             if target == key:
                 rows.extend(all_rows.get(legacy) or [])

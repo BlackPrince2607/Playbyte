@@ -258,7 +258,8 @@ def _category_rules(slug: str) -> list[str]:
             "Late-night dilemmas with stakes, regional loyalty — not bare chai-or-coffee.",
         ],
         "general-knowledge": [
-            "India/world opinions and shareable habits — no party politics or exam-cram dumps.",
+            "Curious India/world/science facts with debate heat — not personality vibes or phone habits.",
+            "No meme-face reactions, dating/texting behaviour, or lifestyle quizzes.",
         ],
         "kpop": [
             "Concept/comeback debates and fandom rituals — stay inside K-pop.",
