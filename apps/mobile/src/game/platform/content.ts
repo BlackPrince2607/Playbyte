@@ -12,9 +12,9 @@ export { resolveAsset } from "./assetCache";
 
 const safeName = (packId: string) => packId.replace(/[^a-z0-9_.-]/gi, "_");
 
-/** Locale-scoped cache. v6: spot_pair hitboxes re-synced to painted pixel diffs. */
+/** Locale-scoped cache. v7: HI spot_pair locale fixed so Hindi feed can load pairs. */
 function cacheName(packId: string) {
-  return `${safeName(packId)}__${getContentLocale()}__v6.json`;
+  return `${safeName(packId)}__${getContentLocale()}__v7.json`;
 }
 
 function packDir(): Directory {
@@ -81,6 +81,17 @@ const repository = createContentRepository({
     if (__DEV__) console.warn(`[content] ${packId}: ${rejected.length} item(s) rejected`, rejected.slice(0, 3));
   },
 });
+
+/** Drops on-disk content packs + in-memory repository entries (used on native upgrade). */
+export async function clearContentCache(): Promise<void> {
+  repository.trim();
+  try {
+    const d = new Directory(Paths.cache, "game-content");
+    if (d.exists) d.delete();
+  } catch {
+    /* already gone / permission */
+  }
+}
 
 let memoryHook = false;
 onContentLocaleChange(() => repository.trim());

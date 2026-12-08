@@ -106,7 +106,7 @@ export function WelcomeScreen({
   const title = `${t("welcomeTitleBefore")}${t("welcomeTitleAccent")}`;
 
   return (
-    <View style={[onboardingStyles.root, { backgroundColor: "#140a0e" }]}>
+    <View style={onboardingStyles.root}>
       <Glow color="rgba(255,77,141,0.35)" size={300} style={{ top: -60, right: -60 }} />
       <Glow color="rgba(124,58,237,0.3)" size={320} style={{ top: 170, left: -120 }} />
       <Glow color="rgba(255,77,141,0.22)" size={280} style={{ bottom: 120, right: -20 }} />

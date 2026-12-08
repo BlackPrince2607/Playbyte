@@ -42,6 +42,8 @@ def create_app() -> FastAPI:
             "Idempotency-Key",
             "X-Request-Id",
             "X-Local-Date",
+            "X-App-Version",
+            "X-App-Build",
             "If-None-Match",
         ],
         expose_headers=["ETag", "X-Request-Id"],

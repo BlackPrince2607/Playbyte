@@ -37,7 +37,7 @@ export function IntroSlidesScreen({ page, onPageChange, onNext, onBack }: Props)
   const back = () => (page > 0 ? onPageChange(page - 1) : onBack());
 
   return (
-    <View style={[onboardingStyles.root, page === 1 && { backgroundColor: "#11111a" }]}>
+    <View style={onboardingStyles.root}>
       <Animated.View
         key={page}
         entering={(forward ? SlideInRight : SlideInLeft).duration(260)}

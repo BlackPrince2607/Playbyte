@@ -35,15 +35,19 @@ class PlayIn(BaseModel):
     summary: PlaySummary | None = None
     challengeId: UUID | None = None
     matchId: UUID | None = None
+    # One-attempt daily leaderboard mode.
+    daily: bool = False
 
     def meta(self) -> dict | None:
-        if not self.engine:
-            return None
         summary = self.summary.model_dump(exclude_none=True) if self.summary else {}
         if "breakdown" in summary:
             summary["breakdown"] = dict(list(summary["breakdown"].items())[:20])
         if self.level is not None:
             summary["level"] = round(self.level, 3)
+        if self.daily:
+            summary["daily"] = True
+        if not self.engine and not summary:
+            return None
         return {
             "engine": self.engine,
             "variation": self.variation,
@@ -102,6 +106,7 @@ async def post_play(
         local_day=parse_local_date(x_local_date),
         challenge_id=body.challengeId,
         match_id=body.matchId,
+        daily=body.daily,
     )
 
 

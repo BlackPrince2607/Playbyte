@@ -10,15 +10,17 @@ import { SpaceGrotesk_700Bold } from "@expo-google-fonts/space-grotesk/700Bold";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { PostHogProvider } from "posthog-react-native";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { setMusicScene, startSound } from "./src/audio/sound";
 import { ErrorBoundary } from "./src/components/ErrorBoundary";
+import { ForceUpdateGate } from "./src/components/ForceUpdateGate";
 import { AppProvider } from "./src/context/AppContext";
 import { AuthProvider } from "./src/context/AuthContext";
 import { LanguageProvider } from "./src/context/LanguageContext";
 import { getPostHog } from "./src/lib/analytics";
+import { runUpgradeMigration } from "./src/lib/appUpgrade";
 import { initMetaSdk } from "./src/lib/metaSdk";
 import MainShell from "./src/MainShell";
 import { colors } from "./src/theme/colors";
@@ -34,6 +36,8 @@ function AnalyticsRoot({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
+  const [migrated, setMigrated] = useState(false);
+
   useEffect(() => {
     // Defer Meta until after first paint so Android FacebookInitProvider can finish
     // sdkInitialize before react-native-fbsdk-next is required (see metaSdk.ts).
@@ -43,6 +47,18 @@ export default function App() {
     setMusicScene("home");
     void startSound();
     return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void runUpgradeMigration()
+      .catch(() => ({ upgraded: false }))
+      .finally(() => {
+        if (!cancelled) setMigrated(true);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const [loaded, error] = useFonts({
@@ -57,7 +73,8 @@ export default function App() {
   });
 
   // Don't block forever if font download fails on a flaky network.
-  if (!loaded && !error) {
+  // Wait for upgrade cache migration before AppProvider reads disk snapshots.
+  if ((!loaded && !error) || !migrated) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.ink, alignItems: "center", justifyContent: "center" }}>
         <ActivityIndicator color={colors.lime} />
@@ -69,14 +86,16 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ErrorBoundary>
         <AnalyticsRoot>
-          <AuthProvider>
-            <LanguageProvider>
-              <AppProvider>
-                <StatusBar style="light" />
-                <MainShell />
-              </AppProvider>
-            </LanguageProvider>
-          </AuthProvider>
+          <LanguageProvider>
+            <ForceUpdateGate>
+              <AuthProvider>
+                <AppProvider>
+                  <StatusBar style="light" />
+                  <MainShell />
+                </AppProvider>
+              </AuthProvider>
+            </ForceUpdateGate>
+          </LanguageProvider>
         </AnalyticsRoot>
       </ErrorBoundary>
     </GestureHandlerRootView>

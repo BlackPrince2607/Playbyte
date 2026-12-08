@@ -5,7 +5,7 @@ import Animated, { FadeInDown } from "react-native-reanimated";
 import { FeedGame, isApiError } from "../../api";
 import { FriendPickerModal } from "../../components/FriendPickerModal";
 import { PrimaryButton } from "../../components/PrimaryButton";
-import { LivePill } from "../../components/MajaLogo";
+import { TimerPill } from "../../components/MajaLogo";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -125,7 +125,7 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
 
   return (
     <View style={[styles.page, { height }]}>
-      <LinearGradient colors={["rgba(198,255,61,0.18)", "transparent", colors.ink]} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={["rgba(255,77,141,0.12)", "transparent", colors.background]} style={StyleSheet.absoluteFill} />
       <View style={styles.glowOrb} />
       <Animated.View
         entering={isActive && !prefersReducedMotion() ? FadeInDown.duration(280) : undefined}
@@ -141,14 +141,6 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
           <Text style={styles.artEmoji}>{artEmoji}</Text>
           <Text style={[type.hero, styles.artInitial]}>{item.title.slice(0, 1).toUpperCase()}</Text>
         </View>
-        <View style={styles.tagRow}>
-          <View style={styles.tag}>
-            <Text style={[type.micro, styles.tagText, { color: colors.lime, fontFamily: ui.bodyBold }]} numberOfLines={1}>
-              {tag}
-            </Text>
-          </View>
-          <LivePill label={t("inFeed")} />
-        </View>
         <Text
           style={[
             type.gameQuestion,
@@ -158,6 +150,7 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
               fontFamily: ui.display,
               fontSize: titleSize,
               lineHeight: lineHeightFor(item.title, titleSize),
+              letterSpacing: -0.4,
             },
           ]}
           numberOfLines={2}
@@ -167,7 +160,7 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
           {item.title}
         </Text>
         <Text
-          style={[type.bodyLg, { color: colors.lilac, marginTop: spacing.sm, fontFamily: ui.body }]}
+          style={[type.bodyLg, { color: colors.lilac, marginTop: spacing.sm, fontFamily: ui.body, fontSize: 16 }]}
           numberOfLines={2}
         >
           {item.blurb}
@@ -201,6 +194,22 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
           />
         ) : null}
       </Animated.View>
+      <View style={styles.editorial}>
+        <View style={styles.editorialLeft}>
+          <View style={styles.editorialBadge}>
+            <Text style={styles.editorialBadgeText}>{item.title.slice(0, 1).toUpperCase()}</Text>
+          </View>
+          <View style={styles.editorialCopy}>
+            <Text style={[styles.editorialTitle, { fontFamily: ui.bodyBold }]} numberOfLines={1}>
+              {item.title}
+            </Text>
+            <Text style={[styles.editorialSubtitle, { fontFamily: ui.bodyMedium }]} numberOfLines={1}>
+              {tag}
+            </Text>
+          </View>
+        </View>
+        <TimerPill active={Boolean(isActive)} resetKey={item.key} />
+      </View>
       <FriendPickerModal
         visible={pickerOpen}
         friends={friends}
@@ -216,7 +225,7 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
 
 const styles = StyleSheet.create({
   page: {
-    backgroundColor: colors.ink,
+    backgroundColor: colors.background,
     paddingHorizontal: spacing.margin,
     paddingTop: 100,
     justifyContent: "center",
@@ -232,10 +241,11 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: colors.card,
-    borderRadius: radius.lg,
+    borderRadius: 28,
     borderWidth: 1,
-    borderColor: colors.line,
-    padding: spacing.lg,
+    borderColor: "rgba(42, 27, 78, 0.9)",
+    paddingHorizontal: 24,
+    paddingVertical: 28,
     gap: spacing.sm,
     overflow: "hidden",
     flexShrink: 1,
@@ -243,8 +253,8 @@ const styles = StyleSheet.create({
   },
   artBand: {
     height: 96,
-    marginHorizontal: -spacing.lg,
-    marginTop: -spacing.lg,
+    marginHorizontal: -24,
+    marginTop: -28,
     marginBottom: spacing.sm,
     backgroundColor: colors.cardAlt,
     borderBottomWidth: 1,
@@ -262,17 +272,6 @@ const styles = StyleSheet.create({
     fontSize: 48,
     opacity: 0.18,
   },
-  tagRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: spacing.sm },
-  tag: {
-    borderWidth: 1,
-    borderColor: colors.lime,
-    borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    flexShrink: 1,
-    maxWidth: "70%",
-  },
-  tagText: { flexShrink: 1 },
   statsRow: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.md },
   stat: {
     flex: 1,
@@ -289,4 +288,24 @@ const styles = StyleSheet.create({
   },
   statValue: { textAlign: "center", width: "100%", lineHeight: 20 },
   statLabel: { color: colors.lilac, textAlign: "center", width: "100%" },
+  editorial: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    marginTop: 16,
+  },
+  editorialLeft: { flexDirection: "row", alignItems: "center", gap: 12, flex: 1, minWidth: 0 },
+  editorialBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.lime,
+  },
+  editorialBadgeText: { color: colors.background, fontSize: 16, fontWeight: "700" },
+  editorialCopy: { flex: 1, minWidth: 0, gap: 2 },
+  editorialTitle: { color: colors.paper, fontSize: 15, lineHeight: 18, fontWeight: "700" },
+  editorialSubtitle: { color: "rgba(255,255,255,0.6)", fontSize: 12, lineHeight: 16 },
 });

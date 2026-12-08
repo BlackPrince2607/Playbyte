@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { useEffect, useState } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
@@ -9,7 +10,13 @@ import Animated, {
 } from "react-native-reanimated";
 import { prefersReducedMotion } from "../game/ui/feedback";
 import { colors } from "../theme/colors";
-import { type } from "../theme/typography";
+import { fonts, type } from "../theme/typography";
+
+function formatClock(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec));
+  const m = Math.floor(s / 60);
+  return `${m}:${String(s % 60).padStart(2, "0")}`;
+}
 
 const WORDMARK = require("../../assets/maja-wordmark.png");
 /** Width / height of the wordmark artwork. */
@@ -57,13 +64,48 @@ export function LivePill({ count, label }: { count?: number; label?: string }) {
   );
 }
 
+/** Editorial clock pill — count-up `m:ss`. Pass `seconds` to drive it from play elapsed. */
+export function TimerPill({
+  active,
+  resetKey,
+  seconds,
+  accent = colors.lime,
+}: {
+  active: boolean;
+  resetKey?: string;
+  /** When set, shows this value instead of an internal view timer. */
+  seconds?: number;
+  accent?: string;
+}) {
+  const [secs, setSecs] = useState(0);
+  const controlled = seconds !== undefined;
+  const display = controlled ? Math.max(0, Math.floor(seconds)) : secs;
+
+  useEffect(() => {
+    if (controlled) return;
+    setSecs(0);
+    if (!active) return;
+    const id = setInterval(() => setSecs((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [active, resetKey, controlled]);
+
+  return (
+    <View style={styles.timerPill} accessibilityLabel={`Timer ${formatClock(display)}`}>
+      <Ionicons name="time-outline" size={14} color={accent} />
+      <Text style={[styles.timerText, { color: accent, fontFamily: fonts.bodyMedium }]}>{formatClock(display)}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   pill: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "rgba(198, 255, 61, 0.12)",
+    backgroundColor: "rgba(33, 21, 64, 0.9)",
     borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.line,
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
@@ -72,5 +114,22 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     backgroundColor: colors.lime,
+  },
+  timerPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(33, 21, 64, 0.9)",
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.line,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  timerText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "500",
+    fontVariant: ["tabular-nums"],
   },
 });

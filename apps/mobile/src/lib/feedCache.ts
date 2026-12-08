@@ -66,3 +66,11 @@ export async function writeFeedSnapshot(snap: Omit<FeedSnapshot, "savedAt">): Pr
     /* disk full / private mode — feed still works from network */
   }
 }
+
+export async function clearFeedSnapshot(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(KEY);
+  } catch {
+    /* ignore */
+  }
+}

@@ -5,11 +5,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLanguage } from "../context/LanguageContext";
 import { prefersReducedMotion } from "../game/ui/feedback";
 import type { StringKey } from "../i18n/strings";
-import { colors, radius, spacing } from "../theme/colors";
-import { type } from "../theme/typography";
+import { colors, spacing } from "../theme/colors";
 
-/** Stitch bottom nav: Feed · Compete · Friends · Vault */
-export type TabKey = "feed" | "compete" | "friends" | "vault";
+/** Bottom nav: Feed · Compete · Daily · Vault */
+export type TabKey = "feed" | "compete" | "daily" | "vault";
 
 const TABS: {
   key: TabKey;
@@ -17,10 +16,10 @@ const TABS: {
   icon: keyof typeof Ionicons.glyphMap;
   iconOn: keyof typeof Ionicons.glyphMap;
 }[] = [
-  { key: "feed", label: "tabFeed", icon: "play-circle-outline", iconOn: "play-circle" },
+  { key: "feed", label: "tabFeed", icon: "play-outline", iconOn: "play" },
   { key: "compete", label: "tabCompete", icon: "trophy-outline", iconOn: "trophy" },
-  { key: "friends", label: "tabFriends", icon: "people-outline", iconOn: "people" },
-  { key: "vault", label: "tabVault", icon: "person-circle-outline", iconOn: "person-circle" },
+  { key: "daily", label: "tabDaily", icon: "flame-outline", iconOn: "flame" },
+  { key: "vault", label: "tabVault", icon: "person-outline", iconOn: "person" },
 ];
 
 type Props = {
@@ -46,20 +45,20 @@ export function BottomNav({ active, onChange }: Props) {
             }}
             style={({ pressed }) => [
               styles.tab,
-              on && styles.tabOn,
               pressed && !prefersReducedMotion() && { transform: [{ scale: 0.94 }], opacity: 0.92 },
             ]}
           >
-            {on ? <View style={styles.activeBar} /> : null}
-            <Ionicons name={on ? tab.iconOn : tab.icon} size={22} color={on ? colors.lime : colors.lilac} />
+            <View style={[styles.iconWell, on && styles.iconWellOn]}>
+              <Ionicons name={on ? tab.iconOn : tab.icon} size={20} color={on ? colors.lime : colors.lilac} />
+            </View>
             <Text
-              style={[
-                type.micro,
-                {
-                  color: on ? colors.lime : colors.lilac,
-                  fontFamily: on ? ui.bodyBold : ui.body,
-                },
-              ]}
+              style={{
+                fontSize: 11,
+                lineHeight: 14,
+                color: on ? colors.lime : colors.lilac,
+                fontFamily: on ? ui.bodyBold : ui.bodyMedium,
+                fontWeight: on ? "600" : "500",
+              }}
             >
               {t(tab.label)}
             </Text>
@@ -76,27 +75,27 @@ const styles = StyleSheet.create({
     justifyContent: "space-around",
     borderTopWidth: 1,
     borderTopColor: colors.line,
-    backgroundColor: "rgba(21, 14, 43, 0.95)",
+    backgroundColor: "rgba(29, 16, 19, 0.96)",
     paddingTop: spacing.sm,
   },
   tab: {
     alignItems: "center",
     gap: 4,
     minWidth: 64,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: radius.md,
-    position: "relative",
-    overflow: "hidden",
+    paddingVertical: 4,
+    paddingHorizontal: 8,
   },
-  tabOn: { backgroundColor: colors.cardAlt },
-  activeBar: {
-    position: "absolute",
-    top: 0,
-    left: 18,
-    right: 18,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: colors.lime,
+  iconWell: {
+    height: 32,
+    minWidth: 48,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconWellOn: {
+    backgroundColor: "rgba(198, 255, 61, 0.15)",
+    borderWidth: 1,
+    borderColor: "rgba(198, 255, 61, 0.28)",
   },
 });

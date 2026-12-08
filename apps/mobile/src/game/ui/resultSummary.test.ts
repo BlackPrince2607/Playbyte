@@ -30,6 +30,8 @@ describe("result summary", () => {
     assert.deepEqual(resultHeadline({ percentile: 20, correct: 5, attempts: 5 }), { title: "Flawless!", celebrate: true });
     assert.deepEqual(resultHeadline({ percentile: null, correct: 3, attempts: 4 }), { title: "Strong run!", celebrate: true });
     assert.deepEqual(resultHeadline({ percentile: null }), { title: "Run complete.", celebrate: false });
+    assert.deepEqual(resultHeadline({ percentile: 40, shareTier: "top1" }), { title: "Top 1% today!", celebrate: true });
+    assert.deepEqual(resultHeadline({ percentile: 40, shareTier: "top5" }), { title: "Top 5% today!", celebrate: true });
   });
 
   it("invents a stable fake player count from percentile and score", () => {

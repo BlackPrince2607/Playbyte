@@ -1,11 +1,12 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
-import { api, FeedMoment, formatCount, isShareCancelled, shareErrorMessage, ShareCardResponse } from "../../api";
+import { api, FeedMoment, isShareCancelled, shareErrorMessage, ShareCardResponse } from "../../api";
 import { ActionRail } from "../../components/ActionRail";
 import { AnswerButton } from "../../components/AnswerButton";
 import { CommentsSheet } from "../../components/CommentsSheet";
-import { LivePill } from "../../components/MajaLogo";
+import { TimerPill } from "../../components/MajaLogo";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { displayCopy } from "../../lib/displayLang";
@@ -20,10 +21,9 @@ import { momentShareBody } from "../../lib/shareMessage";
 import { useMountedRef } from "../../lib/useMounted";
 import { useLanguage } from "../../context/LanguageContext";
 import { categoryName } from "../../i18n/categories";
-import { fill } from "../../i18n/strings";
 import { capture } from "../../lib/analytics";
 import { colors, radius, spacing } from "../../theme/colors";
-import { fonts, type } from "../../theme/typography";
+import { type } from "../../theme/typography";
 
 const POLL_MS = 3000;
 const PROMPT_LINES = 5;
@@ -328,43 +328,39 @@ export function MomentFeedPage({ item, height, isActive, onSignIn }: Props) {
     );
   }
 
+  const editorialTitle = local.category
+    ? categoryName(local.category.slug, local.category.name, language)
+    : isTriviaTag
+      ? t("triviaTag")
+      : isQuizTag
+        ? t("quizTag")
+        : tagLabel;
+  const editorialKind = isTriviaTag
+    ? t("triviaTag")
+    : isQuizTag
+      ? t("quizTag")
+      : tagSlug === "poll"
+        ? t("pollTag")
+        : tagLabel;
+
   return (
     <View style={[styles.page, { height }]}>
       <View style={StyleSheet.absoluteFill}>
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.ink }]} />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]} />
         {local.promptImageUrl ? (
           <Image source={{ uri: local.promptImageUrl }} style={StyleSheet.absoluteFill} blurRadius={20} />
         ) : null}
         <LinearGradient
-          colors={["rgba(255,77,141,0.12)", "transparent", "rgba(21,14,43,0.95)"]}
+          colors={["rgba(255,77,141,0.10)", "transparent", "rgba(29,16,19,0.92)"]}
           style={StyleSheet.absoluteFill}
         />
+        <View style={styles.ambientGlow} pointerEvents="none" />
       </View>
 
       <View style={styles.content}>
-        <View style={styles.metaRow}>
-          <View style={[styles.hotTag, (isTriviaTag || isQuizTag) && styles.triviaTag]}>
-            <Text style={[type.metadata, styles.hotTagText, { fontFamily: ui.bodyBold }]}>
-              {isTriviaTag
-                ? `🧠 ${t("triviaTag")}`
-                : isQuizTag
-                  ? `🧩 ${t("quizTag")}`
-                  : tagSlug === "poll"
-                    ? `📊 ${t("pollTag")}`
-                    : `🔥 ${tagLabel}`}
-            </Text>
-          </View>
-          <LivePill count={total} label={fill(t("playingNow"), { count: formatCount(total) })} />
-        </View>
-
         <View style={[styles.card, !imageOptions && styles.cardCentered]}>
           {showResults ? <View style={styles.cardGlow} /> : null}
           <View style={styles.promptBlock}>
-            {local.category ? (
-              <Text style={[type.metadata, styles.categoryHint, { fontFamily: ui.bodyMedium }]}>
-                {categoryName(local.category.slug, local.category.name, language).toUpperCase()}
-              </Text>
-            ) : null}
             {local.promptImageUrl ? (
               <Image
                 source={{ uri: local.promptImageUrl }}
@@ -376,20 +372,24 @@ export function MomentFeedPage({ item, height, isActive, onSignIn }: Props) {
               style={[type.gameQuestion, styles.prompt, promptStyle, { fontFamily: ui.display }]}
               numberOfLines={PROMPT_LINES}
               adjustsFontSizeToFit
-              minimumFontScale={0.9}
+              minimumFontScale={0.85}
             >
               {prompt}
             </Text>
             <View style={styles.status}>
               {status ? (
                 <Text
-                  style={[type.bodyLg, styles.statusText, { color: STATUS_COLOR[status.tone], fontFamily: ui.body }]}
+                  style={[styles.statusText, { color: STATUS_COLOR[status.tone], fontFamily: ui.body }]}
                   numberOfLines={2}
                   accessibilityRole={status.tone === "error" ? "alert" : undefined}
                 >
                   {status.text}
                 </Text>
-              ) : null}
+              ) : (
+                <Text style={[styles.lede, { fontFamily: ui.body }]} numberOfLines={2}>
+                  {isQuiz ? t("pickQuizAnswer") : t("pickPollAnswer")}
+                </Text>
+              )}
             </View>
           </View>
           {imageOptions ? (
@@ -416,7 +416,30 @@ export function MomentFeedPage({ item, height, isActive, onSignIn }: Props) {
           onShare={() => void handleShare()}
           shareDisabled={sharing}
           shareLoading={sharing}
+          playingCount={total}
         />
+
+        <View style={styles.editorial}>
+          <View style={styles.editorialLeft}>
+            <View style={[styles.editorialBadge, (isTriviaTag || isQuizTag) && styles.editorialBadgeQuiz]}>
+              <Ionicons
+                name={isTriviaTag || isQuizTag ? "help-circle-outline" : "stats-chart-outline"}
+                size={20}
+                color={isTriviaTag || isQuizTag ? colors.lime : colors.pink}
+              />
+            </View>
+            <View style={styles.editorialCopy}>
+              <Text style={[styles.editorialTitle, { fontFamily: ui.bodyBold }]} numberOfLines={1}>
+                {editorialTitle}
+              </Text>
+              <Text style={[styles.editorialSubtitle, { fontFamily: ui.bodyMedium }]} numberOfLines={1}>
+                {editorialKind}
+              </Text>
+            </View>
+          </View>
+          <TimerPill active={isActive} resetKey={item.id} />
+        </View>
+
         <CommentsSheet
           momentId={item.id}
           visible={commentsOpen}
@@ -435,36 +458,30 @@ const STATUS_COLOR = { error: colors.pink, good: colors.lime, muted: colors.lila
 const styles = StyleSheet.create({
   page: {
     width: "100%",
-    backgroundColor: colors.ink,
-    paddingHorizontal: spacing.margin,
-    paddingTop: 100,
-    paddingBottom: spacing.lg,
+    backgroundColor: colors.background,
+    paddingHorizontal: 20,
+    paddingTop: 88,
+    paddingBottom: 8,
   },
-  content: { flex: 1, gap: spacing.md },
-  metaRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: spacing.sm,
+  ambientGlow: {
+    position: "absolute",
+    top: "22%",
+    alignSelf: "center",
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    backgroundColor: "rgba(255,77,141,0.08)",
   },
-  hotTag: {
-    backgroundColor: colors.pink,
-    borderRadius: radius.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  triviaTag: { backgroundColor: colors.cardAlt, borderWidth: 1, borderColor: colors.lime },
-  hotTagText: { color: colors.paper, letterSpacing: 1 },
-  categoryHint: { color: colors.lilac, textAlign: "center", letterSpacing: 1.5, marginBottom: spacing.sm },
+  content: { flex: 1, justifyContent: "center" },
   card: {
     flex: 1,
     minHeight: 0,
     backgroundColor: colors.card,
-    borderRadius: radius.lg,
+    borderRadius: 28,
     borderWidth: 1,
-    borderColor: colors.line,
-    padding: spacing.md,
+    borderColor: "rgba(42, 27, 78, 0.9)",
+    paddingHorizontal: 24,
+    paddingVertical: 40,
     overflow: "hidden",
   },
   cardCentered: { justifyContent: "center" },
@@ -477,8 +494,7 @@ const styles = StyleSheet.create({
     borderRadius: 64,
     backgroundColor: "rgba(255,77,141,0.12)",
   },
-  // Prompt/status can yield space; answer rows keep a fixed readable size.
-  promptBlock: { flexShrink: 1, minHeight: 0 },
+  promptBlock: { flexShrink: 1, minHeight: 0, marginBottom: 36 },
   promptImage: {
     width: "100%",
     height: 160,
@@ -489,11 +505,49 @@ const styles = StyleSheet.create({
     backgroundColor: colors.ink,
   },
   promptImageCompact: { height: 110 },
-  prompt: { color: colors.paper, textAlign: "center" },
-  status: { minHeight: 44, justifyContent: "center", marginVertical: spacing.xs, flexShrink: 0 },
-  statusText: { textAlign: "center" },
-  grid: { flexGrow: 1, flexShrink: 1, minHeight: 0, gap: spacing.sm, justifyContent: "center" },
+  prompt: { color: colors.paper, textAlign: "center", marginBottom: 16 },
+  lede: {
+    color: colors.lilac,
+    textAlign: "center",
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  status: { minHeight: 28, justifyContent: "center", flexShrink: 0 },
+  statusText: { textAlign: "center", fontSize: 16, lineHeight: 24 },
+  grid: { flexGrow: 1, flexShrink: 1, minHeight: 0, gap: 14, justifyContent: "center" },
   gridRow: { flexDirection: "row", gap: spacing.sm, minHeight: 140, alignItems: "stretch" },
   gridSpacer: { flex: 1 },
-  list: { flexGrow: 0, flexShrink: 0 },
+  list: { flexGrow: 0, flexShrink: 0, gap: 14 },
+  editorial: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    paddingTop: 4,
+    paddingBottom: 2,
+  },
+  editorialLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    flex: 1,
+    minWidth: 0,
+  },
+  editorialBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.pinkFill,
+    borderWidth: 1,
+    borderColor: "rgba(255,77,141,0.3)",
+  },
+  editorialBadgeQuiz: {
+    backgroundColor: "rgba(198,255,61,0.12)",
+    borderColor: "rgba(198,255,61,0.28)",
+  },
+  editorialCopy: { flex: 1, minWidth: 0, gap: 2 },
+  editorialTitle: { color: colors.paper, fontSize: 14, lineHeight: 18, fontWeight: "600" },
+  editorialSubtitle: { color: colors.lilac, fontSize: 12, lineHeight: 16, fontWeight: "500" },
 });

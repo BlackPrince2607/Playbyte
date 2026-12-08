@@ -46,6 +46,9 @@ export type SaveOutcome = {
   coinsEarned?: number;
   balance?: number | null;
   playId?: string;
+  dailyRank?: number | null;
+  dailyTotal?: number;
+  shareTier?: "top1" | "top5" | "top10" | null;
   challenge?: ChallengeResultSummary;
   match?: MatchResultSummary;
 };
@@ -62,6 +65,9 @@ export async function savePlay(
     promptAccountCreation?: boolean;
     coinsEarned?: number;
     balance?: number | null;
+    dailyRank?: number | null;
+    dailyTotal?: number;
+    shareTier?: "top1" | "top5" | "top10" | null;
     challenge?: {
       id: string;
       status: string;
@@ -94,6 +100,9 @@ export async function savePlay(
     if (typeof res.coinsEarned === "number") outcome.coinsEarned = res.coinsEarned;
     if (typeof res.balance === "number") outcome.balance = res.balance;
     if (res.playId) outcome.playId = res.playId;
+    if (res.dailyRank !== undefined) outcome.dailyRank = res.dailyRank ?? null;
+    if (typeof res.dailyTotal === "number") outcome.dailyTotal = res.dailyTotal;
+    if (res.shareTier !== undefined) outcome.shareTier = res.shareTier ?? null;
     if (res.challenge) {
       const rival =
         res.challenge.role === "challenger" ? res.challenge.opponent : res.challenge.challenger;

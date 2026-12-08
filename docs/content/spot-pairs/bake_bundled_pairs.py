@@ -972,6 +972,9 @@ def sync_hi_pack(en_items: list[dict]) -> None:
             {
                 **item,
                 "id": f"{base_id}.hi",
+                # Required: missing locale defaults to en-IN and Devanagari titles
+                # are rejected, so Hindi feed loads zero spot_pair items.
+                "locale": "hi-IN",
                 "attributes": {**item["attributes"], "title": hi_title},
             }
         )

@@ -7,6 +7,7 @@ import {
   appendFeedPage,
   continueFeedRefresh,
   feedKeys,
+  inlineFeedSeed,
   prioritizeUnansweredFeed,
 } from "./feedPages";
 
@@ -79,5 +80,12 @@ describe("feed pages", () => {
   it("soft refresh replaces a stuck games-only feed when moments return", () => {
     const next = continueFeedRefresh([game("tap"), game("maze")], [moment("a"), game("tap")]);
     assert.deepEqual(ids(next!), ["a", "tap"]);
+  });
+
+  it("keeps inline seeds stable for a card until the feed revision bumps", () => {
+    const keys = feedKeys([game("choice"), moment("a"), game("choice")]);
+    assert.equal(inlineFeedSeed(3, keys[0]!), inlineFeedSeed(3, keys[0]!));
+    assert.notEqual(inlineFeedSeed(3, keys[0]!), inlineFeedSeed(4, keys[0]!));
+    assert.notEqual(inlineFeedSeed(3, keys[0]!), inlineFeedSeed(3, keys[2]!));
   });
 });

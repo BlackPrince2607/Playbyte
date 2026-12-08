@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
   Alert,
   BackHandler,
@@ -34,9 +34,9 @@ import type { EngineHowToProps } from "./game/ui/types";
 import { FeedScreen } from "./screens/feed/FeedScreen";
 import { PostGameResultScreen } from "./screens/feed/PostGameResultScreen";
 import { StreakScreen } from "./screens/feed/StreakScreen";
-import { FriendsScreen } from "./screens/friends/FriendsScreen";
 import { LeaderboardScreen } from "./screens/friends/LeaderboardScreen";
 import { BattleFlow } from "./screens/battle/BattleFlow";
+import { DailyCompeteFlow } from "./screens/daily/DailyCompeteFlow";
 import { InterestsScreen } from "./screens/onboarding/InterestsScreen";
 import { LanguageScreen } from "./screens/onboarding/LanguageScreen";
 import { ProfileSetupScreen } from "./screens/onboarding/ProfileSetupScreen";
@@ -213,8 +213,14 @@ export function MainShell() {
   const [showWallet, setShowWallet] = useState(false);
   const [showSignIn, setShowSignIn] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
-  /** Friends tab → Compete: preselect this friend for the challenge flow. */
+  /** Compete friends hub → challenge flow: preselect this friend. */
   const [battleFriendId, setBattleFriendId] = useState<string | null>(null);
+  /** Invite accepted → open Compete friends hub. */
+  const [openCompeteFriends, setOpenCompeteFriends] = useState(false);
+  /** Active Daily Compete attempt (one lock per game per UTC day). */
+  const [activeDaily, setActiveDaily] = useState(false);
+  /** Bumped after a daily play so Daily Compete boards reload ranks. */
+  const [dailyRefreshNonce, setDailyRefreshNonce] = useState(0);
   const [gameSubmitting, setGameSubmitting] = useState(false);
   const [resumable, setResumable] = useState<GameSession | null>(null);
   const [restoring, setRestoring] = useState<GameSession | undefined>(undefined);
@@ -229,7 +235,8 @@ export function MainShell() {
   const showNewFriend = useCallback(() => {
     void refreshFriends(true);
     void refreshFriendRequests(true);
-    setTab("friends");
+    setOpenCompeteFriends(true);
+    setTab("compete");
   }, [refreshFriends, refreshFriendRequests, setTab]);
   const invite = useFriendInvite({ active: ready && onboardingDone, isSignedIn, onAdded: showNewFriend });
 
@@ -356,7 +363,7 @@ export function MainShell() {
   const startGame = useCallback(
     (
       game: FeedGame,
-      source: "feed" | "replay" | "next" | "resume" | "challenge" | "online" = "feed",
+      source: "feed" | "replay" | "next" | "resume" | "challenge" | "online" | "daily" = "feed",
       challenge?: ActiveChallenge | null,
       match?: ActiveMatch | null,
     ) => {
@@ -365,6 +372,7 @@ export function MainShell() {
       setResumable(null);
       setActiveChallenge(challenge ?? null);
       setActiveMatch(match ?? null);
+      setActiveDaily(source === "daily");
       setPlaySeed(match?.seed ?? challenge?.seed ?? randomSeed());
       void sessionStore.clear().catch(() => {});
       capture("game_started", {
@@ -383,6 +391,7 @@ export function MainShell() {
     setResumable(null);
     setActiveChallenge(null);
     setActiveMatch(null);
+    setActiveDaily(false);
     setPlaySeed(session.seed);
     setRestoring(session);
     capture("game_started", {
@@ -412,6 +421,7 @@ export function MainShell() {
     setPlaySeed(undefined);
     setActiveChallenge(null);
     setActiveMatch(null);
+    setActiveDaily(false);
     setRestoring(undefined);
     setGameSubmitting(false);
   }, []);
@@ -514,8 +524,10 @@ export function MainShell() {
       setPlaySeed(undefined);
       setActiveChallenge(null);
       setActiveMatch(null);
+      setActiveDaily(false);
       setRestoring(undefined);
       setGameSubmitting(false);
+      if (tagged.daily) setDailyRefreshNonce((n) => n + 1);
       noteEarn(outcome.balance, outcome.coinsEarned ?? 0, "game", {
         gameId: game.key,
         playId: tagged.sessionId,
@@ -527,9 +539,10 @@ export function MainShell() {
   const submitGamePlay = useCallback(
     async (play: CompletedPlay) => {
       if (!playing) return;
-      await finishPlay(playing, play, activeChallenge, activeMatch);
+      const tagged = activeDaily ? { ...play, daily: true } : play;
+      await finishPlay(playing, tagged, activeChallenge, activeMatch);
     },
-    [playing, activeChallenge, activeMatch, finishPlay],
+    [playing, activeChallenge, activeMatch, finishPlay, activeDaily],
   );
 
   const submitInlineGuess = useCallback(
@@ -872,7 +885,7 @@ export function MainShell() {
 
   if (gameSubmitting) {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.ink }}>
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
         <ScreenLoading label={t("savingScore")} />
       </View>
     );
@@ -881,7 +894,7 @@ export function MainShell() {
   if (gameResult && pendingPostPlayHowTo) {
     const HowTo = pendingPostPlayHowTo.HowTo;
     return (
-      <View style={{ flex: 1, backgroundColor: colors.ink }}>
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
         <HowTo title={pendingPostPlayHowTo.title} onDone={dismissPostPlayHowTo} />
       </View>
     );
@@ -899,6 +912,8 @@ export function MainShell() {
           gameTitle={localizeGame(gameResult.game, language).title}
           score={gameResult.score}
           percentile={gameResult.percentile}
+          shareTier={gameResult.shareTier}
+          dailyRank={gameResult.dailyRank}
           correct={gameResult.play.correct}
           attempts={gameResult.play.attempts}
           rounds={gameResult.play.rounds}
@@ -916,12 +931,12 @@ export function MainShell() {
           onRetrySave={() => void retrySave()}
           retryingSave={retryingSave}
           onPlayAgain={
-            gameResult.match || gameResult.challenge
+            gameResult.match || gameResult.challenge || gameResult.play.daily
               ? undefined
               : () => startGame(gameResult.game, "replay")
           }
           onPlayOnline={
-            gameResult.match || gameResult.challenge
+            gameResult.match || gameResult.challenge || gameResult.play.daily
               ? undefined
               : () => setOnlineSearchGame(gameResult.game)
           }
@@ -939,7 +954,7 @@ export function MainShell() {
               : undefined
           }
           onNextGame={
-            gameResult.match || gameResult.challenge
+            gameResult.match || gameResult.challenge || gameResult.play.daily
               ? undefined
               : upNext
                 ? () => startGame(upNext, "next")
@@ -1049,7 +1064,9 @@ export function MainShell() {
             signedIn={isSignedIn}
             onNeedSignIn={() => setShowSignIn(true)}
             onProfile={() => setTab("vault")}
-            onAddFriends={() => setTab("friends")}
+            onOpenLeaderboard={() => setShowLeaderboard(true)}
+            initialOpenFriends={openCompeteFriends}
+            onConsumedOpenFriends={() => setOpenCompeteFriends(false)}
             initialFriendId={battleFriendId}
             onConsumedInitialFriend={() => setBattleFriendId(null)}
             onStartMatch={(game, match) => {
@@ -1060,20 +1077,13 @@ export function MainShell() {
             }}
           />
         </View>
-        <View style={[styles.tabPane, tab !== "friends" && styles.hidden]}>
-          <FriendsScreen
+        <View style={[styles.tabPane, tab !== "daily" && styles.hidden]}>
+          <DailyCompeteFlow
+            signedIn={isSignedIn}
             onSignIn={() => setShowSignIn(true)}
-            onOpenLeaderboard={() => setShowLeaderboard(true)}
-            onChallengeFriend={(friendId) => {
-              setBattleFriendId(friendId);
-              setTab("compete");
-            }}
-            onPlayChallenge={(game, challenge) => {
-              startGame(game, "challenge", challenge);
-            }}
-            onPlayOnlineMatch={(game, match) => {
-              startGame(game, "online", null, match);
-            }}
+            onProfile={() => setTab("vault")}
+            onPlayDaily={(game) => startGame(game, "daily")}
+            refreshNonce={dailyRefreshNonce}
           />
         </View>
         <View style={[styles.tabPane, tab !== "vault" && styles.hidden]}>
@@ -1082,6 +1092,8 @@ export function MainShell() {
             onOpenInterests={() => setShowInterests(true)}
             onOpenRecap={() => setShowRecap(true)}
             onSignIn={() => setShowSignIn(true)}
+            onOpenStreak={() => setShowStreak(true)}
+            onOpenWallet={() => setShowWallet(true)}
           />
         </View>
       </View>
@@ -1166,12 +1178,12 @@ export default function AppRoot() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.ink },
+  root: { flex: 1, backgroundColor: colors.background },
   body: { flex: 1 },
   tabPane: { flex: 1 },
   hidden: { display: "none" },
-  center: { flex: 1, backgroundColor: colors.ink, alignItems: "center", justifyContent: "center" },
-  centerPad: { flex: 1, backgroundColor: colors.ink, padding: 24, justifyContent: "center", gap: spacing.md },
+  center: { flex: 1, backgroundColor: colors.background, alignItems: "center", justifyContent: "center" },
+  centerPad: { flex: 1, backgroundColor: colors.background, padding: 24, justifyContent: "center", gap: spacing.md },
   banner: {
     backgroundColor: colors.cardAlt,
     marginHorizontal: spacing.md,
@@ -1188,7 +1200,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: "rgba(21,14,43,0.85)",
+    backgroundColor: "rgba(29,16,19,0.88)",
     alignItems: "center",
     justifyContent: "center",
   },

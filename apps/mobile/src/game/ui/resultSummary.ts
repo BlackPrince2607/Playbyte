@@ -62,9 +62,21 @@ export function fakeBeatenCount(percentile: number | null, score: number): { pct
 }
 
 /** Headline for the result screen, from the percentile when known, else from accuracy. */
-export function resultHeadline({ percentile, correct, attempts }: { percentile: number | null; correct?: number; attempts?: number }): ResultHeadline {
+export function resultHeadline({
+  percentile,
+  correct,
+  attempts,
+  shareTier,
+}: {
+  percentile: number | null;
+  correct?: number;
+  attempts?: number;
+  shareTier?: "top1" | "top5" | "top10" | null;
+}): ResultHeadline {
   const accuracy = attempts && correct !== undefined ? correct / attempts : null;
   const perfect = accuracy === 1 && (attempts ?? 0) >= 3;
+  if (shareTier === "top1") return { title: "Top 1% today!", celebrate: true };
+  if (shareTier === "top5") return { title: "Top 5% today!", celebrate: true };
   if (percentile !== null) {
     if (percentile >= 90) return { title: "Legendary run!", celebrate: true };
     if (percentile >= 70) return { title: "Strong run!", celebrate: true };

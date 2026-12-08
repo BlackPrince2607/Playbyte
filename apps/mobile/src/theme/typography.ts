@@ -11,7 +11,7 @@ export const fonts = {
 export const type: Record<string, TextStyle> = {
   hero: { fontFamily: fonts.display, fontSize: 40, lineHeight: 44, fontWeight: "700" },
   screenTitle: { fontFamily: fonts.display, fontSize: 34, lineHeight: 40, fontWeight: "700" },
-  gameQuestion: { fontFamily: fonts.display, fontSize: 30, lineHeight: 34, fontWeight: "700" },
+  gameQuestion: { fontFamily: fonts.display, fontSize: 32, lineHeight: 38, fontWeight: "700", letterSpacing: -0.4 },
   largeScore: { fontFamily: fonts.display, fontSize: 72, lineHeight: 72, fontWeight: "700" },
   stats: { fontFamily: fonts.mono, fontSize: 24, lineHeight: 34, fontWeight: "500" },
   statsSm: { fontFamily: fonts.mono, fontSize: 16, lineHeight: 22, fontWeight: "500" },

@@ -27,13 +27,14 @@ type Props = {
   onShare?: () => void;
   shareDisabled?: boolean;
   shareLoading?: boolean;
+  /** Optional crowd count shown on the right (+N playing). */
+  playingCount?: number;
 };
 
 type Item = {
   key: string;
   icon: ComponentProps<typeof Ionicons>["name"];
   iconColor?: string;
-  label: string;
   a11y: string;
   onPress?: () => void;
   disabled?: boolean;
@@ -41,7 +42,7 @@ type Item = {
   selected?: boolean;
 };
 
-/** Invite shares the app itself; Share shares this moment's card. */
+/** Horizontal social actions under the feed card (icons + optional playing cluster). */
 export function ActionRail({
   likes,
   liked,
@@ -52,8 +53,9 @@ export function ActionRail({
   onShare,
   shareDisabled,
   shareLoading,
+  playingCount,
 }: Props) {
-  const { t, fonts: ui } = useLanguage();
+  const { t } = useLanguage();
   const heartScale = useSharedValue(1);
 
   useEffect(() => {
@@ -70,8 +72,7 @@ export function ActionRail({
     {
       key: "like",
       icon: liked ? "heart" : "heart-outline",
-      iconColor: liked ? colors.pink : colors.paper,
-      label: formatCount(likes),
+      iconColor: liked ? colors.pink : "rgba(255,255,255,0.8)",
       a11y: `${liked ? "Unlike" : "Like"}, ${likes} likes`,
       onPress: onToggleLike,
       selected: liked,
@@ -79,14 +80,14 @@ export function ActionRail({
     {
       key: "comment",
       icon: "chatbubble-outline",
-      label: comments > 0 ? formatCount(comments) : t("comment"),
+      iconColor: "rgba(255,255,255,0.8)",
       a11y: `${t("comments")}, ${comments}`,
       onPress: onComments,
     },
     {
       key: "share",
       icon: "share-outline",
-      label: formatCount(shares),
+      iconColor: "rgba(255,255,255,0.8)",
       a11y: `Share, ${shares} shares`,
       onPress: onShare,
       disabled: !onShare || shareDisabled || shareLoading,
@@ -95,7 +96,7 @@ export function ActionRail({
     {
       key: "invite",
       icon: "person-add-outline",
-      label: t("invite"),
+      iconColor: "rgba(255,255,255,0.8)",
       a11y: t("inviteFriends"),
       onPress: () => void shareAppInvite(undefined, "action_rail"),
     },
@@ -103,40 +104,51 @@ export function ActionRail({
 
   return (
     <View style={styles.wrap}>
-      {items.map((item) => (
-        <Pressable
-          key={item.key}
-          style={({ pressed }) => [
-            styles.item,
-            item.disabled && !item.loading && styles.itemDisabled,
-            pressed && !item.disabled && { transform: [{ scale: 0.92 }] },
-          ]}
-          disabled={item.disabled}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: Boolean(item.disabled), selected: item.selected }}
-          accessibilityLabel={item.a11y}
-          hitSlop={6}
-          onPress={() => {
-            void Haptics.selectionAsync();
-            item.onPress?.();
-          }}
-        >
-          <Animated.View
-            style={[
-              styles.circle,
-              item.selected && styles.circleSelected,
-              item.key === "like" ? heartStyle : null,
+      <View style={styles.actions}>
+        {items.map((item) => (
+          <Pressable
+            key={item.key}
+            style={({ pressed }) => [
+              styles.item,
+              item.disabled && !item.loading && styles.itemDisabled,
+              pressed && !item.disabled && { transform: [{ scale: 0.92 }] },
             ]}
+            disabled={item.disabled}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: Boolean(item.disabled), selected: item.selected }}
+            accessibilityLabel={item.a11y}
+            hitSlop={6}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              item.onPress?.();
+            }}
           >
             {item.loading ? (
               <ActivityIndicator color={colors.paper} size="small" />
             ) : (
-              <Ionicons name={item.icon} size={20} color={item.iconColor ?? colors.paper} />
+              <Animated.View style={item.key === "like" ? heartStyle : undefined}>
+                <Ionicons name={item.icon} size={20} color={item.iconColor ?? colors.paper} />
+              </Animated.View>
             )}
-          </Animated.View>
-          <Text style={[type.micro, { color: colors.lilac, fontFamily: ui.bodyMedium }]}>{item.label}</Text>
-        </Pressable>
-      ))}
+          </Pressable>
+        ))}
+      </View>
+      {playingCount != null && playingCount > 0 ? (
+        <View style={styles.playing} accessibilityLabel={`${formatCount(playingCount)} playing`}>
+          <View style={styles.avatars}>
+            <View style={[styles.avatar, styles.avatarFirst, { backgroundColor: colors.pink }]}>
+              <Text style={styles.avatarText}>A</Text>
+            </View>
+            <View style={[styles.avatar, { backgroundColor: colors.lime }]}>
+              <Text style={[styles.avatarText, { color: colors.background }]}>K</Text>
+            </View>
+            <View style={[styles.avatar, { backgroundColor: "#7C3AED" }]}>
+              <Text style={styles.avatarText}>R</Text>
+            </View>
+          </View>
+          <Text style={[type.micro, styles.playingLabel]}>+{formatCount(playingCount)} playing</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -144,23 +156,57 @@ export function ActionRail({
 const styles = StyleSheet.create({
   wrap: {
     flexDirection: "row",
-    justifyContent: "space-around",
-    paddingVertical: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
-    backgroundColor: "rgba(21, 14, 43, 0.4)",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 8,
+    marginTop: 24,
+    marginBottom: 8,
+    gap: spacing.sm,
   },
-  item: { alignItems: "center", gap: 4, minWidth: 56 },
-  itemDisabled: { opacity: 0.55 },
-  circle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.cardAlt,
-    borderWidth: 1,
-    borderColor: colors.line,
+  actions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  item: {
+    width: 36,
+    height: 36,
     alignItems: "center",
     justifyContent: "center",
   },
-  circleSelected: { borderColor: colors.pink, backgroundColor: colors.pinkFill },
+  itemDisabled: { opacity: 0.55 },
+  playing: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexShrink: 1,
+  },
+  avatars: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  avatar: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: colors.background,
+    marginLeft: -8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarFirst: {
+    marginLeft: 0,
+  },
+  avatarText: {
+    color: colors.paper,
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  playingLabel: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "500",
+  },
 });

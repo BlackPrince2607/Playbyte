@@ -9,6 +9,9 @@ export type SubmitPlayResponse = {
   promptAccountCreation: boolean;
   coinsEarned?: number;
   balance?: number | null;
+  dailyRank?: number | null;
+  dailyTotal?: number;
+  shareTier?: "top1" | "top5" | "top10" | null;
   challenge?: {
     id: string;
     status: string;
@@ -47,11 +50,12 @@ export async function submitPlay(play: PendingPlay) {
         summary,
         challengeId: play.challengeId,
         matchId: play.matchId,
+        daily: play.daily === true,
       }),
     });
   } catch (e) {
-    // Validation / unknown-game errors will never succeed on retry.
-    if (isApiError(e) && (e.status === 400 || e.status === 404 || e.status === 422)) {
+    // Validation / unknown-game / already-played errors will never succeed on retry.
+    if (isApiError(e) && (e.status === 400 || e.status === 404 || e.status === 409 || e.status === 422)) {
       throw Object.assign(e, { permanent: true });
     }
     throw e;

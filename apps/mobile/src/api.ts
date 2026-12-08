@@ -1,3 +1,4 @@
+import * as Application from "expo-application";
 import { assertMobileEnv, getApiBaseUrl } from "./lib/env";
 import { localDateString } from "./lib/dailyStreak";
 import { setStoredGuestToken } from "./lib/storage";
@@ -103,6 +104,10 @@ async function fetchApi<T>(path: string, init: RequestInit, authRetries: number)
   const headers: Record<string, string> = {
     ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
     "X-Local-Date": localDateString(),
+    ...(Application.nativeApplicationVersion
+      ? { "X-App-Version": Application.nativeApplicationVersion }
+      : {}),
+    ...(Application.nativeBuildVersion ? { "X-App-Build": Application.nativeBuildVersion } : {}),
     ...(init.headers as Record<string, string>),
   };
   const auth = await authorizationHeader();
@@ -326,6 +331,7 @@ export type MeProfile = {
 
 export type LeaderboardScope = "friends" | "global";
 export type LeaderboardPeriod = "week" | "all";
+export type DailyShareTier = "top1" | "top5" | "top10";
 
 export type LeaderboardEntry = {
   rank: number | null;
@@ -343,6 +349,45 @@ export type Leaderboard = {
   pointsPerAction: number;
   entries: LeaderboardEntry[];
   you: LeaderboardEntry | null;
+};
+
+export type DailyLeaderboardEntry = {
+  rank: number | null;
+  userId: string;
+  displayName: string;
+  avatarKey: string | null;
+  score: number;
+  durationMs?: number;
+  isYou: boolean;
+  hidden?: boolean;
+  shareTier?: DailyShareTier | null;
+};
+
+export type DailyLeaderboard = {
+  gameKey: string;
+  period: "day";
+  resetsAt: string;
+  rankBy: string;
+  scoreDirection: string;
+  played: boolean;
+  locked: boolean;
+  totalPlayers: number;
+  entries: DailyLeaderboardEntry[];
+  you: DailyLeaderboardEntry | null;
+};
+
+export type DailyGameStatus = {
+  played: boolean;
+  locked: boolean;
+  rank: number | null;
+  score: number | null;
+  players?: number;
+  shareTier?: DailyShareTier | null;
+};
+
+export type DailyLeaderboardSummary = {
+  resetsAt: string;
+  games: Record<string, DailyGameStatus>;
 };
 
 export type NotificationPreferences = {

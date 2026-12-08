@@ -178,7 +178,7 @@ export function LeaderboardScreen({ onBack, onSignIn }: Props) {
                 title={scope === "friends" ? "No friends on the board" : "Empty board"}
                 message={
                   scope === "friends"
-                    ? "Add friends from the Friends tab and they’ll show up here."
+                    ? "Add friends from Compete → Friends and they’ll show up here."
                     : "No one has scored yet. Be the first!"
                 }
                 style={{ flex: 0, paddingTop: spacing.lg }}
@@ -193,7 +193,7 @@ export function LeaderboardScreen({ onBack, onSignIn }: Props) {
             )}
 
             {scope === "friends" && board.entries.length === 1 ? (
-              <Text style={[type.bodySm, styles.empty]}>Add friends from the Friends tab to fill your board.</Text>
+              <Text style={[type.bodySm, styles.empty]}>Add friends from Compete → Friends to fill your board.</Text>
             ) : null}
           </>
         ) : null}

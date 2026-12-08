@@ -47,6 +47,17 @@ export async function listCatalogKeys(): Promise<string[]> {
   }
 }
 
+/** Catalog rows for Daily Compete labels (title/blurb/engine). */
+export async function listCatalogGames(): Promise<
+  { key: string; title: string; blurb: string; engine?: string; variation?: string; config?: Record<string, unknown> }[]
+> {
+  try {
+    return await loadCatalog();
+  } catch {
+    return [];
+  }
+}
+
 function fromParts(
   key: string,
   parts: {

@@ -1,4 +1,4 @@
-﻿import Ionicons from "@expo/vector-icons/Ionicons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Constants from "expo-constants";
 import * as Clipboard from "expo-clipboard";
@@ -17,11 +17,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, isApiError, MeProfile, NotificationPreferences } from "../../api";
 import { setSoundPref, useSoundPrefs } from "../../audio/sound";
 import { AvatarImage } from "../../components/AvatarImage";
+import { CoinIcon } from "../../components/CoinIcon";
 import { ErrorState } from "../../components/ErrorState";
 import { GuestGate } from "../../components/GuestGate";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { ScreenLoading } from "../../components/ScreenLoading";
 import { SectionCard, SettingsRow, ToggleRow } from "../../components/StitchPrimitives";
+import { fill } from "../../i18n/strings";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { pickAndUploadAvatar, removeAvatar } from "../../lib/avatarUpload";
@@ -48,6 +50,8 @@ type Props = {
   onOpenInterests: () => void;
   onOpenRecap: () => void;
   onSignIn: () => void;
+  onOpenStreak?: () => void;
+  onOpenWallet?: () => void;
 };
 
 type Visibility = "public" | "friends" | "private";
@@ -73,11 +77,18 @@ function openLink(url: string) {
   Linking.openURL(url).catch(() => Alert.alert("Couldn't open link", url));
 }
 
-export function SettingsScreen({ onOpenNotifications, onOpenInterests, onOpenRecap, onSignIn }: Props) {
+export function SettingsScreen({
+  onOpenNotifications,
+  onOpenInterests,
+  onOpenRecap,
+  onSignIn,
+  onOpenStreak,
+  onOpenWallet,
+}: Props) {
   const insets = useSafeAreaInsets();
   const { isSignedIn, user, signOut } = useAuth();
   const { language, setAppLanguage, t, fonts: ui } = useLanguage();
-  const { updateMe } = useApp();
+  const { updateMe, streak, wallet } = useApp();
   const [me, setMe] = useState<MeProfile | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState("");
@@ -525,6 +536,30 @@ export function SettingsScreen({ onOpenNotifications, onOpenInterests, onOpenRec
                   </Pressable>
                 </View>
               </View>
+              <View style={styles.statsRow}>
+                <Pressable
+                  style={({ pressed }) => [styles.statChip, pressed && { opacity: 0.75 }]}
+                  onPress={onOpenStreak}
+                  disabled={!onOpenStreak}
+                  accessibilityRole="button"
+                  accessibilityLabel={fill(t("streakA11y"), { count: streak })}
+                >
+                  <Text style={{ fontSize: 16 }}>🔥</Text>
+                  <Text style={[styles.statValue, { color: colors.pink }]}>{streak}</Text>
+                  <Text style={styles.statLabel}>Streak</Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [styles.statChip, pressed && { opacity: 0.75 }]}
+                  onPress={onOpenWallet}
+                  disabled={!onOpenWallet}
+                  accessibilityRole="button"
+                  accessibilityLabel={fill(t("coinsA11y"), { count: wallet?.balance ?? 0 })}
+                >
+                  <CoinIcon size={16} />
+                  <Text style={[styles.statValue, { color: colors.lime }]}>{wallet?.balance ?? 0}</Text>
+                  <Text style={styles.statLabel}>Coins</Text>
+                </Pressable>
+              </View>
               {me.bio && !editingProfile ? (
                 <Text style={[type.bodySm, { color: colors.paper, opacity: 0.85 }]} numberOfLines={3}>
                   {me.bio}
@@ -748,7 +783,7 @@ function Segmented<T extends string>({
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.ink },
+  wrap: { flex: 1, backgroundColor: colors.background },
   inner: { paddingHorizontal: spacing.margin, paddingBottom: spacing.xl },
   title: { color: colors.paper, marginBottom: spacing.lg },
   card: {
@@ -776,6 +811,21 @@ const styles = StyleSheet.create({
   profileHeader: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   profileAvatar: { borderWidth: 2, borderColor: colors.pink },
   profileName: { fontFamily: fonts.display, fontSize: 22, lineHeight: 28, color: colors.paper },
+  statsRow: { flexDirection: "row", gap: spacing.sm },
+  statChip: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: colors.background,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  statValue: { fontFamily: fonts.mono, fontSize: 16, lineHeight: 20 },
+  statLabel: { fontFamily: fonts.bodyMedium, fontSize: 12, color: colors.lilac, flexShrink: 0 },
   idChip: {
     flexDirection: "row",
     alignItems: "center",
@@ -785,7 +835,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radius.pill,
-    backgroundColor: colors.ink,
+    backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.line,
   },
@@ -809,7 +859,7 @@ const styles = StyleSheet.create({
   fieldLabelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   fieldLabel: { color: colors.lilac, letterSpacing: 1.2, fontFamily: fonts.bodyBold },
   input: {
-    backgroundColor: colors.ink,
+    backgroundColor: colors.background,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.line,
@@ -835,14 +885,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     padding: 4,
     borderRadius: radius.md,
-    backgroundColor: colors.ink,
+    backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.line,
   },
   segment: { flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: radius.sm },
   segmentOn: { backgroundColor: colors.lime },
   segmentText: { fontFamily: fonts.bodyMedium, fontSize: 13, color: colors.lilac },
-  segmentTextOn: { fontFamily: fonts.bodyBold, color: colors.ink },
+  segmentTextOn: { fontFamily: fonts.bodyBold, color: colors.background },
   dataStatus: { color: colors.lime, marginTop: -spacing.sm, marginBottom: spacing.lg, paddingHorizontal: 4 },
   whatsappCard: {
     flexDirection: "row",

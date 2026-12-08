@@ -76,9 +76,9 @@ export const BATTLE_CATEGORIES: BattleCategory[] = [
   {
     id: "music",
     label: "Music",
-    blurb: "Decode the hit from emoji",
+    blurb: "Songs, filmy facts & Bollywood vibes",
     icon: "musical-notes",
-    gameKeys: ["emoji_song"],
+    gameKeys: ["emoji_song", "fact_fake_filmy", "emoji_bollywood", "emoji_movie"],
     accent: "#ffb1c4",
     tint: "rgba(255,177,196,0.2)",
   },

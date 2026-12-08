@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     admin,
+    app_config,
     catalog,
     challenges,
     content,
@@ -20,6 +21,7 @@ from app.api.v1 import (
 )
 
 api_router = APIRouter(prefix="/v1")
+api_router.include_router(app_config.router)
 api_router.include_router(guest.router)
 api_router.include_router(feed.router)
 api_router.include_router(moments.router)

@@ -66,6 +66,8 @@ export type CompletedPlay = {
   challengeId?: string;
   /** When set, the server attaches this play to an online match. */
   matchId?: string;
+  /** One-attempt daily leaderboard mode. */
+  daily?: boolean;
 };
 
 /** Minimal async key-value interface (AsyncStorage-compatible) so persistence stays testable. */

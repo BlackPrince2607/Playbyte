@@ -74,6 +74,8 @@ type Props = {
       opponent?: { displayName: string; avatarKey: string | null };
     },
   ) => void;
+  /** When embedded inside Compete, show a back control. */
+  onBack?: () => void;
 };
 
 type Notice = { kind: "success" | "error"; text: string } | null;
@@ -84,6 +86,7 @@ export function FriendsScreen({
   onChallengeFriend,
   onPlayChallenge,
   onPlayOnlineMatch,
+  onBack,
 }: Props) {
   const { t, fonts: ui } = useLanguage();
   const insets = useSafeAreaInsets();
@@ -441,7 +444,7 @@ export function FriendsScreen({
   if (!isSignedIn) {
     return (
       <ScrollView style={styles.wrap} contentContainerStyle={[styles.inner, topPad]}>
-        <Header subtitle={t("playWithPeople")} onInvite={() => void inviteFriends()} />
+        <Header subtitle={t("playWithPeople")} onInvite={() => void inviteFriends()} onBack={onBack} />
         <View style={[styles.card, styles.hero]}>
           <View style={styles.heroIcon}>
             <Ionicons name="people" size={30} color={colors.pink} />
@@ -506,6 +509,7 @@ export function FriendsScreen({
         }
         onInvite={() => void inviteFriends()}
         onLeaderboard={onOpenLeaderboard}
+        onBack={onBack}
       />
 
       {notice ? (
@@ -941,14 +945,27 @@ function Header({
   subtitle,
   onInvite,
   onLeaderboard,
+  onBack,
 }: {
   subtitle: string;
   onInvite: () => void;
   onLeaderboard?: () => void;
+  onBack?: () => void;
 }) {
   const { t, fonts: ui } = useLanguage();
   return (
     <View style={styles.header}>
+      {onBack ? (
+        <Pressable
+          onPress={onBack}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={t("goBack")}
+          style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.75 }]}
+        >
+          <Ionicons name="arrow-back" size={20} color={colors.pinkSoft} />
+        </Pressable>
+      ) : null}
       <View style={{ flex: 1 }}>
         <Text style={[type.screenTitle, { color: colors.paper, fontFamily: ui.display }]}>{t("friendsTitle")}</Text>
         <Text style={[type.bodySm, { color: colors.lilac }]}>{subtitle}</Text>
@@ -1092,7 +1109,7 @@ function IconButton({
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.ink },
+  wrap: { flex: 1, backgroundColor: colors.background },
   inner: { paddingHorizontal: spacing.margin, paddingBottom: spacing.xl },
   center: {
     flex: 1,
@@ -1101,6 +1118,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   header: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.cardAlt,
+  },
   invitePill: {
     flexDirection: "row",
     alignItems: "center",

@@ -58,7 +58,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.shapes.kitchen_1.hi",
@@ -132,7 +133,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.shapes.living_1.hi",
@@ -206,7 +208,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.shapes.shelf_1.hi",
@@ -280,7 +283,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.city.skyline_1.hi",
@@ -354,7 +358,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.city.street_1.hi",
@@ -428,7 +433,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.city.night_1.hi",
@@ -502,7 +508,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.city.market_1.hi",
@@ -576,7 +583,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.garden.flowers_1.hi",
@@ -650,7 +658,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.garden.park_1.hi",
@@ -724,7 +733,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.garden.path_1.hi",
@@ -798,7 +808,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.garden.greenhouse_1.hi",
@@ -864,7 +875,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.space.nebula_1.hi",
@@ -938,7 +950,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.space.milky_1.hi",
@@ -1012,7 +1025,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.space.earth_1.hi",
@@ -1086,7 +1100,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     },
     {
       "id": "spot.space.stars_1.hi",
@@ -1160,7 +1175,8 @@
           }
         ]
       },
-      "status": "approved"
+      "status": "approved",
+      "locale": "hi-IN"
     }
   ]
 }

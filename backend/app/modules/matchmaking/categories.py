@@ -32,7 +32,12 @@ CATEGORY_POOLS: dict[str, tuple[str, ...]] = {
         "emoji_bollywood",
         "fact_fake_filmy",
     ),
-    "music": ("emoji_song",),
+    "music": (
+        "emoji_song",
+        "fact_fake_filmy",
+        "emoji_bollywood",
+        "emoji_movie",
+    ),
     "arcade": (
         "lane_dash",
         "math_rush",

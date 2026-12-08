@@ -17,6 +17,22 @@ from app.modules.responses.service import _bump_daily
 
 PLAYS_PER_MINUTE_LIMIT = 30
 
+# Inline board puzzles: faster finish ranks higher (percentile from durationMs).
+_DURATION_RANK_ENGINES = frozenset(
+    {"word_search", "spot_difference", "memory", "maze", "connect_dots", "arrow_puzzle"}
+)
+
+
+def _rank_by(game: MiniGame) -> str:
+    cfg = game.config or {}
+    explicit = cfg.get("rankBy")
+    if explicit in ("duration", "score"):
+        return explicit
+    engine = getattr(game, "engine", None)
+    if engine in _DURATION_RANK_ENGINES:
+        return "duration"
+    return "score"
+
 
 def catalog_entry(g: MiniGame) -> dict:
     entry = {"key": g.key, "title": g.title, "blurb": g.blurb, "config": g.config or {}}
@@ -25,6 +41,7 @@ def catalog_entry(g: MiniGame) -> dict:
         entry["variation"] = g.variation
         entry["configVersion"] = g.config_version
     entry["scoreDirection"] = getattr(g, "score_direction", None) or "higher_is_better"
+    entry["rankBy"] = _rank_by(g)
     return entry
 
 
@@ -101,6 +118,7 @@ async def submit_play(
     local_day=None,
     challenge_id: UUID | None = None,
     match_id: UUID | None = None,
+    daily: bool = False,
 ) -> dict:
     game = await session.get(MiniGame, game_key)
     if game is None or game.status != "enabled":
@@ -109,6 +127,7 @@ async def submit_play(
     score = clamp_score(score, max_score)
     duration_ms = max(0, min(duration_ms, 7_200_000))  # 2h safety max
     direction = getattr(game, "score_direction", None) or "higher_is_better"
+    rank_by = _rank_by(game)
 
     if challenge_id is not None and match_id is not None:
         raise AppError("invalid", "Use challengeId or matchId, not both.", 422)
@@ -116,6 +135,30 @@ async def submit_play(
         raise AppError("user_required", "Sign in to play a challenge.", 401)
     if match_id is not None and not actor.user_id:
         raise AppError("user_required", "Sign in to play an online match.", 401)
+    if daily and (challenge_id is not None or match_id is not None):
+        raise AppError("invalid", "Daily plays cannot be attached to a battle.", 422)
+    if daily and not actor.user_id:
+        raise AppError("user_required", "Sign in to play today's challenge.", 401)
+
+    # Ensure daily marker lands in summary even if meta was engine-less.
+    if daily:
+        meta = dict(meta or {})
+        summary = dict(meta.get("summary") or {})
+        summary["daily"] = True
+        meta["summary"] = summary
+
+    if daily and actor.user_id:
+        from app.modules.leaderboard.daily import utc_day_start, viewer_daily_play
+
+        existing_daily = await viewer_daily_play(session, game_key, actor.user_id, utc_day_start())
+        if existing_daily is not None:
+            # Idempotent retry of the same play should still succeed below via idempotency_key.
+            if not idempotency_key or existing_daily.idempotency_key != idempotency_key:
+                raise AppError(
+                    "already_played_today",
+                    "You already locked today's score for this game.",
+                    409,
+                )
 
     if meta:
         attempts = (meta.get("summary") or {}).get("attempts")
@@ -133,7 +176,19 @@ async def submit_play(
                 await attach_play_to_match(
                     session, match_id=match_id, user_id=actor.user_id, play=existing
                 )
-            stats = await game_stats(session, game_key, existing.score, direction)
+            if daily and actor.user_id:
+                from app.modules.leaderboard.daily import daily_stats_for_submit
+
+                stats = await daily_stats_for_submit(session, game_key, actor.user_id)
+            else:
+                stats = await game_stats(
+                    session,
+                    game_key,
+                    existing.score,
+                    direction,
+                    duration_ms=existing.duration_ms,
+                    rank_by=rank_by,
+                )
             coins = await _play_coins(session, actor, existing.id, created=False, local_day=local_day)
             return {
                 "playId": str(existing.id),
@@ -183,7 +238,14 @@ async def submit_play(
         existing = await _existing_play(session, actor, game_key, idempotency_key)
         if existing is None:
             raise AppError("conflict", "Could not record play.", 409) from None
-        stats = await game_stats(session, game_key, existing.score, direction)
+        stats = await game_stats(
+            session,
+            game_key,
+            existing.score,
+            direction,
+            duration_ms=existing.duration_ms,
+            rank_by=rank_by,
+        )
         coins = await _play_coins(session, actor, existing.id, created=False, local_day=local_day)
         return {
             "playId": str(existing.id),
@@ -220,7 +282,14 @@ async def submit_play(
         await _bump_daily(session, actor.user_id, games=1)
     await session.flush()
     coins = await _play_coins(session, actor, play.id, created=True, local_day=local_day)
-    stats = await game_stats(session, game_key, score, direction)
+    if daily and actor.user_id:
+        from app.modules.leaderboard.daily import daily_stats_for_submit
+
+        stats = await daily_stats_for_submit(session, game_key, actor.user_id)
+    else:
+        stats = await game_stats(
+            session, game_key, score, direction, duration_ms=duration_ms, rank_by=rank_by
+        )
     return {
         "playId": str(play.id),
         "score": score,
@@ -238,7 +307,13 @@ def _prompt(actor: Actor) -> bool:
 
 
 async def game_stats(
-    session: AsyncSession, game_key: str, score: int | None = None, direction: str = "higher_is_better"
+    session: AsyncSession,
+    game_key: str,
+    score: int | None = None,
+    direction: str = "higher_is_better",
+    *,
+    duration_ms: int | None = None,
+    rank_by: str = "score",
 ) -> dict:
     day_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     plays_today = await session.scalar(
@@ -253,6 +328,15 @@ async def game_stats(
     )
     avg = round(sum(scores) / len(scores), 1) if scores else 0.0
     payload = {"playsToday": int(plays_today or 0), "averageScore": avg}
-    if score is not None:
+    if rank_by == "duration" and duration_ms is not None:
+        durations = list(
+            await session.scalars(
+                select(GamePlay.duration_ms).where(
+                    GamePlay.game_key == game_key, GamePlay.created_at >= day_start
+                )
+            )
+        )
+        payload["percentile"] = percentile(duration_ms, durations, lower_is_better=True)
+    elif score is not None:
         payload["percentile"] = percentile(score, scores, lower_is_better=direction == "lower_is_better")
     return payload

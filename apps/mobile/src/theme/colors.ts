@@ -1,6 +1,9 @@
 export const colors = {
+  /** Nested dark panels / wordmark contrast (Stitch `ink`). */
   ink: "#150E2B",
+  /** Feed + onboarding cards (Stitch `card`). */
   card: "#211540",
+  /** Raised chips / option wells (Stitch `cardAlt`). */
   cardAlt: "#2A1B4E",
   pink: "#FF4D8D",
   /** Soft pink — Stitch Material `primary` / logo chrome. */
@@ -11,10 +14,12 @@ export const colors = {
   paper: "#F5F0FF",
   lilac: "#8F7FC0",
   line: "rgba(245, 240, 255, 0.12)",
-  /** App background matches brand ink. */
-  background: "#150E2B",
+  /** App chrome — same warm Stitch surface as onboarding (`background` / `surface`). */
+  background: "#1d1013",
   /** Selected answer fill (lime at ~22% opacity). */
   limeFill: "rgba(198, 255, 61, 0.22)",
+  /** Soft selected option wash before results. */
+  limeGlow: "rgba(198, 255, 61, 0.08)",
   pinkFill: "rgba(255, 77, 141, 0.15)",
   pinkGlow: "rgba(255, 77, 141, 0.3)",
 };

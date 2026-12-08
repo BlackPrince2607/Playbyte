@@ -110,6 +110,11 @@ def test_catalog_entry_includes_engine_fields() -> None:
     sdk = SimpleNamespace(key="guess_flag", title="t", blurb="b", config={}, engine="guess", variation="flag", config_version=2, score_direction="lower_is_better")
     e = catalog_entry(sdk)
     assert (e["engine"], e["variation"], e["configVersion"], e["scoreDirection"]) == ("guess", "flag", 2, "lower_is_better")
+    assert e["rankBy"] == "score"
+    board = SimpleNamespace(
+        key="ws", title="t", blurb="b", config={}, engine="word_search", variation="classic", config_version=1, score_direction="higher_is_better"
+    )
+    assert catalog_entry(board)["rankBy"] == "duration"
 
 
 def _actor() -> Actor:

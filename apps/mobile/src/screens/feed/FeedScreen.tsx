@@ -6,6 +6,7 @@ import { DailyFeaturedBanner } from "../../components/DailyFeaturedBanner";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { FeedTopBar } from "../../components/FeedTopBar";
+import { IdleScrollHint } from "../../components/IdleScrollHint";
 import { ScreenLoading } from "../../components/ScreenLoading";
 import { SwipeHintOverlay } from "../../components/SwipeHintOverlay";
 import { isMoment, useApp } from "../../context/AppContext";
@@ -28,6 +29,9 @@ const PULL_NATIVE_MS = 120;
 /** How many cards ahead of the viewer to warm (games + poll images). */
 const FEED_WARM_AHEAD = 3;
 
+/** Dwell on one card before nudging a swipe to the next. */
+const IDLE_SCROLL_HINT_MS = 10_000;
+
 type Props = {
   /** Incremented when the Feed tab is pressed while already active — scroll to the first card. */
   feedTopNonce?: number;
@@ -36,7 +40,9 @@ type Props = {
   /** Guess trivia finished in-feed — same submit/result path as GameHost. */
   onGuessComplete?: (game: FeedGame, play: CompletedPlay) => void;
   onOpenProfile?: () => void;
+  /** @deprecated Streak/coins moved to Vault; kept optional for call-site compatibility. */
   onOpenStreak?: () => void;
+  /** @deprecated Streak/coins moved to Vault; kept optional for call-site compatibility. */
   onOpenWallet?: () => void;
   onSignIn?: () => void;
 };
@@ -49,14 +55,10 @@ export function FeedScreen({
   onChallengeGame,
   onGuessComplete,
   onOpenProfile,
-  onOpenStreak,
-  onOpenWallet,
   onSignIn,
 }: Props) {
   const {
     items,
-    streak,
-    wallet,
     feedIndex,
     setFeedIndex,
     feedLoading,
@@ -64,6 +66,7 @@ export function FeedScreen({
     refreshFeed,
     loadMoreFeed,
     isFeedTabActive,
+    feedRevision,
   } = useApp();
   const { t } = useLanguage();
   const keys = useMemo(() => feedKeys(items), [items]);
@@ -84,6 +87,10 @@ export function FeedScreen({
   const viewedIds = useRef(new Set<string>());
   /** Feed page the swipe tip appeared on; moving off it counts as having learned the gesture. */
   const [swipeHintFrom, setSwipeHintFrom] = useState<number | null>(null);
+  /** Soft “swipe up” nudge after parking on a card; hidden while first-run tip / play lock is on. */
+  const [idleScrollHint, setIdleScrollHint] = useState(false);
+  /** Bumped on drag so a bounce-back to the same card restarts the dwell clock. */
+  const [idleEpoch, setIdleEpoch] = useState(0);
   const [featured, setFeatured] = useState<FeedGame | null>(null);
   const featuredTracked = useRef(false);
   /** Lock paging while in-feed trivia is mid-round so PLAY can't accidentally swipe away. */
@@ -123,6 +130,21 @@ export function FeedScreen({
   useEffect(() => {
     if (swipeHintFrom !== null && feedIndex !== swipeHintFrom) dismissSwipeHint();
   }, [feedIndex, swipeHintFrom, dismissSwipeHint]);
+
+  // After a long dwell on one card, show a light swipe nudge (skip last card / locked play / first-run tip).
+  useEffect(() => {
+    setIdleScrollHint(false);
+    const hasNext = feedIndex < items.length - 1;
+    const blocked = !isFeedTabActive || guessLocked || swipeHintFrom !== null || !hasNext;
+    if (blocked) return;
+    const timer = setTimeout(() => setIdleScrollHint(true), IDLE_SCROLL_HINT_MS);
+    return () => clearTimeout(timer);
+  }, [feedIndex, items.length, isFeedTabActive, guessLocked, swipeHintFrom, idleEpoch]);
+
+  const onScrollBeginDrag = useCallback(() => {
+    setIdleScrollHint(false);
+    setIdleEpoch((n) => n + 1);
+  }, []);
 
   // Warm upcoming games + poll images so the next swipe is already cached.
   useEffect(() => {
@@ -214,8 +236,8 @@ export function FeedScreen({
 
   if (feedLoading && items.length === 0) {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.ink }}>
-        <FeedTopBar streak={streak} coins={wallet?.balance ?? 0} onStreak={onOpenStreak} onCoins={onOpenWallet} onProfile={onOpenProfile} />
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <FeedTopBar onProfile={onOpenProfile} />
         <ScreenLoading label={t("loadingFeed")} />
       </View>
     );
@@ -223,8 +245,8 @@ export function FeedScreen({
 
   if (feedError && items.length === 0) {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.ink }}>
-        <FeedTopBar streak={streak} coins={wallet?.balance ?? 0} onStreak={onOpenStreak} onCoins={onOpenWallet} onProfile={onOpenProfile} />
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <FeedTopBar onProfile={onOpenProfile} />
         <ErrorState message={feedError} onRetry={() => void refreshFeed(true)} />
       </View>
     );
@@ -232,8 +254,8 @@ export function FeedScreen({
 
   if (!items.length) {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.ink }}>
-        <FeedTopBar streak={streak} coins={wallet?.balance ?? 0} onStreak={onOpenStreak} onCoins={onOpenWallet} onProfile={onOpenProfile} />
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <FeedTopBar onProfile={onOpenProfile} />
         <EmptyState
           title={t("nothingLive")}
           message={t("checkBack")}
@@ -245,7 +267,7 @@ export function FeedScreen({
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.ink }} onLayout={onLayout}>
+    <View style={{ flex: 1, backgroundColor: colors.background }} onLayout={onLayout}>
       {pageH > 0 ? (
         <FlatList
           ref={listRef}
@@ -274,6 +296,8 @@ export function FeedScreen({
                   item={item}
                   height={pageH}
                   isActive={isFeedTabActive && feedIndex === index}
+                  cardKey={keys[index] ?? `g:${item.key}`}
+                  feedRevision={feedRevision}
                   onComplete={(play) => onGuessComplete(item, play)}
                   onChallengeStart={
                     onChallengeGame ? (challenge) => onChallengeGame(item, challenge) : undefined
@@ -310,6 +334,7 @@ export function FeedScreen({
           windowSize={5}
           viewabilityConfig={VIEWABILITY}
           onViewableItemsChanged={onViewableItemsChanged}
+          onScrollBeginDrag={onScrollBeginDrag}
           onScrollEndDrag={onScrollEndDrag}
           onEndReached={() => void loadMoreFeed()}
           onEndReachedThreshold={FEED_PREFETCH_AHEAD}
@@ -331,7 +356,10 @@ export function FeedScreen({
       {pageH > 0 && swipeHintFrom !== null && isFeedTabActive ? (
         <SwipeHintOverlay onDismiss={dismissSwipeHint} />
       ) : null}
-      <FeedTopBar streak={streak} coins={wallet?.balance ?? 0} onStreak={onOpenStreak} onCoins={onOpenWallet} onProfile={onOpenProfile} />
+      {pageH > 0 && idleScrollHint && swipeHintFrom === null && isFeedTabActive && !guessLocked ? (
+        <IdleScrollHint />
+      ) : null}
+      <FeedTopBar onProfile={onOpenProfile} />
       {featured && isFeedTabActive && feedIndex === 0 ? (
         <View style={{ position: "absolute", top: insets.top + 56, left: 0, right: 0, zIndex: 40, paddingTop: spacing.xs }}>
           <DailyFeaturedBanner

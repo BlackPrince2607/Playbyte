@@ -9,6 +9,7 @@ import { canLaunchGame, pickCategoryGame, resolveFeedGame } from "../../lib/game
 import { getMatch } from "../../lib/matchmaking";
 import { colors, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
+import { FriendsScreen } from "../friends/FriendsScreen";
 import { BattleHistoryScreen } from "./BattleHistoryScreen";
 import { BattleHomeScreen } from "./BattleHomeScreen";
 import type { BattleCategory } from "./categories";
@@ -17,16 +18,18 @@ import { MatchmakingScreen } from "./MatchmakingScreen";
 import { OpponentFoundScreen } from "./OpponentFoundScreen";
 import { PickFriendScreen } from "./PickFriendScreen";
 
-type Step = "home" | "pickFriend" | "choose" | "creating" | "matchmaking" | "found" | "history";
+type Step = "home" | "friends" | "pickFriend" | "choose" | "creating" | "matchmaking" | "found" | "history";
 type Mode = "random" | "friend";
 
 type Props = {
   signedIn: boolean;
   onNeedSignIn: () => void;
   onProfile?: () => void;
-  /** Open Friends tab when the player has nobody to challenge. */
-  onAddFriends?: () => void;
-  /** Pre-select a friend (e.g. from Friends tab challenge button). */
+  onOpenLeaderboard?: () => void;
+  /** Open the embedded Friends hub (e.g. after accepting an invite). */
+  initialOpenFriends?: boolean;
+  onConsumedOpenFriends?: () => void;
+  /** Pre-select a friend (e.g. from Friends hub challenge button). */
   initialFriendId?: string | null;
   onConsumedInitialFriend?: () => void;
   onStartMatch: (
@@ -61,7 +64,9 @@ export function BattleFlow({
   signedIn,
   onNeedSignIn,
   onProfile,
-  onAddFriends,
+  onOpenLeaderboard,
+  initialOpenFriends,
+  onConsumedOpenFriends,
   initialFriendId,
   onConsumedInitialFriend,
   onStartMatch,
@@ -79,6 +84,14 @@ export function BattleFlow({
   const [challengeGame, setChallengeGame] = useState<FeedGame | null>(null);
   const [challengeRef, setChallengeRef] = useState<{ id: string; seed: string } | null>(null);
   const [createError, setCreateError] = useState("");
+
+  const openFriends = useCallback(() => {
+    if (!signedIn) {
+      onNeedSignIn();
+      return;
+    }
+    setStep("friends");
+  }, [signedIn, onNeedSignIn]);
 
   const reset = useCallback(() => {
     setStep("home");
@@ -110,7 +123,18 @@ export function BattleFlow({
     [feedGames],
   );
 
-  // Deep-link from Friends: jump straight into friend challenge with that person.
+  // Deep-link: open Friends hub inside Compete (invite accepted, etc.).
+  useEffect(() => {
+    if (!initialOpenFriends) return;
+    onConsumedOpenFriends?.();
+    if (!signedIn) {
+      onNeedSignIn();
+      return;
+    }
+    setStep("friends");
+  }, [initialOpenFriends, signedIn, onNeedSignIn, onConsumedOpenFriends]);
+
+  // Deep-link from Friends hub: jump straight into friend challenge with that person.
   useEffect(() => {
     if (!initialFriendId) return;
     if (!signedIn) {
@@ -253,13 +277,42 @@ export function BattleFlow({
     );
   }
 
+  if (step === "friends") {
+    return (
+      <FriendsScreen
+        onSignIn={onNeedSignIn}
+        onOpenLeaderboard={onOpenLeaderboard}
+        onBack={reset}
+        onChallengeFriend={(friendId) => {
+          const target = friends.find((f) => f.userId === friendId) ?? null;
+          if (!target) {
+            setMode("friend");
+            setStep("pickFriend");
+            return;
+          }
+          setMode("friend");
+          setFriend(target);
+          setStep("choose");
+        }}
+        onPlayChallenge={(game, challenge) => {
+          onStartChallenge(game, challenge);
+          reset();
+        }}
+        onPlayOnlineMatch={(game, match) => {
+          onStartMatch(game, match);
+          reset();
+        }}
+      />
+    );
+  }
+
   if (step === "pickFriend") {
     return (
       <PickFriendScreen
         friends={friends}
         onClose={reset}
         onProfile={onProfile}
-        onAddFriends={onAddFriends}
+        onAddFriends={openFriends}
         onSelect={(f) => {
           setFriend(f);
           setStep("choose");
@@ -382,6 +435,7 @@ export function BattleFlow({
         setMatch(null);
         setStep("pickFriend");
       }}
+      onFriends={openFriends}
       onHistory={() => {
         if (!signedIn) {
           onNeedSignIn();
@@ -397,7 +451,7 @@ export function BattleFlow({
 const styles = StyleSheet.create({
   creating: {
     flex: 1,
-    backgroundColor: colors.ink,
+    backgroundColor: colors.background,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: spacing.margin,

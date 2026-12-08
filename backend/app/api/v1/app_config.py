@@ -1,0 +1,38 @@
+"""Public app config — force-update thresholds and store links."""
+
+from fastapi import APIRouter
+
+from app.config import get_settings
+
+router = APIRouter(tags=["app-config"])
+
+
+@router.get("/app-config")
+async def get_app_config() -> dict:
+    """
+    Mobile clients compare their native build against minVersionCode.
+    Builds below the minimum must block and send the user to the store.
+    Setting minVersionCode to 0 (default) disables force-update.
+    """
+    s = get_settings()
+    android_store = (
+        s.app_download_url.strip()
+        or f"https://play.google.com/store/apps/details?id={s.android_package}"
+    )
+    return {
+        "android": {
+            "package": s.android_package,
+            "minVersionCode": s.android_min_version_code,
+            "minVersion": s.android_min_version or None,
+            "latestVersionCode": s.android_latest_version_code or None,
+            "latestVersion": s.android_latest_version or None,
+            "storeUrl": android_store,
+            "message": s.android_force_update_message or None,
+        },
+        "ios": {
+            "minVersion": s.ios_min_version or None,
+            "latestVersion": s.ios_latest_version or None,
+            "storeUrl": s.ios_store_url or None,
+            "message": s.ios_force_update_message or None,
+        },
+    }

@@ -162,7 +162,7 @@ export function StreakScreen({ onBack }: Props) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.ink },
+  wrap: { flex: 1, backgroundColor: colors.background },
   inner: { padding: spacing.margin, paddingBottom: 100, maxWidth: 480, width: "100%", alignSelf: "center" },
   back: { marginBottom: spacing.md, alignSelf: "flex-start" },
   hero: { alignItems: "center", gap: spacing.xs, marginBottom: spacing.lg },

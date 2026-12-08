@@ -53,6 +53,9 @@ type Props = {
   score: number;
   /** Null when the play has not reached the server yet. */
   percentile: number | null;
+  /** Daily Compete share framing (Top 1% / Top 5%). */
+  shareTier?: "top1" | "top5" | "top10" | null;
+  dailyRank?: number | null;
   gameKey?: string;
   gameTitle: string;
   onBackToFeed: () => void;
@@ -263,6 +266,8 @@ function DuelScoreCard({
 export function PostGameResultScreen({
   score,
   percentile,
+  shareTier = null,
+  dailyRank = null,
   gameKey,
   gameTitle,
   onBackToFeed,
@@ -289,11 +294,17 @@ export function PostGameResultScreen({
   onMatchUpdated,
 }: Props) {
   const insets = useSafeAreaInsets();
-  const beaten = fakeBeatenCount(percentile, score);
+  const shareBoostedPct =
+    shareTier === "top1" ? 99 : shareTier === "top5" ? 95 : shareTier === "top10" ? 90 : null;
+  const beaten = fakeBeatenCount(
+    shareBoostedPct ?? percentile,
+    score,
+  );
   const { title: headline, celebrate } = resultHeadline({
-    percentile: percentile === null ? null : beaten.pct,
+    percentile: shareBoostedPct ?? (percentile === null ? null : beaten.pct),
     correct,
     attempts,
+    shareTier,
   });
   const shownScore = useCountUp(score);
   const [sharing, setSharing] = useState(false);
@@ -488,6 +499,14 @@ export function PostGameResultScreen({
       : null;
 
   function resultShareMessage() {
+    if (shareTier === "top1" || shareTier === "top5") {
+      const brag = fill(t(shareTier === "top1" ? "shareTop1" : "shareTop5"), {
+        score,
+        title: gameTitle,
+        rank: dailyRank ?? "",
+      });
+      return scoreShareBody(brag);
+    }
     const brag =
       score <= 0
         ? fill(t("sharePlain"), { score, title: gameTitle })

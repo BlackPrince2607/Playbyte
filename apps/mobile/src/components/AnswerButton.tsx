@@ -49,6 +49,7 @@ export function AnswerButton({
   const fillWidth = useSharedValue(0);
   const reduced = prefersReducedMotion();
   const [imageFailed, setImageFailed] = useState(false);
+  const showRadio = !tile && percent == null;
 
   useEffect(() => {
     setImageFailed(false);
@@ -70,7 +71,7 @@ export function AnswerButton({
   const showPercent = percent != null;
   const labelText = `${emoji ? `${emoji} ` : ""}${label ?? ""}`.trim();
   // Always keep a results strip for image tiles so % / ✓ never get clipped under the square meme.
-  const showMetaRow = Boolean(labelText) || showCheck || showPercent;
+  const showMetaRow = Boolean(labelText) || showCheck || showPercent || showRadio;
 
   return (
     <Pressable
@@ -82,7 +83,7 @@ export function AnswerButton({
       style={tile ? styles.tilePressable : undefined}
       onPressIn={() => {
         if (disabled || reduced) return;
-        scale.value = withTiming(0.97, { duration: 70 });
+        scale.value = withTiming(0.98, { duration: 70 });
       }}
       onPressOut={() => {
         if (disabled || reduced) return;
@@ -100,6 +101,7 @@ export function AnswerButton({
           tile ? styles.tile : compact ? styles.compact : null,
           borderSelected && styles.selected,
           incorrect && styles.incorrect,
+          borderSelected && !showPercent && styles.selectedSoft,
           pressStyle,
         ]}
       >
@@ -116,8 +118,7 @@ export function AnswerButton({
           <View style={styles.row}>
             <Text
               style={[
-                tile ? type.bodyLg : type.button,
-                styles.label,
+                tile ? type.bodyLg : styles.optionLabel,
                 compact && styles.labelCompact,
                 { fontFamily: fonts.bodyBold },
               ]}
@@ -127,10 +128,11 @@ export function AnswerButton({
               {labelText}
             </Text>
             <View style={styles.trailing}>
-              {showCheck ? <Text style={styles.check}>✓</Text> : null}
+              {showCheck && !showRadio ? <Text style={styles.check}>✓</Text> : null}
               {showPercent ? (
                 <Text style={[type.statsSm, { color: colors.lime, fontFamily: fonts.mono }]}>{percent}%</Text>
               ) : null}
+              {showRadio ? <View style={[styles.radio, borderSelected && styles.radioOn]} /> : null}
             </View>
           </View>
         ) : null}
@@ -143,18 +145,17 @@ const styles = StyleSheet.create({
   tilePressable: { flex: 1 },
   btn: {
     backgroundColor: colors.cardAlt,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.md,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.margin,
+    borderWidth: 1.5,
+    borderColor: "rgba(245, 240, 255, 0.14)",
+    borderRadius: 16,
+    paddingVertical: 20,
+    paddingHorizontal: 24,
     overflow: "hidden",
-    marginBottom: spacing.sm,
-    minHeight: 52,
+    minHeight: 64,
     flexShrink: 0,
     justifyContent: "center",
   },
-  compact: { paddingVertical: 12, minHeight: 48 },
+  compact: { paddingVertical: 16, minHeight: 56, paddingHorizontal: 18 },
   tile: {
     flex: 1,
     marginBottom: 0,
@@ -162,8 +163,16 @@ const styles = StyleSheet.create({
     justifyContent: "flex-start",
     minHeight: 140,
     flexShrink: 0,
+    backgroundColor: colors.cardAlt,
   },
   selected: { borderColor: colors.lime, borderWidth: 2 },
+  selectedSoft: {
+    backgroundColor: colors.limeGlow,
+    shadowColor: colors.lime,
+    shadowOpacity: 0.2,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 0 },
+  },
   incorrect: { borderColor: colors.pink, borderWidth: 2 },
   fill: {
     position: "absolute",
@@ -178,7 +187,6 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
     backgroundColor: colors.ink,
   },
-  // Fills leftover tile height; meta row below stays fixed so % never clips.
   tileImage: {
     width: "100%",
     flex: 1,
@@ -191,13 +199,31 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    gap: spacing.xs,
+    gap: spacing.sm,
     flexGrow: 0,
     flexShrink: 0,
     minHeight: 24,
   },
-  label: { color: colors.paper, flex: 1 },
-  labelCompact: { fontSize: 15, lineHeight: 20 },
+  optionLabel: {
+    color: colors.paper,
+    flex: 1,
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: "600",
+  },
+  labelCompact: { fontSize: 16, lineHeight: 22 },
   trailing: { flexDirection: "row", alignItems: "center", gap: 6 },
   check: { color: colors.lime, fontSize: 18, fontWeight: "700" },
+  radio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.25)",
+    backgroundColor: "transparent",
+  },
+  radioOn: {
+    borderColor: colors.lime,
+    backgroundColor: colors.lime,
+  },
 });

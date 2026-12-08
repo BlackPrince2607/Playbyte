@@ -66,3 +66,12 @@ export function feedKeys(items: FeedItem[]): string[] {
     return n ? `${key}:${n}` : key;
   });
 }
+
+/**
+ * Stable inline-game seed for one feed card occurrence.
+ * Same revision + list key → same question after swipe-away remounts; bump revision only on
+ * replace refresh so pull-to-refresh / language swap still reshuffles.
+ */
+export function inlineFeedSeed(feedRevision: number, cardKey: string): string {
+  return `feed:${feedRevision}:${cardKey}`;
+}

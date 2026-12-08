@@ -40,6 +40,19 @@ class Settings(BaseSettings):
     )
     app_download_url: str = ""
 
+    # Force-update gate (mobile polls GET /v1/app-config). 0 = disabled.
+    # Bump ANDROID_MIN_VERSION_CODE to the new Play versionCode after a breaking release
+    # so older installs must open the Play Store before continuing.
+    android_min_version_code: int = 0
+    android_min_version: str = ""
+    android_latest_version_code: int = 0
+    android_latest_version: str = ""
+    android_force_update_message: str = ""
+    ios_min_version: str = ""
+    ios_latest_version: str = ""
+    ios_store_url: str = ""
+    ios_force_update_message: str = ""
+
     sentry_dsn: str = ""
     # RevenueCat secret API key (server only). Empty disables coin pack verification.
     revenuecat_secret_api_key: str = ""

@@ -24,6 +24,7 @@ import { fonts, type } from "../../theme/typography";
 type Props = {
   onPlayRandom: () => void;
   onChallengeFriend: () => void;
+  onFriends?: () => void;
   onHistory?: () => void;
   onProfile?: () => void;
 };
@@ -58,7 +59,7 @@ function MysteryFace() {
   );
 }
 
-export function BattleHomeScreen({ onPlayRandom, onChallengeFriend, onHistory, onProfile }: Props) {
+export function BattleHomeScreen({ onPlayRandom, onChallengeFriend, onFriends, onHistory, onProfile }: Props) {
   const insets = useSafeAreaInsets();
   const { me, friends, wallet, streak } = useApp();
   const { t, fonts: ui } = useLanguage();
@@ -154,6 +155,23 @@ export function BattleHomeScreen({ onPlayRandom, onChallengeFriend, onHistory, o
           </Pressable>
         </Animated.View>
 
+        {onFriends ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              void Haptics.selectionAsync();
+              onFriends();
+            }}
+            style={({ pressed }) => [styles.historyBtn, pressed && { opacity: 0.85 }]}
+          >
+            <Ionicons name="people-outline" size={18} color={colors.lilac} />
+            <Text style={[type.bodySm, { color: colors.lilac, fontFamily: ui.bodyMedium }]}>
+              {t("friendsTitle")}
+            </Text>
+            <Ionicons name="chevron-forward" size={16} color={colors.lilac} />
+          </Pressable>
+        ) : null}
+
         {onHistory ? (
           <Pressable
             accessibilityRole="button"
@@ -173,7 +191,7 @@ export function BattleHomeScreen({ onPlayRandom, onChallengeFriend, onHistory, o
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.ink },
+  root: { flex: 1, backgroundColor: colors.background },
   scroll: {
     paddingHorizontal: spacing.margin,
     paddingBottom: spacing.xl,

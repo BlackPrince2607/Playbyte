@@ -114,6 +114,11 @@ type AppState = {
   me: MySummary | null;
   updateMe: (patch: Partial<MySummary>) => void;
   isFeedTabActive: boolean;
+  /**
+   * Bumped only when the feed list is replaced (pull-to-refresh, language, sign-in).
+   * Inline games key preview seeds off this so swipe-away does not reshuffle questions.
+   */
+  feedRevision: number;
   /** Latest like / share / comment counts per moment; falls back to the feed payload. */
   engagementFor: (moment: FeedMoment) => MomentEngagement;
   updateEngagement: (momentId: string, patch: Partial<MomentEngagement>) => void;
@@ -185,6 +190,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [feedIndex, setFeedIndex] = useState(0);
   const feedIndexRef = useRef(feedIndex);
   feedIndexRef.current = feedIndex;
+  /** Replace-only counter for stable inline-game seeds (not bumped on soft stitch / load-more). */
+  const [feedRevision, setFeedRevision] = useState(0);
   const [engagement, setEngagement] = useState<Record<string, MomentEngagement>>({});
   const [friends, setFriends] = useState<Friend[]>([]);
   const [friendsLoading, setFriendsLoading] = useState(false);
@@ -464,6 +471,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const applyFeedPage = useCallback((page: FeedItem[], cursor: string | null, localAnswers: Record<string, string>) => {
     feedGeneration.current += 1;
     feedCursor.current = cursor;
+    setFeedRevision((n) => n + 1);
     // Local answers can mark cards played before the server page does — sink those to the tail.
     const hydrated = prioritizeUnansweredFeed(withLocalAnswers(page, localAnswers));
     setItems(hydrated);
@@ -484,11 +492,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!continued) return false;
     feedGeneration.current += 1;
     feedCursor.current = cursor;
+    // Games-only recovery replaces visible cards — reshuffle inline seeds with the new list.
+    if (wasGamesOnly && continued.some((i) => i.type === "moment")) {
+      setFeedRevision((n) => n + 1);
+      setFeedIndex(0);
+    }
     setItems(continued);
     itemsRef.current = continued;
     hasLoadedFeed.current = true;
-    // Recovering from games-only replaces the list — jump back to the first card (a poll).
-    if (wasGamesOnly && continued.some((i) => i.type === "moment")) setFeedIndex(0);
     for (const item of page) {
       if (item.type !== "moment" || item.myOptionId) continue;
       const optionId = localAnswers[item.id];
@@ -912,6 +923,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       me,
       updateMe,
       isFeedTabActive: tab === "feed",
+      feedRevision,
       engagementFor,
       updateEngagement,
       wallet,
@@ -953,6 +965,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       friendAvatars,
       me,
       updateMe,
+      feedRevision,
       engagementFor,
       updateEngagement,
       wallet,

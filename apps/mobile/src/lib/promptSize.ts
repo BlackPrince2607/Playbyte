@@ -13,11 +13,11 @@ export function lineHeightFor(text: string, fontSize: number): number {
 const PROMPT_FLOOR = 20;
 
 export function promptTextStyle(text: string, opts: { max?: number; crowded?: boolean } = {}) {
-  const max = opts.max ?? 30;
+  const max = opts.max ?? 32;
   const len = [...text.trim()].length;
   // Keep steps gentle — answer rows need space more than the question needs to grow.
   let size = len <= 40 ? max : len <= 70 ? max - 2 : len <= 100 ? max - 4 : max - 6;
   if (opts.crowded) size -= 2;
   const fontSize = Math.max(PROMPT_FLOOR, size);
-  return { fontSize, lineHeight: lineHeightFor(text, fontSize) };
+  return { fontSize, lineHeight: lineHeightFor(text, fontSize), letterSpacing: -0.4 };
 }
