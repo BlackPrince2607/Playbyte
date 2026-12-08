@@ -314,6 +314,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    // Drop this device's FCM token while the access token is still valid.
+    try {
+      const { unregisterFcmPushToken } = await import("../lib/pushTokens");
+      await unregisterFcmPushToken();
+    } catch {
+      /* best-effort */
+    }
     await logOutPurchases();
     if (isSupabaseConfigured()) {
       try {

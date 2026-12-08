@@ -84,7 +84,11 @@ async def submit_response(
     await enqueue(
         session,
         "response.created",
-        {"momentId": str(moment_id), "optionId": str(option_id)},
+        {
+            "momentId": str(moment_id),
+            "optionId": str(option_id),
+            **({"actorUserId": str(actor.user_id)} if actor.user_id else {}),
+        },
     )
     if actor.guest_id:
         guest = await session.get(GuestSession, actor.guest_id)

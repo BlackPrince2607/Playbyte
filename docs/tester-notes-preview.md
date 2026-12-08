@@ -29,7 +29,7 @@
 
 | Item | Behaviour |
 |------|-----------|
-| Push notifications | FCM linked (native Firebase). Tokens register when signed in; product event fan-out still limited — use admin `POST /v1/admin/push/test` to smoke-test |
+| Push notifications | FCM linked (native Firebase). Tokens register when signed in; Live Now / Trending / Friend activity / friend-request pushes go out via the worker. Smoke-test with admin `POST /v1/admin/push/test` |
 | Language picker | Saved, but app text stays English |
 | Challenge a friend head-to-head | Not in this build |
 | Blocking players | Not in this build; use **Report** on comments |

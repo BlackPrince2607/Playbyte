@@ -2,7 +2,7 @@
   "expo": {
     "name": "MAJA",
     "slug": "maja",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "scheme": "maja",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
@@ -16,8 +16,13 @@
     },
     "android": {
       "package": "app.maja.mobile",
-      "versionCode": 12,
+      "versionCode": 13,
       "googleServicesFile": "./google-services.json",
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.VIBRATE",
+        "android.permission.RECEIVE_BOOT_COMPLETED"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/android-icon-foreground.png",

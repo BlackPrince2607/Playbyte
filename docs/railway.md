@@ -62,7 +62,12 @@ SUPABASE_JWT_SECRET=...
 SUPABASE_JWT_AUDIENCE=authenticated
 SUPABASE_STORAGE_BUCKET_SHARES=share-cards
 ADMIN_API_KEY=<long-random>
+# Firebase Cloud Messaging (required for remote push — set on API and Worker)
+FCM_PROJECT_ID=maja-b8d59
+FCM_SERVICE_ACCOUNT_JSON={"type":"service_account",...full JSON...}
 ```
+
+> For push: paste the **full** Firebase service-account JSON into `FCM_SERVICE_ACCOUNT_JSON` (not a file path). See `docs/runbooks/firebase-fcm.md`.
 
 > Env var names are still `SUPABASE_*_ANON/SERVICE_ROLE_*` for compatibility. With the new key
 > system, put **publishable** in `SUPABASE_ANON_KEY` and **secret** in `SUPABASE_SERVICE_ROLE_KEY`.

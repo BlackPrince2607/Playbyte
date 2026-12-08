@@ -414,6 +414,8 @@ async def push_test(
     if not tokens:
         raise AppError("not_found", "No push tokens found.", 404)
 
+    from uuid import uuid4
+
     results = []
     for token in tokens:
         result = await send_fcm_notification(
@@ -422,15 +424,14 @@ async def push_test(
             body=body.body,
             data=body.data,
         )
-        if body.userId is not None:
-            session.add(
-                NotificationDelivery(
-                    user_id=body.userId,
-                    event_key="admin.push_test",
-                    status="sent" if result.ok else "failed",
-                    sent_at=datetime.now(UTC) if result.ok else None,
-                )
-            )
+        if (
+            not result.ok
+            and result.error
+            and any(m in result.error.upper() for m in ("UNREGISTERED", "NOT_FOUND", "INVALID_ARGUMENT"))
+        ):
+            stale = await session.scalar(select(PushToken).where(PushToken.token == token))
+            if stale is not None:
+                await session.delete(stale)
         results.append(
             {
                 "ok": result.ok,
@@ -438,6 +439,17 @@ async def push_test(
                 "error": result.error,
                 "statusCode": result.status_code,
             }
+        )
+
+    sent = sum(1 for r in results if r["ok"])
+    if body.userId is not None:
+        session.add(
+            NotificationDelivery(
+                user_id=body.userId,
+                event_key=f"admin.push_test:{uuid4()}",
+                status="sent" if sent else "failed",
+                sent_at=datetime.now(UTC) if sent else None,
+            )
         )
 
     session.add(
@@ -448,4 +460,4 @@ async def push_test(
             resource_id=str(body.userId or "token"),
         )
     )
-    return {"sent": sum(1 for r in results if r["ok"]), "results": results}
+    return {"sent": sent, "results": results}

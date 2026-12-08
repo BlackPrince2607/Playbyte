@@ -114,6 +114,7 @@ export function NotificationsScreen({ onBack, onSignIn }: Props) {
         method: "PATCH",
         body: JSON.stringify({ [key]: next }),
       });
+      if (next) void ensureFcmPushRegistration();
     } catch (e) {
       setPrefs((current) => (current ? { ...current, [key]: prev } : current));
       if (user?.id) void writePrefs(user.id, { ...prefs, [key]: prev });

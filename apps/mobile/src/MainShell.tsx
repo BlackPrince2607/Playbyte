@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+﻿import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
   Alert,
   BackHandler,
@@ -60,7 +60,11 @@ import {
   trackScreen,
 } from "./lib/analytics";
 import { getGamesCompletedLifetime, markDay0AppointmentShown, shouldShowDay0Appointment } from "./lib/retentionStorage";
-import { ensureFcmPushRegistration, startFcmTokenRefreshListener } from "./lib/pushTokens";
+import {
+  ensureFcmPushRegistration,
+  startFcmForegroundListener,
+  startFcmTokenRefreshListener,
+} from "./lib/pushTokens";
 import { startStreakReminderListener } from "./lib/streakReminders";
 import { useFriendInvite } from "./lib/useFriendInvite";
 import { colors, spacing } from "./theme/colors";
@@ -237,7 +241,12 @@ export function MainShell() {
   useEffect(() => {
     if (!ready || !isSignedIn) return;
     void ensureFcmPushRegistration();
-    return startFcmTokenRefreshListener();
+    const stopRefresh = startFcmTokenRefreshListener();
+    const stopForeground = startFcmForegroundListener();
+    return () => {
+      stopRefresh();
+      stopForeground();
+    };
   }, [ready, isSignedIn]);
 
   // Once the app is up: start analytics, retry plays that failed to submit and offer to resume an interrupted game.

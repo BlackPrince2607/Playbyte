@@ -1,4 +1,4 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
+﻿import Ionicons from "@expo/vector-icons/Ionicons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Constants from "expo-constants";
 import * as Clipboard from "expo-clipboard";
@@ -38,6 +38,7 @@ import {
   writePrefs,
   writeProfile,
 } from "../../lib/profileCache";
+import { ensureFcmPushRegistration } from "../../lib/pushTokens";
 import { isSupabaseConfigured } from "../../lib/supabase";
 import { colors, radius, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
@@ -231,6 +232,7 @@ export function SettingsScreen({ onOpenNotifications, onOpenInterests, onOpenRec
         method: "PATCH",
         body: JSON.stringify({ [key]: next }),
       });
+      if (next) void ensureFcmPushRegistration();
     } catch {
       const rolled = { ...prefs, [key]: prev };
       setPrefs(rolled);

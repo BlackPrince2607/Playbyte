@@ -77,6 +77,17 @@ async def request_friend(session: AsyncSession, from_id: UUID, to_id: UUID) -> F
     row = Friendship(user_a=a, user_b=b, status="pending", requested_by=from_id)
     session.add(row)
     await session.flush()
+    from app.infrastructure.queue.outbox import enqueue
+
+    await enqueue(
+        session,
+        "notification.friend_request",
+        {
+            "requestId": str(row.id),
+            "fromUserId": str(from_id),
+            "toUserId": str(to_id),
+        },
+    )
     return row
 
 

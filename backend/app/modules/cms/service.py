@@ -169,6 +169,14 @@ async def transition_moment(
     m.status = target
     m.updated_at = datetime.now(UTC)
     session.add(AuditLog(actor_id=actor_id, action=f"moment.{target}", resource="moment", resource_id=str(m.id)))
+    if target == "live":
+        from app.infrastructure.queue.outbox import enqueue
+
+        await enqueue(
+            session,
+            "moment.live",
+            {"momentId": str(m.id), "categoryId": str(m.category_id)},
+        )
     return m
 
 

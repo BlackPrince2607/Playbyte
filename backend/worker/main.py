@@ -52,6 +52,10 @@ async def process_once() -> int:
             try:
                 if event.type == "response.created":
                     moment_id = event.payload["momentId"]
+                    from app.modules.notifications.delivery import (
+                        dispatch_friend_activity,
+                        dispatch_trending,
+                    )
                     from app.modules.responses.service import rebuild_snapshot
 
                     snap = await rebuild_snapshot(session, UUID(moment_id))
@@ -67,6 +71,27 @@ async def process_once() -> int:
                             "joinedLastMinute": snap.joined_last_minute,
                             "volumeState": snap.volume_state,
                         },
+                    )
+                    actor_user_id = event.payload.get("actorUserId")
+                    if actor_user_id:
+                        await dispatch_friend_activity(
+                            session, UUID(moment_id), UUID(actor_user_id)
+                        )
+                    await dispatch_trending(
+                        session, UUID(moment_id), int(snap.joined_last_minute or 0)
+                    )
+                elif event.type == "moment.live":
+                    from app.modules.notifications.delivery import dispatch_live_now
+
+                    await dispatch_live_now(session, UUID(event.payload["momentId"]))
+                elif event.type == "notification.friend_request":
+                    from app.modules.notifications.delivery import dispatch_friend_request
+
+                    await dispatch_friend_request(
+                        session,
+                        to_user_id=UUID(event.payload["toUserId"]),
+                        from_user_id=UUID(event.payload["fromUserId"]),
+                        request_id=UUID(event.payload["requestId"]),
                     )
                 elif event.type == "data.export":
                     from app.modules.privacy.service import complete_export

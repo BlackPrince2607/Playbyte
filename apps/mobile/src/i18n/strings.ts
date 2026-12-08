@@ -433,7 +433,7 @@ export const en = {
   streakReminderTitle: "Daily streak reminder",
   streakReminderSub: "Local alert around 7:30pm so you don’t break your streak",
   streakReminderFooter:
-    "Streak reminders are on this phone. Live Now / Trending / Friend alerts save to your account — remote push isn’t on in this build yet.",
+    "Streak reminders are scheduled on this phone. Live Now, Trending, and Friend alerts are sent as push notifications when enabled.",
   reminderPermissionDenied: "Notifications are off. You can enable them in system settings.",
   todaysChallenge: "TODAY’S CHALLENGE",
   day0Appointment: "Your streak is waiting tomorrow — open Maja so it doesn’t reset.",
@@ -885,7 +885,7 @@ export const hi: { [K in StringKey]: string } = {
   streakReminderTitle: "डेली स्ट्रीक रिमाइंडर",
   streakReminderSub: "शाम करीब 7:30 बजे लोकल अलर्ट — स्ट्रीक न टूटे",
   streakReminderFooter:
-    "स्ट्रीक रिमाइंडर इस फ़ोन पर है। Live Now / ट्रेंडिंग / फ्रेंड अलर्ट अकाउंट में सेव होते हैं — रिमोट पुश अभी टेस्ट बिल्ड में नहीं है।",
+    "स्ट्रीक रिमाइंडर इस फ़ोन पर शेड्यूल होते हैं। Live Now, ट्रेंडिंग और फ्रेंड अलर्ट चालू होने पर पुश नोटिफ़िकेशन से भेजे जाते हैं।",
   reminderPermissionDenied: "नोटिफ़िकेशन बंद हैं। सिस्टम सेटिंग्स में चालू कर सकते हो।",
   todaysChallenge: "आज की चैलेंज",
   day0Appointment: "कल तुम्हारी स्ट्रीक इंतज़ार कर रही है — माजा खोलना मत भूलना।",

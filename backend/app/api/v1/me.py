@@ -229,11 +229,34 @@ async def post_push(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(require_user),
 ) -> dict:
-    existing = await session.scalar(select(PushToken).where(PushToken.token == body.token))
-    if existing and existing.user_id != actor.user_id:
-        raise AppError("conflict", "Push token already registered.", 409)
+    """Register or reassign an FCM device token to the signed-in user."""
+    token = body.token.strip()
+    if not token:
+        raise AppError("invalid", "token is required.", 422)
+    platform = body.platform.strip().lower() or "android"
+    existing = await session.scalar(select(PushToken).where(PushToken.token == token))
     if existing is None:
-        session.add(PushToken(user_id=actor.user_id, platform=body.platform, token=body.token))
+        session.add(PushToken(user_id=actor.user_id, platform=platform, token=token))
+    else:
+        # Device handoff / account switch: always bind the token to the current user.
+        existing.user_id = actor.user_id
+        existing.platform = platform
+    return {"ok": True}
+
+
+@router.delete("/push-tokens")
+async def delete_push(
+    body: PushTokenIn,
+    session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_user),
+) -> dict:
+    """Unregister a device token for the signed-in user (call on sign-out)."""
+    token = body.token.strip()
+    if not token:
+        return {"ok": True}
+    row = await session.scalar(select(PushToken).where(PushToken.token == token))
+    if row is not None and row.user_id == actor.user_id:
+        await session.delete(row)
     return {"ok": True}
 
 

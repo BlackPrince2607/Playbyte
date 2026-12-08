@@ -101,6 +101,14 @@ async def send_fcm_notification(
     message: dict[str, Any] = {
         "token": token,
         "notification": {"title": title, "body": body},
+        # Must match apps/mobile app.config.js default channel (streak-reminders).
+        "android": {
+            "priority": "HIGH",
+            "notification": {
+                "channel_id": "streak-reminders",
+                "default_sound": True,
+            },
+        },
     }
     if data:
         message["data"] = {str(k): str(v) for k, v in data.items()}
