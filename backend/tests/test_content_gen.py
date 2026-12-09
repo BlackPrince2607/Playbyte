@@ -204,6 +204,10 @@ def test_taxonomy_normalize_legacy_slugs() -> None:
     assert normalize_slug("movies") == "bollywood"
     assert normalize_slug("sports") == "football"
     assert normalize_slug("food") == "indian-foods"
+    # Filmy-music interest remaps to Bollywood; generic music memes must still
+    # pass off_category_topic_issue (boys-girls), not rely on this alias alone.
+    assert normalize_slug("music") == "bollywood"
+    assert normalize_slug("pop-culture") == "boys-girls"
 
 
 def test_personality_options_come_from_the_bank() -> None:
@@ -420,6 +424,93 @@ def test_trend_quiz_allows_freeform_well_known_trivia() -> None:
     assert cards[0].format == "quiz"
     assert cards[0].scoring_mode == "correct_option"
     assert cards[0].question_type == "trivia"
+
+
+def test_bollywood_rejects_generic_lifestyle_memes() -> None:
+    """Generic earworm/concert/playlist memes belong under boys-girls, not Bollywood."""
+    assert (
+        off_category_topic_issue("bollywood", "Earworm stuck for 3 days - pick a face.")
+        == "generic-in-bollywood"
+    )
+    assert (
+        off_category_topic_issue(
+            "bollywood",
+            "Concert tickets sold out - which meme are you?",
+            ["Crying", "Still dancing"],
+        )
+        == "generic-in-bollywood"
+    )
+    # Option label "Bollywood" (genre) must not excuse a lifestyle playlist poll.
+    assert (
+        off_category_topic_issue(
+            "bollywood",
+            "Playlist war - what's winning your week?",
+            ["Bollywood", "Indie / alt", "Hip-hop", "Lo-fi focus"],
+        )
+        == "generic-in-bollywood"
+    )
+    assert off_category_topic_issue("boys-girls", "Earworm stuck for 3 days - pick a face.") is None
+    assert off_category_topic_issue("bollywood", "Interval twist just hit - reaction?") is None
+    assert off_category_topic_issue("bollywood", "Theatre or OTT tonight?") is None
+    assert (
+        off_category_topic_issue("bollywood", "Which K-pop comeback stage was better?")
+        == "kpop-in-bollywood"
+    )
+
+    now = datetime(2026, 10, 30, tzinfo=UTC)
+    raw = {
+        "candidates": [
+            {
+                "format": "poll",
+                "category": "bollywood",
+                "questionType": "hot",
+                "type": "pulse",
+                "prompt": "Earworm stuck for 3 days - pick a face.",
+                "options": [
+                    {"label": "Suffer", "isCorrect": False},
+                    {"label": "Weaponize it", "isCorrect": False},
+                ],
+            },
+            {
+                "format": "poll",
+                "category": "bollywood",
+                "questionType": "debate",
+                "type": "predict",
+                "prompt": "Theatre or OTT tonight?",
+                "options": [
+                    {"label": "Theatre", "isCorrect": False},
+                    {"label": "OTT", "isCorrect": False},
+                ],
+            },
+        ]
+    }
+    cards, dropped = validate_candidates(raw, "bollywood", [], now=now)
+    assert any(item.endswith(":generic-in-bollywood") for item in dropped)
+    assert [card.prompt for card in cards] == ["Theatre or OTT tonight?"]
+
+
+def test_meme_image_pack_categories_match_prompts() -> None:
+    """Editorial meme rows must not ship under the wrong interest category."""
+    from pathlib import Path
+
+    from scripts.content_gen.taxonomy import normalize_slug
+
+    pack_path = Path(__file__).resolve().parents[2] / "docs" / "content" / "meme-image-pack.json"
+    pack = json.loads(pack_path.read_text(encoding="utf-8"))
+    failures: list[str] = []
+    for moment in pack.get("moments") or []:
+        slug = normalize_slug(str(moment.get("categorySlug") or ""))
+        prompt = str(moment.get("prompt") or "")
+        labels: list[str] = []
+        for opt in moment.get("options") or []:
+            if isinstance(opt, str):
+                labels.append(opt)
+            elif isinstance(opt, dict) and opt.get("label"):
+                labels.append(str(opt["label"]))
+        issue = off_category_topic_issue(slug, prompt, labels)
+        if issue:
+            failures.append(f"{slug}: {issue} — {prompt}")
+    assert not failures, "mis-tagged meme pack rows:\n" + "\n".join(failures)
 
 
 def test_football_rejects_cricket_prompts() -> None:

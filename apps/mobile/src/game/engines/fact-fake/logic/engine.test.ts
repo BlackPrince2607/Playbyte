@@ -62,7 +62,7 @@ describe("fact or fake", () => {
     assert.ok(facts > 3 && facts < total - 3, `facts ${facts}/${total}`);
   });
 
-  it("offers no hints and times out to a wrong answer", () => {
+  it("offers no hints and does not auto-timeout", () => {
     const { runner, clock } = playHeadless({
       engine: factFakeEngine,
       definition: definition({ engine: "fact_fake", variation: "science", difficulty: { start: 1, controller: "fixed" } }),
@@ -73,8 +73,9 @@ describe("fact or fake", () => {
     assert.deepEqual(runner.getSnapshot().hints, []);
     clock.advance(6_001);
     runner.tick();
-    const s = runner.getSnapshot().state;
-    assert.equal(s.answer?.optionId, null);
-    assert.equal(s.answer?.correct, false);
+    const snap = runner.getSnapshot();
+    assert.equal(snap.state.answer, null);
+    assert.equal(snap.deadline, undefined);
+    assert.equal(snap.status, "playing");
   });
 });

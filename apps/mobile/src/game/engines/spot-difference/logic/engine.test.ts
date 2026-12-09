@@ -192,12 +192,14 @@ describe("spot the difference rules", () => {
     assert.ok(runner.getSnapshot().state.breakdown.hints < 0);
   });
 
-  it("time running out closes the round without a bonus", () => {
+  it("does not auto-timeout when the soft time reference elapses", () => {
     const { runner, clock } = start({ roundCount: 2 });
     clock.advance(runner.getSnapshot().state.roundLimitMs + 5);
     runner.tick();
-    assert.equal(runner.getSnapshot().status, "roundOver");
-    assert.equal(runner.getSnapshot().state.breakdown.clear, undefined);
+    const snap = runner.getSnapshot();
+    assert.equal(snap.status, "playing");
+    assert.equal(snap.deadline, undefined);
+    assert.equal(snap.state.roundOver, false);
   });
 
   it("rounds expose distinct media urls with no stamp overlays", () => {

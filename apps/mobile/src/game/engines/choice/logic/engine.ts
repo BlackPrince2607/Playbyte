@@ -241,7 +241,8 @@ export function createChoiceEngine(spec: ChoiceEngineSpec): GameEngine<ChoiceSta
         pick: null,
         roundStart: now,
         timeLimitMs,
-        deadline: now + timeLimitMs,
+        // Soft reference for speed scoring only — no auto-timeout countdown.
+        deadline: null,
         level,
       };
     },
@@ -254,9 +255,8 @@ export function createChoiceEngine(spec: ChoiceEngineSpec): GameEngine<ChoiceSta
 
     reduce: (s, a, ctx) => resolve(s, a.side, ctx.now),
 
-    tick(s, ctx) {
-      if (!s.q || s.pick || s.deadline === null || ctx.now < s.deadline) return { state: s };
-      return resolve(s, null, ctx.now);
+    tick(s) {
+      return { state: s };
     },
 
     hints: () => [],
@@ -269,7 +269,6 @@ export function createChoiceEngine(spec: ChoiceEngineSpec): GameEngine<ChoiceSta
       score: s.score,
       streak: s.streak,
       lives: s.lives ?? undefined,
-      deadline: s.deadline ?? undefined,
     }),
 
     result: (s) => ({ score: s.score, correct: s.correct, attempts: s.attempts, breakdown: s.breakdown }),

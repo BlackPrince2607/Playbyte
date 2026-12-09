@@ -154,35 +154,35 @@
       "options": ["Bollywood", "South Indian", "Both bangers", "Depends on week"]
     },
     {
-      "categorySlug": "music",
+      "categorySlug": "boys-girls",
       "type": "pulse",
       "tags": ["poll"],
       "prompt": "Playlist war - what's winning your week?",
       "options": ["Bollywood", "Indie / alt", "Hip-hop", "Lo-fi focus"]
     },
     {
-      "categorySlug": "music",
+      "categorySlug": "boys-girls",
       "type": "pulse",
       "tags": ["poll"],
       "prompt": "Concert tickets just dropped - you…",
       "options": ["Buy in 10 seconds", "Wait for friends", "Stream is enough", "FOMO then regret"]
     },
     {
-      "categorySlug": "music",
+      "categorySlug": "boys-girls",
       "type": "predict",
       "tags": ["poll"],
       "prompt": "Live gig vs studio album - which hits harder?",
       "options": ["Live gig", "Studio album"]
     },
     {
-      "categorySlug": "music",
+      "categorySlug": "boys-girls",
       "type": "pulse",
       "tags": ["poll"],
       "prompt": "Earworm stuck - how do you deal?",
       "options": ["Replay until clear", "Switch genre hard", "Suffer in silence", "Make friends suffer too"]
     },
     {
-      "categorySlug": "music",
+      "categorySlug": "boys-girls",
       "type": "pulse",
       "tags": ["poll"],
       "prompt": "Collab drop rumor - believable?",
@@ -474,7 +474,7 @@
       ]
     },
     {
-      "categorySlug": "music",
+      "categorySlug": "general-knowledge",
       "type": "pulse",
       "tags": ["quiz"],
       "scoringMode": "correct_option",

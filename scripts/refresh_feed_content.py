@@ -293,7 +293,20 @@ def publish_moment(
         return False
 
 
+def _option_labels(moment: dict[str, Any]) -> list[str]:
+    labels: list[str] = []
+    for opt in moment.get("options") or []:
+        if isinstance(opt, str):
+            labels.append(opt)
+        elif isinstance(opt, dict):
+            label = opt.get("label") or opt.get("text")
+            if label:
+                labels.append(str(label))
+    return labels
+
+
 def build_batch(count: int, *, include_images: bool) -> list[dict[str, Any]]:
+    from scripts.content_gen.agent import off_category_topic_issue
     from scripts.content_gen.taxonomy import normalize_slug
 
     pack: list[dict[str, Any]] = []
@@ -304,8 +317,18 @@ def build_batch(count: int, *, include_images: bool) -> list[dict[str, Any]]:
                 continue
             row = dict(m)
             row["categorySlug"] = normalize_slug(str(row.get("categorySlug") or ""))
-            if row["categorySlug"] in LIVE_CATEGORIES:
-                pack.append(row)
+            if row["categorySlug"] not in LIVE_CATEGORIES:
+                continue
+            prompt = str(row.get("prompt") or "")
+            topic_issue = off_category_topic_issue(
+                row["categorySlug"], prompt, _option_labels(row)
+            )
+            if topic_issue:
+                print(
+                    f"[skip-meme] {row['categorySlug']}: {topic_issue} — {prompt[:70]}"
+                )
+                continue
+            pack.append(row)
     random.shuffle(pack)
     combined = pack
     # Prefer unique prompts; keep order after shuffle.
@@ -555,7 +578,7 @@ def main() -> int:
         print(f"Agent generation failed: {exc}")
         return 1
 
-    from scripts.content_gen.agent import volatile_fact_issue
+    from scripts.content_gen.agent import off_category_topic_issue, volatile_fact_issue
 
     # Agent batch is the feed (separate EN + HI pools). Memes stay English-only spice.
     meme_batch = []
@@ -607,6 +630,19 @@ def main() -> int:
                 failed += 1
                 print(f"SKIP unvalidated quiz ({blocked}): {moment.get('prompt', '')[:60]}")
                 continue
+
+        topic_issue = off_category_topic_issue(
+            str(moment.get("categorySlug") or ""),
+            str(moment.get("prompt") or ""),
+            _option_labels(moment),
+        )
+        if topic_issue:
+            failed += 1
+            print(
+                f"SKIP off-topic ({topic_issue}): {moment.get('categorySlug')} — "
+                f"{str(moment.get('prompt') or '')[:60]}"
+            )
+            continue
 
         cat_id = by_slug[moment["categorySlug"]]
         ok = publish_moment(

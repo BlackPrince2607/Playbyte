@@ -103,7 +103,8 @@ export function createConnectEngine(meta: EngineMeta, variations: Record<string,
     const perfect = solved && filledCells(s) === s.size * s.size;
     if (solved) {
       const base = applyPct(SOLVE_POINTS, difficultyMultiplier(s.level));
-      const time = timeRemainingBonus(s.roundEnd - now, s.roundLimitMs, TIME_BONUS);
+      const elapsed = Math.max(0, now - s.roundStart);
+      const time = timeRemainingBonus(Math.max(0, s.roundLimitMs - elapsed), s.roundLimitMs, TIME_BONUS);
       const fill = perfect ? PERFECT_BONUS : 0;
       const eff = Math.floor((EFFICIENCY_BONUS * Math.min(s.pairs.length, Math.max(1, s.moves))) / Math.max(1, s.moves));
       const hints = Math.min(base + time + fill + eff, s.roundHints * HINT_PENALTY);
@@ -244,9 +245,8 @@ export function createConnectEngine(meta: EngineMeta, variations: Record<string,
       return afterChange(s, next, now);
     },
 
-    tick(s, { now }) {
-      if (s.roundOver || now < s.roundEnd) return { state: s };
-      return close(s, now, false);
+    tick(s) {
+      return { state: s };
     },
 
     hints(s) {
@@ -270,7 +270,6 @@ export function createConnectEngine(meta: EngineMeta, variations: Record<string,
       score: s.score,
       streak: s.streak,
       lives: s.lives ?? undefined,
-      deadline: s.roundOver ? undefined : s.roundEnd,
     }),
 
     result: (s) => ({ score: s.score, correct: s.correct, attempts: s.attempts, breakdown: s.breakdown }),

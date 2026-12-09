@@ -8,28 +8,55 @@ const anon = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? "";
 
 let client: ReturnType<typeof createClient> | null = null;
 let appStateBound = false;
+let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
+
+/** Soft keep-alive while foregrounded so short Auth inactivity windows never fire. */
+const KEEP_ALIVE_MS = 10 * 60_000;
+/** Refresh when the access JWT is this close to expiring (or already expired). */
+const FOREGROUND_REFRESH_SKEW_MS = 5 * 60_000;
+
+function stopKeepAlive() {
+  if (keepAliveTimer) {
+    clearInterval(keepAliveTimer);
+    keepAliveTimer = null;
+  }
+}
+
+function refreshIfNeeded(sb: ReturnType<typeof createClient>, skewMs: number) {
+  void sb.auth.getSession().then(({ data }) => {
+    const expiresAt = data.session?.expires_at ?? 0;
+    if (!data.session?.refresh_token) return;
+    if (!expiresAt || expiresAt * 1000 < Date.now() + skewMs) {
+      void sb.auth.refreshSession().catch((e) => {
+        console.warn("[auth] foreground refreshSession failed", e);
+      });
+    }
+  });
+}
+
+function startKeepAlive(sb: ReturnType<typeof createClient>) {
+  stopKeepAlive();
+  keepAliveTimer = setInterval(() => refreshIfNeeded(sb, FOREGROUND_REFRESH_SKEW_MS), KEEP_ALIVE_MS);
+}
 
 function bindAppStateRefresh(sb: ReturnType<typeof createClient>) {
   if (appStateBound) return;
   appStateBound = true;
-  // Expo / RN: refresh only while foregrounded (Supabase RN quickstart pattern).
+  // Expo / RN: refresh while foregrounded (Supabase RN quickstart pattern).
+  // Only pause on `background` — `inactive` is a brief transition (Control Center,
+  // notification shade) and stopping there left timers dead until the next active.
   sb.auth.startAutoRefresh();
+  startKeepAlive(sb);
   AppState.addEventListener("change", (state: AppStateStatus) => {
     if (state === "active") {
       sb.auth.startAutoRefresh();
+      startKeepAlive(sb);
       // Cold resume after hours: access JWT is often already expired. Kick a refresh
       // immediately so API calls do not race an expired Bearer token.
-      void sb.auth.getSession().then(({ data }) => {
-        const expiresAt = data.session?.expires_at ?? 0;
-        if (!data.session?.refresh_token) return;
-        if (!expiresAt || expiresAt * 1000 < Date.now() + 60_000) {
-          void sb.auth.refreshSession().catch((e) => {
-            console.warn("[auth] foreground refreshSession failed", e);
-          });
-        }
-      });
-    } else {
+      refreshIfNeeded(sb, 60_000);
+    } else if (state === "background") {
       sb.auth.stopAutoRefresh();
+      stopKeepAlive();
     }
   });
 }

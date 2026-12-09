@@ -9,10 +9,18 @@ import {
   feedKeys,
   inlineFeedSeed,
   prioritizeUnansweredFeed,
+  remixFeedCadence,
 } from "./feedPages";
 
 const moment = (id: string, myOptionId?: string) =>
   ({ type: "moment", id, myOptionId: myOptionId ?? null }) as FeedMoment;
+const trivia = (id: string, myOptionId?: string) =>
+  ({
+    type: "moment",
+    id,
+    myOptionId: myOptionId ?? null,
+    scoringMode: "correct_option",
+  }) as FeedMoment;
 const game = (key: string) => ({ type: "mini_game", key }) as FeedGame;
 const ids = (items: FeedItem[]) => items.map((i) => (i.type === "moment" ? i.id : i.key));
 
@@ -29,9 +37,39 @@ describe("feed pages", () => {
     assert.deepEqual(ids(next), ["tap", "fresh", "maze", "fresh-2", "played-a", "played-b"]);
   });
 
-  it("leaves an all-unanswered feed unchanged", () => {
-    const items = [moment("a"), game("tap"), moment("b")];
-    assert.equal(prioritizeUnansweredFeed(items), items);
+  it("re-mixes unanswered head into trivia → game → poll after sinking answers", () => {
+    const next = prioritizeUnansweredFeed([
+      trivia("t1", "opt"),
+      game("tap"),
+      moment("p1"),
+      trivia("t2"),
+      game("maze"),
+      moment("p2"),
+      trivia("t3", "opt"),
+      moment("p3"),
+      moment("p4"),
+    ]);
+    // Answered trivia sunk; remaining cards remixed so trivia/games are not buried under polls.
+    assert.deepEqual(ids(next), ["t2", "tap", "p1", "maze", "p2", "p3", "p4", "t1", "t3"]);
+  });
+
+  it("keeps an already-mixed unanswered feed in trivia → game → poll order", () => {
+    const items = [trivia("t1"), game("tap"), moment("p1"), trivia("t2"), game("maze"), moment("p2")];
+    assert.deepEqual(ids(prioritizeUnansweredFeed(items)), ["t1", "tap", "p1", "t2", "maze", "p2"]);
+  });
+
+  it("remixFeedCadence restores trivia → game → poll from a poll-heavy prefix", () => {
+    const next = remixFeedCadence([
+      moment("p1"),
+      moment("p2"),
+      moment("p3"),
+      trivia("t1"),
+      game("tap"),
+      moment("p4"),
+      trivia("t2"),
+      game("maze"),
+    ]);
+    assert.deepEqual(ids(next), ["t1", "tap", "p1", "t2", "maze", "p2", "p3", "p4"]);
   });
 
   it("appends new moments and games after the current page", () => {

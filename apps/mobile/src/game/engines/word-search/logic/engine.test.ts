@@ -104,7 +104,7 @@ describe("word search rules", () => {
     assert.equal(after.score, before);
   });
 
-  it("clearing a grid early earns a time bonus; timing out does not", () => {
+  it("clearing a grid early earns a time bonus; waiting past the soft limit does not end the round", () => {
     const { runner } = start("classic", { roundCount: 2 });
     for (const w of runner.getSnapshot().state.words) runner.dispatch({ type: "select", from: w.start, to: endOf(w) });
     const s = runner.getSnapshot();
@@ -114,8 +114,10 @@ describe("word search rules", () => {
     const t = start("classic", { roundCount: 2 });
     t.clock.advance(t.runner.getSnapshot().state.roundLimitMs + 10);
     t.runner.tick();
-    assert.equal(t.runner.getSnapshot().status, "roundOver");
-    assert.equal(t.runner.getSnapshot().state.breakdown.clear, undefined);
+    const waiting = t.runner.getSnapshot();
+    assert.equal(waiting.status, "playing");
+    assert.equal(waiting.deadline, undefined);
+    assert.equal(waiting.state.roundOver, false);
   });
 
   it("the reveal hint marks a word and costs points on that word", () => {

@@ -114,13 +114,13 @@ describe("connect rules", () => {
     assert.equal(done.breakdown.hints, -10);
   });
 
-  it("time out ends the board unsolved", () => {
+  it("does not auto-timeout when the soft time reference elapses", () => {
     const { runner, clock } = playHeadless({ engine: connectDotsEngine, definition: definition({ engine: "connect_dots", variation: "blitz" }), pickAction: () => null, stopAfter: 0 });
     clock.advance(runner.getSnapshot().state.roundLimitMs + 1);
     runner.tick();
-    const s = runner.getSnapshot().state;
-    assert.equal(s.roundOver, true);
-    assert.equal(s.solved, false);
-    assert.equal(s.score, 0);
+    const snap = runner.getSnapshot();
+    assert.equal(snap.state.roundOver, false);
+    assert.equal(snap.deadline, undefined);
+    assert.equal(snap.status, "playing");
   });
 });

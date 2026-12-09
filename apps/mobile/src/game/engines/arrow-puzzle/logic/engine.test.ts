@@ -50,13 +50,13 @@ describe("arrow boards", () => {
 });
 
 describe("arrow rules", () => {
-  it("opens a timed run with a board deadline", () => {
+  it("opens a run with a soft time reference and no deadline", () => {
     const s = opened("s20");
     assert.equal(s.finishMs, null);
     assert.equal(s.penaltyMs, 0);
     assert.ok(s.total > 0);
     assert.equal(s.total, arrowCount(s.cells));
-    assert.equal(arrowEngine.progress(s).deadline, s.roundEnd);
+    assert.equal(arrowEngine.progress(s).deadline, undefined);
     assert.equal(arrowEngine.progress(s).totalRounds, 1);
     assert.equal(arrowEngine.maxScore(definition({ engine: "arrow_puzzle", variation: "s20" })), maxArrowScore());
     assert.equal(s.roundLimitMs, 10_000);
@@ -98,7 +98,11 @@ describe("arrow rules", () => {
     assert.equal(arrowCount(cleared.state.cells), 0);
     assert.equal(cleared.state.finishMs, at - board.roundStart + BLOCK_MS);
     assert.equal(cleared.state.breakdown.clear, CLEAR_BONUS);
-    assert.equal(cleared.state.breakdown.speed, timeRemainingBonus(board.roundEnd - at - BLOCK_MS, board.roundLimitMs, TIME_BONUS));
+    const finishMs = at - board.roundStart + BLOCK_MS;
+    assert.equal(
+      cleared.state.breakdown.speed,
+      timeRemainingBonus(Math.max(0, board.roundLimitMs - finishMs), board.roundLimitMs, TIME_BONUS),
+    );
     assert.equal(arrowEngine.status(cleared.state), "gameOver");
     const result = arrowEngine.result(cleared.state);
     assert.equal(result.breakdown?.finishMs, cleared.state.finishMs);
@@ -110,15 +114,15 @@ describe("arrow rules", () => {
     assert.ok(s.cols >= 4 && s.cols <= 6);
   });
 
-  it("times out when the board deadline expires", () => {
+  it("does not end the run when the soft time reference elapses", () => {
     const s = opened("s25");
     assert.equal(s.roundLimitMs, 12_000);
     const waiting = arrowEngine.tick(s, { now: s.roundEnd - 1, rng: createRng("wait") });
     assert.equal(waiting.state.roundOver, false);
 
-    const timedOut = arrowEngine.tick(s, { now: s.roundEnd, rng: createRng("late") });
-    assert.equal(timedOut.state.roundOver, true);
-    assert.equal(arrowEngine.status(timedOut.state), "gameOver");
+    const stillPlaying = arrowEngine.tick(s, { now: s.roundEnd + 5_000, rng: createRng("late") });
+    assert.equal(stillPlaying.state.roundOver, false);
+    assert.equal(arrowEngine.status(stillPlaying.state), "playing");
   });
 
   it("rejects taps on empty cells", () => {

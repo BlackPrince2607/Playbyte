@@ -324,8 +324,8 @@ function ActiveSession({
     return () => setMusicDucked(false);
   }, [menuOpen]);
 
-  // Single shared ticker: engine tick interval, or a coarse one for deadline-driven engines.
-  const tickMs = meta.tickMs ?? (snap.deadline !== undefined ? 250 : 0);
+  // Only engines that declare tickMs (simulation / flip unlock). No deadline-driven auto-timeout.
+  const tickMs = meta.tickMs ?? 0;
   useEffect(() => {
     if (snap.status !== "playing" || !tickMs) return;
     const id = setInterval(() => runner.tick(), tickMs);

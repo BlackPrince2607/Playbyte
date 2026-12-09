@@ -359,55 +359,59 @@ export function MomentFeedPage({ item, height, isActive, onSignIn }: Props) {
       </View>
 
       <View style={styles.content}>
-        <View style={[styles.card, !imageOptions && styles.cardCentered]}>
-          {showResults ? <View style={styles.cardGlow} /> : null}
-          <View style={styles.promptBlock}>
-            {local.promptImageUrl ? (
-              <Image
-                source={{ uri: local.promptImageUrl }}
-                style={[styles.promptImage, (imageOptions || local.options.length > 3) && styles.promptImageCompact]}
-                resizeMode="contain"
-              />
-            ) : null}
-            <Text
-              style={[type.gameQuestion, styles.prompt, promptStyle, { fontFamily: ui.display }]}
-              numberOfLines={PROMPT_LINES}
-              adjustsFontSizeToFit
-              minimumFontScale={0.85}
-            >
-              {prompt}
-            </Text>
-            <View style={styles.status}>
-              {status ? (
-                <Text
-                  style={[styles.statusText, { color: STATUS_COLOR[status.tone], fontFamily: ui.body }]}
-                  numberOfLines={2}
-                  accessibilityRole={status.tone === "error" ? "alert" : undefined}
-                >
-                  {status.text}
-                </Text>
-              ) : (
-                <Text style={[styles.lede, { fontFamily: ui.body }]} numberOfLines={2}>
-                  {isQuiz ? t("pickQuizAnswer") : t("pickPollAnswer")}
-                </Text>
-              )}
+        <View style={styles.cardShell} collapsable={false}>
+          <View style={[styles.card, !imageOptions && styles.cardCentered]}>
+            {showResults ? <View style={styles.cardGlow} /> : null}
+            <View style={styles.promptBlock}>
+              {local.promptImageUrl ? (
+                <Image
+                  source={{ uri: local.promptImageUrl }}
+                  style={[styles.promptImage, (imageOptions || local.options.length > 3) && styles.promptImageCompact]}
+                  resizeMode="contain"
+                />
+              ) : null}
+              <Text
+                style={[type.gameQuestion, styles.prompt, promptStyle, { fontFamily: ui.display }]}
+                numberOfLines={PROMPT_LINES}
+              >
+                {prompt}
+              </Text>
+              <View style={styles.status}>
+                {status ? (
+                  <Text
+                    style={[styles.statusText, { color: STATUS_COLOR[status.tone], fontFamily: ui.body }]}
+                    numberOfLines={2}
+                    accessibilityRole={status.tone === "error" ? "alert" : undefined}
+                  >
+                    {status.text}
+                  </Text>
+                ) : (
+                  <Text style={[styles.lede, { fontFamily: ui.body }]} numberOfLines={2}>
+                    {isQuiz ? t("pickQuizAnswer") : t("pickPollAnswer")}
+                  </Text>
+                )}
+              </View>
             </View>
+            {imageOptions ? (
+              <View style={styles.grid}>
+                {pairUp(local.options).map((row) => (
+                  <View key={row[0].id} style={styles.gridRow}>
+                    {row.map((o) => renderOption(o, true))}
+                    {row.length === 1 ? <View style={styles.gridSpacer} /> : null}
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <View style={styles.list}>{local.options.map((o) => renderOption(o, false))}</View>
+            )}
           </View>
-          {imageOptions ? (
-            <View style={styles.grid}>
-              {pairUp(local.options).map((row) => (
-                <View key={row[0].id} style={styles.gridRow}>
-                  {row.map((o) => renderOption(o, true))}
-                  {row.length === 1 ? <View style={styles.gridSpacer} /> : null}
-                </View>
-              ))}
-            </View>
-          ) : (
-            <View style={styles.list}>{local.options.map((o) => renderOption(o, false))}</View>
-          )}
           {picking && !showResults ? (
-            <View style={styles.submitOverlay} pointerEvents="none">
-              <ScreenLoading label={t("submitting")} style={{ flex: 0, backgroundColor: "transparent" }} />
+            <View style={styles.submitOverlay} pointerEvents="none" collapsable={false}>
+              <ScreenLoading
+                label={t("submitting")}
+                style={styles.submitLoader}
+                labelStyle={styles.submitLabel}
+              />
             </View>
           ) : null}
         </View>
@@ -479,6 +483,11 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,77,141,0.08)",
   },
   content: { flex: 1, justifyContent: "center" },
+  cardShell: {
+    flex: 1,
+    minHeight: 0,
+    position: "relative",
+  },
   card: {
     flex: 1,
     minHeight: 0,
@@ -501,11 +510,25 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,77,141,0.12)",
   },
   submitOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(29,16,19,0.55)",
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: "transparent",
     alignItems: "center",
     justifyContent: "center",
-    zIndex: 2,
+    zIndex: 10,
+    elevation: 10,
+  },
+  submitLoader: {
+    flex: 0,
+    padding: 0,
+    backgroundColor: "transparent",
+  },
+  submitLabel: {
+    color: colors.paper,
+    fontWeight: "600",
   },
   promptBlock: { flexShrink: 1, minHeight: 0, marginBottom: 36 },
   promptImage: {

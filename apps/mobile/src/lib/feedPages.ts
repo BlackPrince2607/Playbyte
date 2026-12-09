@@ -1,4 +1,4 @@
-import type { FeedItem } from "../api";
+import type { FeedItem, FeedMoment } from "../api";
 
 const baseKey = (item: FeedItem) => (item.type === "moment" ? `m:${item.id}` : `g:${item.key}`);
 
@@ -8,9 +8,54 @@ export const MOMENT_REPEAT_GAP = 20;
 /** Cards kept loaded ahead of the viewer; a feed page takes a few swipes to arrive, so fetching starts this early. */
 export const FEED_PREFETCH_AHEAD = 8;
 
+/** Matches the server fill_page cycle: trivia → game → poll → repeat. */
+const MIX_CYCLE = ["quiz", "game", "poll"] as const;
+
+function isQuizMoment(item: FeedMoment): boolean {
+  if (item.scoringMode === "correct_option") return true;
+  return item.tags?.some((t) => t.slug === "quiz" || t.slug === "trivia") ?? false;
+}
+
+/**
+ * Restore trivia → game → poll cadence after answered cards are removed.
+ * Keeping relative order alone leaves poll runs when trivia was answered mid-cycle.
+ */
+export function remixFeedCadence(items: FeedItem[]): FeedItem[] {
+  const quizzes: FeedItem[] = [];
+  const polls: FeedItem[] = [];
+  const games: FeedItem[] = [];
+  for (const item of items) {
+    if (item.type === "mini_game") games.push(item);
+    else if (isQuizMoment(item)) quizzes.push(item);
+    else polls.push(item);
+  }
+  const out: FeedItem[] = [];
+  const queues: Record<(typeof MIX_CYCLE)[number], FeedItem[]> = {
+    quiz: quizzes,
+    game: games,
+    poll: polls,
+  };
+  let phase = 0;
+  let stalled = 0;
+  const total = items.length;
+  while (out.length < total && stalled < MIX_CYCLE.length) {
+    const slot = MIX_CYCLE[phase % MIX_CYCLE.length]!;
+    phase += 1;
+    const next = queues[slot].shift();
+    if (next) {
+      out.push(next);
+      stalled = 0;
+    } else {
+      stalled += 1;
+    }
+  }
+  for (const q of [quizzes, games, polls]) out.push(...q);
+  return out;
+}
+
 /**
  * Push polls/quizzes the viewer already answered to the end so reopen / cache paint
- * leads with fresh cards. Games stay with the unanswered block (relative order kept).
+ * leads with fresh cards, then re-mix the unanswered head so trivia/games stay early.
  */
 export function prioritizeUnansweredFeed(items: FeedItem[]): FeedItem[] {
   const head: FeedItem[] = [];
@@ -19,8 +64,8 @@ export function prioritizeUnansweredFeed(items: FeedItem[]): FeedItem[] {
     if (item.type === "moment" && item.myOptionId) answered.push(item);
     else head.push(item);
   }
-  if (!answered.length) return items;
-  return [...head, ...answered];
+  if (!answered.length) return remixFeedCadence(items);
+  return [...remixFeedCadence(head), ...answered];
 }
 
 /** Appends the next feed page: moments shown within the last few items are skipped, and a game never follows itself. */

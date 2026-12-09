@@ -169,7 +169,7 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
           <Stat value={modeHint(item, t)} label={t("statPlay")} color={colors.lime} />
           <Stat value={modeLabel(item, t)} label={t("statMode")} color={colors.pink} />
           {secs != null ? (
-            <Stat value={fill(t("secondsEach"), { count: secs })} label={t("statTime")} color={colors.paper} />
+            <Stat value={t("finishFast")} label={t("statTime")} color={colors.paper} />
           ) : (
             <Stat value={t("percentile")} label={t("statScore")} color={colors.paper} />
           )}

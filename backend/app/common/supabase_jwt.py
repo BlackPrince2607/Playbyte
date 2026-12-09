@@ -13,8 +13,10 @@ from jwt.algorithms import ECAlgorithm, OKPAlgorithm, RSAAlgorithm
 from app.common.errors import AppError
 from app.config import Settings
 
-_JWKS_TTL_SECONDS = 600
+# Soft TTL — after this we try to refresh, but keep serving the last good JWKS on fetch failure.
+_JWKS_TTL_SECONDS = 3600
 _jwks_lock = threading.Lock()
+# url -> (expires_at_monotonic, body)
 _jwks_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
@@ -32,18 +34,42 @@ def _jwks_url(settings: Settings) -> str | None:
     return f"{settings.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
 
 
+def _download_jwks(url: str) -> dict[str, Any]:
+    last_error: Exception | None = None
+    for _ in range(2):
+        try:
+            response = httpx.get(url, timeout=8.0)
+            response.raise_for_status()
+            body = response.json()
+            if not isinstance(body, dict) or "keys" not in body:
+                raise AppError("unauthenticated", "Invalid token.", 401)
+            return body
+        except AppError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — network/parse; retry then stale-while-revalidate
+            last_error = exc
+    assert last_error is not None
+    raise last_error
+
+
 def _fetch_jwks(url: str) -> dict[str, Any]:
     now = time.monotonic()
     with _jwks_lock:
         cached = _jwks_cache.get(url)
         if cached and cached[0] > now:
             return cached[1]
+        stale = cached[1] if cached else None
 
-    response = httpx.get(url, timeout=8.0)
-    response.raise_for_status()
-    body = response.json()
-    if not isinstance(body, dict) or "keys" not in body:
-        raise AppError("unauthenticated", "Invalid token.", 401)
+    try:
+        body = _download_jwks(url)
+    except Exception as exc:
+        # Never drop a known-good JWKS on a blip — that 401'd every request and the
+        # mobile client used to treat "401 after refresh" as a forced sign-out.
+        if stale is not None:
+            return stale
+        if isinstance(exc, AppError):
+            raise
+        raise AppError("unauthenticated", "Invalid token.", 401) from exc
 
     with _jwks_lock:
         _jwks_cache[url] = (now + _JWKS_TTL_SECONDS, body)

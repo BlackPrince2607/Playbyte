@@ -103,7 +103,8 @@ export function createMazeEngine(meta: EngineMeta, variations: Record<string, Ma
     const b: Record<string, number> = {};
     if (escaped) {
       const base = applyPct(ESCAPE_POINTS, difficultyMultiplier(s.level));
-      const time = timeRemainingBonus(s.roundEnd - now, s.roundLimitMs, TIME_BONUS);
+      const elapsed = Math.max(0, now - s.roundStart);
+      const time = timeRemainingBonus(Math.max(0, s.roundLimitMs - elapsed), s.roundLimitMs, TIME_BONUS);
       const eff = Math.floor((EFFICIENCY_BONUS * Math.min(s.par, s.steps)) / Math.max(1, s.steps));
       const hints = Math.min(base + time + eff, s.roundHints * HINT_PENALTY);
       points = base + time + eff - hints;
@@ -274,9 +275,8 @@ export function createMazeEngine(meta: EngineMeta, variations: Record<string, Ma
       return { state: next, events };
     },
 
-    tick(s, { now }) {
-      if (s.roundOver || now < s.roundEnd) return { state: s };
-      return closeRound(s, now, false);
+    tick(s) {
+      return { state: s };
     },
 
     hints(s) {
@@ -299,7 +299,6 @@ export function createMazeEngine(meta: EngineMeta, variations: Record<string, Ma
       score: s.score,
       streak: s.streak,
       lives: s.lives ?? undefined,
-      deadline: s.roundOver ? undefined : s.roundEnd,
     }),
 
     result: (s) => ({ score: s.score, correct: s.correct, attempts: s.attempts, breakdown: s.breakdown }),

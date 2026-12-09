@@ -16,6 +16,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+BACKEND = ROOT / "backend"
+sys.path.insert(0, str(BACKEND))
 DEFAULT_PACK = ROOT / "docs" / "content" / "category-question-pack.json"
 
 
@@ -51,6 +53,9 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
+    from scripts.content_gen.agent import off_category_topic_issue
+    from scripts.content_gen.taxonomy import normalize_slug
+
     pack = json.loads(args.pack.read_text(encoding="utf-8"))
     moments = pack.get("moments") or []
     base = args.api_url.rstrip("/")
@@ -61,6 +66,8 @@ def main() -> int:
 
     cats = req("GET", f"{base}/v1/categories", headers={"Accept": "application/json"})
     by_slug = {c["slug"]: c["id"] for c in cats.get("categories", [])}
+    for m in moments:
+        m["categorySlug"] = normalize_slug(str(m.get("categorySlug") or ""))
     missing = sorted({m["categorySlug"] for m in moments} - set(by_slug))
     if missing:
         raise SystemExit(f"Missing categories on API: {', '.join(missing)}")
@@ -79,6 +86,11 @@ def main() -> int:
 
     for m in moments:
         prompt = m["prompt"].strip()
+        labels = normalize_options(m["options"])
+        topic_issue = off_category_topic_issue(m["categorySlug"], prompt, labels)
+        if topic_issue:
+            print(f"SKIP (topic) {m['categorySlug']}: {topic_issue} — {prompt[:60]}")
+            continue
         if prompt in live_prompts:
             print(f"SKIP (live) {m['categorySlug']}: {prompt[:60]}")
             continue
@@ -88,7 +100,7 @@ def main() -> int:
             "type": m["type"],
             "categoryId": by_slug[m["categorySlug"]],
             "prompt": prompt,
-            "options": normalize_options(m["options"]),
+            "options": labels,
             "restrictedTopic": m.get("restrictedTopic", "none"),
             "startsAt": starts.isoformat().replace("+00:00", "Z"),
             "endsAt": ends.isoformat().replace("+00:00", "Z"),

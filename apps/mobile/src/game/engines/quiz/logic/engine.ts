@@ -230,7 +230,8 @@ export function createQuizEngine(spec: QuizEngineSpec): GameEngine<QuizState, Qu
         roundHints: 0,
         roundStart: now,
         timeLimitMs,
-        deadline: now + timeLimitMs,
+        // Soft reference for speed scoring only — no auto-timeout countdown.
+        deadline: null,
         level,
       };
     },
@@ -245,9 +246,8 @@ export function createQuizEngine(spec: QuizEngineSpec): GameEngine<QuizState, Qu
 
     reduce: (s, a, ctx) => answer(s, a.optionId, ctx.now),
 
-    tick(s, ctx) {
-      if (!s.q || s.answer || s.deadline === null || ctx.now < s.deadline) return { state: s };
-      return answer(s, null, ctx.now);
+    tick(s) {
+      return { state: s };
     },
 
     hints(s) {
@@ -279,7 +279,6 @@ export function createQuizEngine(spec: QuizEngineSpec): GameEngine<QuizState, Qu
       score: s.score,
       streak: s.streak,
       lives: s.lives ?? undefined,
-      deadline: s.deadline ?? undefined,
     }),
 
     result: (s) => ({ score: s.score, correct: s.correct, attempts: s.attempts, breakdown: s.breakdown }),

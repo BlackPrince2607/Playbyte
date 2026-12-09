@@ -95,3 +95,47 @@ def test_rejects_tampered_es256(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(AppError) as exc:
         decode_supabase_subject(settings, token)
     assert exc.value.status_code == 401
+
+
+def test_jwks_stale_while_revalidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Expired JWKS cache must keep verifying with the last good keys if refresh fails."""
+    import app.common.supabase_jwt as jwt_mod
+
+    clear_jwks_cache()
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    public_jwk = json.loads(ECAlgorithm.to_jwk(private_key.public_key()))
+    public_jwk.update({"kid": "test-kid", "alg": "ES256", "use": "sig"})
+
+    token = jwt.encode(
+        {
+            "sub": "user-es256",
+            "aud": "authenticated",
+            "role": "authenticated",
+            "iss": "https://example.supabase.co/auth/v1",
+            "exp": int(time.time()) + 3600,
+        },
+        private_key,
+        algorithm="ES256",
+        headers={"kid": "test-kid"},
+    )
+
+    calls = {"n": 0}
+
+    def flaky_download(_url: str) -> dict[str, Any]:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {"keys": [public_jwk]}
+        raise RuntimeError("jwks unreachable")
+
+    monkeypatch.setattr(jwt_mod, "_download_jwks", flaky_download)
+    settings = _settings(supabase_jwt_secret="")
+
+    assert decode_supabase_subject(settings, token) == "user-es256"
+
+    # Force TTL expiry so the next verify attempts a refresh.
+    url = "https://example.supabase.co/auth/v1/.well-known/jwks.json"
+    body = jwt_mod._jwks_cache[url][1]
+    jwt_mod._jwks_cache[url] = (time.monotonic() - 1, body)
+
+    assert decode_supabase_subject(settings, token) == "user-es256"
+    assert calls["n"] >= 2

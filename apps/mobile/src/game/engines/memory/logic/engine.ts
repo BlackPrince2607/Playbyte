@@ -89,7 +89,8 @@ function close(s: MemoryState, now: number, cleared: boolean): ReduceResult<Memo
   const b: Record<string, number> = {};
   let points = 0;
   if (cleared) {
-    const time = timeRemainingBonus(s.roundEnd - now, s.roundLimitMs, TIME_BONUS);
+    const elapsed = Math.max(0, now - s.roundStart);
+    const time = timeRemainingBonus(Math.max(0, s.roundLimitMs - elapsed), s.roundLimitMs, TIME_BONUS);
     points = time;
     Object.assign(b, { time });
   }
@@ -268,6 +269,7 @@ export const memoryEngine: GameEngine<MemoryState, MemoryAction, MemoryParams> =
 
   tick(s, { now }) {
     if (s.roundOver) return { state: s };
+    // Flip-back unlock only — no round countdown timeout.
     if (s.lockUntil !== null && now >= s.lockUntil) {
       return {
         state: {
@@ -277,7 +279,6 @@ export const memoryEngine: GameEngine<MemoryState, MemoryAction, MemoryParams> =
         },
       };
     }
-    if (now >= s.roundEnd) return close(s, now, s.matches >= PAIR_COUNT);
     return { state: s };
   },
 
@@ -294,7 +295,6 @@ export const memoryEngine: GameEngine<MemoryState, MemoryAction, MemoryParams> =
       totalRounds: s.total,
       score: s.score,
       streak: s.streak,
-      deadline: s.roundOver ? undefined : s.roundEnd,
     };
   },
 

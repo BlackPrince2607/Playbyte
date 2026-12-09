@@ -691,12 +691,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setReady(true);
         return;
       }
-      // Show last feed instantly (unplayed first via applyFeedPage). Soft-refresh so
-      // new cards stitch onto the end — never replace + jump to top while the user scrolls.
+      // Show last feed instantly (unplayed first via applyFeedPage). Replace once the
+      // network page arrives — soft-stitch buried fresh trivia/games behind a poll-heavy
+      // cache and only surfaced them after ~6–7 scrolls.
       const cached = await hydrateFeedFromCache().catch(() => false);
       if (cached) {
         setReady(true);
-        void loadFeed({ refreshing: true }).catch(() => {});
+        void loadFeed({ refreshing: true, replace: true }).catch(() => {});
         return;
       }
       try {
@@ -766,8 +767,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const away = Date.now() - backgroundedAt;
       backgroundedAt = null;
       if (away < REOPEN_REFRESH_AFTER_MS) return;
-      // Soft-continue: keep the viewer's place. Pull-to-refresh still replaces + jumps to top.
-      void refreshFeed(true);
+      // At the top, replace so trivia/games are not stuck behind a stale poll run.
+      // Mid-feed soft-continues so the viewer keeps their place.
+      void refreshFeed(true, { replace: feedIndexRef.current <= 0 });
     });
     return () => sub.remove();
   }, [ready, onboardingDone, refreshFeed, isSignedIn, syncEconomy, user?.id]);

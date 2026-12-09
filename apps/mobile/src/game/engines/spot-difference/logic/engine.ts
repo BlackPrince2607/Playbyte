@@ -110,7 +110,8 @@ export function createSpotEngine(meta: EngineMeta, defaultRounds = 3): GameEngin
 
   function closeRound(s: SpotState, now: number): SpotState {
     const cleared = s.found.length >= s.diffs.length;
-    const bonus = cleared ? timeRemainingBonus(s.roundEnd - now, s.roundLimitMs, CLEAR_BONUS) : 0;
+    const elapsed = Math.max(0, now - s.roundStart);
+    const bonus = cleared ? timeRemainingBonus(Math.max(0, s.roundLimitMs - elapsed), s.roundLimitMs, CLEAR_BONUS) : 0;
     return { ...s, roundOver: true, score: s.score + bonus, breakdown: bonus ? addBreakdown(s.breakdown, { clear: bonus }) : s.breakdown };
   }
 
@@ -268,9 +269,8 @@ export function createSpotEngine(meta: EngineMeta, defaultRounds = 3): GameEngin
       };
     },
 
-    tick(s, { now }) {
-      if (s.roundOver || now < s.roundEnd) return { state: s };
-      return { state: closeRound(s, now), events: [{ name: "spot_timeout", props: { found: s.found.length, of: s.diffs.length } }] };
+    tick(s) {
+      return { state: s };
     },
 
     hints(s) {
@@ -294,7 +294,6 @@ export function createSpotEngine(meta: EngineMeta, defaultRounds = 3): GameEngin
       score: s.score,
       streak: s.streak,
       lives: s.lives ?? undefined,
-      deadline: s.roundOver ? undefined : s.roundEnd,
     }),
 
     result: (s) => ({ score: s.score, correct: s.correct, attempts: s.attempts, breakdown: { ...s.breakdown, misses: s.misses } }),

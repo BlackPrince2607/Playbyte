@@ -140,13 +140,13 @@ describe("maze rules", () => {
     assert.equal(s.roundHints, 1);
   });
 
-  it("running out of time ends the round without escape points", () => {
+  it("does not auto-timeout when the soft time reference elapses", () => {
     const { runner, clock } = start("sprint");
     clock.advance(runner.getSnapshot().state.roundLimitMs + 1);
     runner.tick();
-    const s = runner.getSnapshot().state;
-    assert.equal(s.roundOver, true);
-    assert.equal(s.escaped, false);
-    assert.equal(s.score, 0);
+    const snap = runner.getSnapshot();
+    assert.equal(snap.state.roundOver, false);
+    assert.equal(snap.deadline, undefined);
+    assert.equal(snap.status, "playing");
   });
 });

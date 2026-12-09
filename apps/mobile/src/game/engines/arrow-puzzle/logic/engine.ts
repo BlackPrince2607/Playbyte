@@ -220,7 +220,8 @@ export function createArrowEngine(meta: EngineMeta, variations: Record<string, A
       if (clearedBoard) {
         finishMs = Math.max(0, now - s.roundStart) + s.penaltyMs;
         clearBonus = CLEAR_BONUS;
-        timePts = timeRemainingBonus(s.roundEnd - now - s.penaltyMs, s.roundLimitMs, TIME_BONUS);
+        // Soft reference clock — faster finish scores more; no hard timeout.
+        timePts = timeRemainingBonus(Math.max(0, s.roundLimitMs - finishMs), s.roundLimitMs, TIME_BONUS);
         roundOver = true;
         events.push({ name: "arrow_board", props: { finishMs, penaltyMs: s.penaltyMs } });
       }
@@ -253,19 +254,7 @@ export function createArrowEngine(meta: EngineMeta, variations: Record<string, A
       };
     },
 
-    tick(s, { now }) {
-      if (!s.roundOver && now >= s.roundEnd) {
-        return {
-          state: {
-            ...s,
-            roundOver: true,
-            streak: 0,
-            lastAt: now,
-          },
-          outcome: { correct: false, responseMs: Math.max(0, now - s.lastAt), mistakes: 1 },
-          events: [{ name: "arrow_timeout", props: { left: arrowCount(s.cells) } }],
-        };
-      }
+    tick(s) {
       return { state: s };
     },
 
@@ -278,7 +267,6 @@ export function createArrowEngine(meta: EngineMeta, variations: Record<string, A
       totalRounds: 1,
       score: s.score,
       streak: s.streak,
-      deadline: s.roundOver ? undefined : s.roundEnd,
     }),
 
     result: (s) => ({

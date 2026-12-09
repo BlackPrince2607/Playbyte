@@ -119,6 +119,36 @@ _NON_CRICKET_SPORT_RE = re.compile(
     r"hockey|chess|olympics|athletics|boxing|wrestling|ufc|mlb|nfl"
     r")\b"
 )
+# Bollywood needs Hindi-cinema anchors — not generic lifestyle / music-consumer memes.
+_BOLLYWOOD_ANCHOR_RE = re.compile(
+    r"(?i)\b("
+    r"bollywood|filmy|hindi\s+(?:film|cinema|movie|song)|"
+    r"actors?|actresses?|heroine|on[\s-]?screen|"
+    r"dialogues?|interval(?:\s+twist)?|box[\s-]?office|"
+    r"ott\b|theatres?|theaters?|"
+    r"movies?|films?|cinema|sequels?|remakes?|casting|"
+    r"item\s+number|playback\s+singer|filmfare|"
+    r"south\s+indian\s+cinema|tollywood|kollywood"
+    r")\b"
+)
+# Lifestyle / generic-music cues that belong under boys-girls unless Bollywood-anchored.
+_GENERIC_LIFESTYLE_TOPIC_RE = re.compile(
+    r"(?i)\b("
+    r"earworm|concert\s+tickets?|tickets?\s+sold\s+out|sold\s+out|"
+    r"playlist|spotify|apple\s+music|live\s+gig|studio\s+album|"
+    r"collab\s+drop|meme\s+(?:drops?|face|of\s+the)|"
+    r"battery\s+at|seen[\s-]?zoned|group\s+chat|"
+    r"software\s+update|alarm\s+went|monday\s+energy|"
+    r"weekend\s+plan|doomscroll|notification\s+spam|"
+    r"phone\s+battery|snooze|mute\s+the\s+chat"
+    r")\b"
+)
+_KPOP_TOPIC_RE = re.compile(
+    r"(?i)\b("
+    r"k[\s-]?pop|bts\b|blackpink|kdrama|k[\s-]?drama|"
+    r"idol\s+group|comeback\s+stage|lightstick"
+    r")\b"
+)
 # Lazy preference polls that make the feed feel like a generic survey.
 _LAZY_POLL_RE = re.compile(
     r"(?i)^\s*("
@@ -246,6 +276,8 @@ def _category_rules(slug: str) -> list[str]:
         ],
         "bollywood": [
             "Do not make every poll about a favourite actor — mix nostalgia, debate, hypothetical.",
+            "Hindi cinema / filmy music only — never generic earworm, concert-ticket, playlist, "
+            "or lifestyle meme-face polls (those belong in boys-girls).",
         ],
         "mythology": [
             "Respect religious beliefs and regional versions. Never insult.",
@@ -1001,6 +1033,24 @@ def off_category_topic_issue(slug: str, prompt: str, labels: list[str] | None = 
         # Non-cricket sport as the main topic (no cricket anchors) belongs in football.
         if _NON_CRICKET_SPORT_RE.search(text) and not _CRICKET_TOPIC_RE.search(text):
             return "non-cricket-in-cricket"
+        return None
+    if slug == "bollywood":
+        prompt_text = prompt or ""
+        # Cue + anchor checks use the prompt only — option labels like "Bollywood"
+        # (playlist genre) or "Playlist" (quiz distractor) must not flip the call.
+        if _GENERIC_LIFESTYLE_TOPIC_RE.search(prompt_text) and not _BOLLYWOOD_ANCHOR_RE.search(
+            prompt_text
+        ):
+            return "generic-in-bollywood"
+        if _KPOP_TOPIC_RE.search(prompt_text) and not _BOLLYWOOD_ANCHOR_RE.search(prompt_text):
+            return "kpop-in-bollywood"
+        return None
+    if slug == "kpop":
+        prompt_text = prompt or ""
+        if re.search(
+            r"(?i)\b(bollywood|filmy|hindi\s+(?:film|cinema|movie))\b", prompt_text
+        ) and not _KPOP_TOPIC_RE.search(prompt_text):
+            return "bollywood-in-kpop"
         return None
     return None
 

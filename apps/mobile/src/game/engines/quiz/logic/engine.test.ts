@@ -66,12 +66,20 @@ describe("quiz core", () => {
     assert.equal(ids, 8);
   });
 
-  it("times out unanswered questions as wrong with no points", () => {
-    const { runner } = playHeadless({ engine: guessEngine, definition: def({ timeLimitSec: 2 }), content, pickAction: () => null, stepMs: 500, maxSteps: 200 });
+  it("does not auto-timeout unanswered questions", () => {
+    const { runner } = playHeadless({
+      engine: guessEngine,
+      definition: def({ timeLimitSec: 2 }),
+      content,
+      pickAction: () => null,
+      stepMs: 500,
+      maxSteps: 40,
+    });
     const snap = runner.getSnapshot();
-    assert.equal(snap.status, "completed");
+    assert.equal(snap.status, "playing");
+    assert.equal(snap.state.answer, null);
+    assert.equal(snap.deadline, undefined);
     assert.equal(snap.score, 0);
-    assert.equal(snap.result?.attempts, 8);
   });
 
   it("ends early when lives run out", () => {

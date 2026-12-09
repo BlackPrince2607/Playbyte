@@ -131,10 +131,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     recoverInflight.current = (async () => {
       try {
         const before = getUserAccessToken();
-        // Same token already refreshed for a prior 401 in this wave → backend still rejects JWT.
+        // Same access token already refreshed for a prior 401 — do NOT sign out.
+        // A fresh JWT can still 401 from a transient backend JWKS/verify blip; wiping
+        // the refresh token was logging idle users out after ~10 minutes of polling.
         if (before && recoverAppliedToken.current === before) {
-          console.warn("[auth] 401 after refresh — signing out");
-          return clearSignedOutSession();
+          console.warn("[auth] 401 after refresh — keeping session (likely backend auth blip)");
+          return false;
         }
 
         const sb = getSupabase();

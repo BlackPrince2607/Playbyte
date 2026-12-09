@@ -74,8 +74,13 @@ async def seed(pack_path: Path, *, go_live: bool, dry_run: bool) -> int:
         MomentTag,
     )
 
+    from scripts.content_gen.agent import off_category_topic_issue
+    from scripts.content_gen.taxonomy import normalize_slug
+
     pack = json.loads(pack_path.read_text(encoding="utf-8"))
     moments = pack.get("moments") or []
+    for m in moments:
+        m["categorySlug"] = normalize_slug(str(m.get("categorySlug") or ""))
     db = os.environ.get("DATABASE_URL")
     if not db:
         raise SystemExit("DATABASE_URL is required")
@@ -96,6 +101,11 @@ async def seed(pack_path: Path, *, go_live: bool, dry_run: bool) -> int:
         for m in moments:
             cat = cats[m["categorySlug"]]
             opts = normalize_options(m["options"])
+            labels = [str(o["label"]) for o in opts if o.get("label")]
+            topic_issue = off_category_topic_issue(m["categorySlug"], m["prompt"], labels)
+            if topic_issue:
+                print(f"SKIP (topic) {m['categorySlug']}: {topic_issue} — {m['prompt'][:60]}")
+                continue
             tag_slugs = list(m.get("tags") or ["poll"])
             scoring = m.get("scoringMode") or "none"
             if "quiz" in tag_slugs:

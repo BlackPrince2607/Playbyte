@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
 import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FeedGame, isApiError } from "../../api";
@@ -36,6 +36,7 @@ import { fill } from "../../i18n/strings";
 import { capture, gamePlayProps } from "../../lib/analytics";
 import { createChallenge } from "../../lib/challenges";
 import { inlineFeedSeed } from "../../lib/feedPages";
+import { markEngineHowToSeen } from "../../lib/howtoStorage";
 import { colors, radius, spacing } from "../../theme/colors";
 import { type } from "../../theme/typography";
 import { completionHandoffPlan } from "./completionHandoff";
@@ -391,6 +392,7 @@ function ActiveGuess({
   const { t, fonts: ui } = useLanguage();
   const { runner, clock, mod, definition, content } = boot;
   const EngineView = mod.View;
+  const HowTo = mod.HowTo;
   const quiet = !!mod.quietOutcomes;
   const snap = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
   const scorePop = usePop(snap.score);
@@ -400,6 +402,7 @@ function ActiveGuess({
   const startedRef = useRef(false);
   /** First real input — lock feed + mark committed play. Soft timer alone does not lock. */
   const [engaged, setEngaged] = useState(false);
+  const [howToOpen, setHowToOpen] = useState(false);
   const now = useCallback(() => clock.now(), [clock]);
 
   const sessionLive =
@@ -479,7 +482,30 @@ function ActiveGuess({
     [runner, beginClock, engaged],
   );
 
-  const tickMs = mod.engine.meta.tickMs ?? (snap.deadline !== undefined ? 250 : 0);
+  const requestHint = useCallback(
+    (id: string) => {
+      beginClock("input");
+      if (!engaged) setEngaged(true);
+      runner.useHint(id);
+    },
+    [runner, beginClock, engaged],
+  );
+
+  const openInstructions = useCallback(() => {
+    if (HowTo) {
+      setHowToOpen(true);
+      return;
+    }
+    Alert.alert(t("instructions"), t("playInstructionsTip"));
+  }, [HowTo, t]);
+
+  const dismissHowTo = useCallback(() => {
+    setHowToOpen(false);
+    void markEngineHowToSeen(definition.engine);
+  }, [definition.engine]);
+
+  // Only engines that declare tickMs (e.g. memory flip unlock). No deadline-driven auto-timeout.
+  const tickMs = mod.engine.meta.tickMs ?? 0;
   useEffect(() => {
     if (!isActive || snap.status !== "playing" || !tickMs) return;
     const id = setInterval(() => runner.tick(), tickMs);
@@ -580,18 +606,32 @@ function ActiveGuess({
         </View>
       </View>
 
+      {showHudChrome ? (
+        <View style={styles.helpRow}>
+          <Pressable
+            onPress={openInstructions}
+            accessibilityRole="button"
+            accessibilityLabel={t("instructions")}
+            hitSlop={8}
+            style={({ pressed }) => [styles.helpChip, pressed && { opacity: 0.85 }]}
+          >
+            <Ionicons name="book-outline" size={13} color={colors.lilac} />
+            <Text style={[type.micro, { color: colors.lilac, fontFamily: ui.bodyMedium }]}>{t("instructions")}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       <View style={styles.playfield}>
         <InlinePlayErrorBoundary onReset={onRestart} title={t("couldntStart")} retryLabel={t("retry")}>
           <EngineView
             snapshot={snap}
             state={snap.state}
             dispatch={dispatch}
-            requestHint={() => {}}
+            requestHint={requestHint}
             now={now}
             definition={definition}
             content={content}
             resolveAsset={resolveAsset}
-            hideHints
             compact
           />
         </InlinePlayErrorBoundary>
@@ -616,6 +656,14 @@ function ActiveGuess({
         <FlashOverlay seq={snap.lastOutcome?.seq} color={snap.lastOutcome?.correct ? colors.lime : colors.pink} />
       )}
       <Confetti active={snap.status === "completed"} />
+
+      {HowTo ? (
+        <Modal visible={howToOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={dismissHowTo}>
+          <View style={{ flex: 1, backgroundColor: colors.background }}>
+            <HowTo onDone={dismissHowTo} />
+          </View>
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -712,6 +760,23 @@ const styles = StyleSheet.create({
   hudRight: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: spacing.sm },
   hudSpacer: { width: 52 },
   leaveBtn: {
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  helpRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    marginBottom: spacing.xs,
+    paddingHorizontal: spacing.xs,
+  },
+  helpChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: radius.pill,

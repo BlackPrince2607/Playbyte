@@ -172,7 +172,8 @@ export function ArrowView({ state, dispatch, snapshot, now, compact }: EngineVie
     <View style={[styles.root, compact && styles.rootCompact]}>
       <View style={[styles.pills, compact && styles.pillsCompact]}>
         <Pill label="Left" value={String(left)} accent />
-        <Pill label="" value={formatElapsed(elapsed)} accent />
+        {/* Feed card already shows TimerPill — hide the duplicate in-card stopwatch. */}
+        {compact ? null : <Pill label="" value={formatElapsed(elapsed)} accent />}
         <Pill label="Best" value={bestLabel} />
       </View>
       <View

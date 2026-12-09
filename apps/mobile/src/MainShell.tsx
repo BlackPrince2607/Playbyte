@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Alert,
   BackHandler,
@@ -24,13 +24,10 @@ import { localizeGame } from "./i18n/games";
 import { nextGame } from "./game/discovery";
 import { startGameAnalytics } from "./game/platform/analytics";
 import { randomSeed } from "./game/core/rng";
-import { engineRegistry } from "./game/engines";
-import { registerEngines } from "./game/engines/manifest";
 import { sessionStore, submitQueue } from "./game/platform/services";
 import { savePlay as submitAndDescribe, type SaveOutcome } from "./game/session/submitQueue";
 import type { CompletedPlay, GameSession } from "./game/session/types";
 import { GameHost } from "./game/ui/GameHost";
-import type { EngineHowToProps } from "./game/ui/types";
 import { FeedScreen } from "./screens/feed/FeedScreen";
 import { PostGameResultScreen } from "./screens/feed/PostGameResultScreen";
 import { StreakScreen } from "./screens/feed/StreakScreen";
@@ -46,11 +43,6 @@ import { SettingsScreen } from "./screens/profile/SettingsScreen";
 import { WeeklyRecapScreen } from "./screens/profile/WeeklyRecapScreen";
 import { SignInScreen } from "./screens/auth/SignInScreen";
 import { useAuth } from "./context/AuthContext";
-import {
-  hasSeenEngineHowTo,
-  markEngineHowToSeen,
-  shouldOfferPostPlayHowTo,
-} from "./lib/howtoStorage";
 import { clearLocalSupabaseSession, isSupabaseConfigured } from "./lib/supabase";
 import {
   capture,
@@ -74,11 +66,6 @@ type DuelOpponent = { displayName: string; avatarKey: string | null };
 type ActiveChallenge = { id: string; seed: string; opponent?: DuelOpponent };
 type ActiveMatch = { id: string; seed: string; opponent?: DuelOpponent };
 type GameResult = SaveOutcome & { game: FeedGame; play: CompletedPlay };
-type PendingPostPlayHowTo = {
-  engineId: string;
-  title: string;
-  HowTo: ComponentType<EngineHowToProps>;
-};
 
 function rivalFromMatch(m: OnlineMatch | ActiveMatch | null | undefined): DuelOpponent | undefined {
   if (!m) return undefined;
@@ -203,8 +190,6 @@ export function MainShell() {
   const [activeMatch, setActiveMatch] = useState<ActiveMatch | null>(null);
   const [onlineSearchGame, setOnlineSearchGame] = useState<FeedGame | null>(null);
   const [gameResult, setGameResult] = useState<GameResult | null>(null);
-  /** First completed inline play of an engine — HowTo before result. */
-  const [pendingPostPlayHowTo, setPendingPostPlayHowTo] = useState<PendingPostPlayHowTo | null>(null);
   const [retryingSave, setRetryingSave] = useState(false);
   const [showNotif, setShowNotif] = useState(false);
   const [showInterests, setShowInterests] = useState(false);
@@ -299,26 +284,41 @@ export function MainShell() {
     setGameResult(null);
   }, []);
 
+  const isSignedInRef = useRef(isSignedIn);
+  isSignedInRef.current = isSignedIn;
+
   // After logout / session loss: drop overlays and require sign-in again.
+  // Debounce so a brief null user during token refresh does not bounce to Welcome.
   useEffect(() => {
     if (wasSignedIn.current === null) {
       wasSignedIn.current = isSignedIn;
       return;
     }
     if (wasSignedIn.current && !isSignedIn) {
-      dismissOverlays();
-      setTab("feed");
-      setPromptSave(false);
-      void resumeOnboarding("signup");
+      const timer = setTimeout(() => {
+        if (isSignedInRef.current) {
+          wasSignedIn.current = true;
+          return;
+        }
+        wasSignedIn.current = false;
+        dismissOverlays();
+        setTab("feed");
+        setPromptSave(false);
+        void resumeOnboarding("signup");
+      }, 750);
+      return () => clearTimeout(timer);
     }
     wasSignedIn.current = isSignedIn;
   }, [isSignedIn, dismissOverlays, setTab, setPromptSave, resumeOnboarding]);
 
   // Legacy guest installs finished onboarding without an account — send them to signup.
   useEffect(() => {
-    if (ready && onboardingDone && !isSignedIn) {
+    if (!ready || !onboardingDone || isSignedIn) return;
+    const timer = setTimeout(() => {
+      if (isSignedInRef.current) return;
       void resumeOnboarding("signup");
-    }
+    }, 750);
+    return () => clearTimeout(timer);
   }, [ready, isSignedIn, onboardingDone, resumeOnboarding]);
 
   /**
@@ -444,7 +444,6 @@ export function MainShell() {
       play: CompletedPlay,
       challenge?: ActiveChallenge | null,
       match?: ActiveMatch | null,
-      opts?: { offerPostPlayHowTo?: boolean },
     ) => {
       let tagged = play;
       if (challenge && !tagged.challengeId) tagged = { ...tagged, challengeId: challenge.id };
@@ -493,26 +492,8 @@ export function MainShell() {
             }
           : undefined;
 
-      let teach: PendingPostPlayHowTo | null = null;
-      if (opts?.offerPostPlayHowTo && tagged.engine) {
-        try {
-          const alreadySeen = await hasSeenEngineHowTo(tagged.engine);
-          registerEngines();
-          const mod = await engineRegistry.load(tagged.engine);
-          if (shouldOfferPostPlayHowTo({ hasHowTo: !!mod.HowTo, alreadySeen }) && mod.HowTo) {
-            teach = {
-              engineId: tagged.engine,
-              title: localizeGame(game, language).title,
-              HowTo: mod.HowTo,
-            };
-          }
-        } catch {
-          teach = null;
-        }
-      }
-
       // Result screen before clearing submitting so inline Guess never flashes the feed.
-      setPendingPostPlayHowTo(teach);
+      // HowTo lives on the play card (Instructions) — never block the score screen.
       setGameResult({
         ...outcome,
         game,
@@ -533,7 +514,7 @@ export function MainShell() {
         playId: tagged.sessionId,
       });
     },
-    [savePlay, noteEarn, language],
+    [savePlay, noteEarn],
   );
 
   const submitGamePlay = useCallback(
@@ -547,16 +528,10 @@ export function MainShell() {
 
   const submitInlineGuess = useCallback(
     async (game: FeedGame, play: CompletedPlay) => {
-      await finishPlay(game, play, null, null, { offerPostPlayHowTo: true });
+      await finishPlay(game, play, null, null);
     },
     [finishPlay],
   );
-
-  const dismissPostPlayHowTo = useCallback(() => {
-    const engineId = pendingPostPlayHowTo?.engineId;
-    setPendingPostPlayHowTo(null);
-    if (engineId) void markEngineHowToSeen(engineId);
-  }, [pendingPostPlayHowTo?.engineId]);
 
   const retrySave = useCallback(async () => {
     if (!gameResult || retryingSave) return;
@@ -624,12 +599,7 @@ export function MainShell() {
         // GameHost owns back while a game is on screen (pause menu / exit).
         return false;
       }
-      if (gameResult && pendingPostPlayHowTo) {
-        dismissPostPlayHowTo();
-        return true;
-      }
       if (gameResult) {
-        setPendingPostPlayHowTo(null);
         setGameResult(null);
         return true;
       }
@@ -682,8 +652,6 @@ export function MainShell() {
     playing,
     gameSubmitting,
     gameResult,
-    pendingPostPlayHowTo,
-    dismissPostPlayHowTo,
     showLeaderboard,
     showNotif,
     showInterests,
@@ -854,7 +822,7 @@ export function MainShell() {
   if (playing) {
     const rival = activeMatch?.opponent ?? activeChallenge?.opponent;
     return (
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }} collapsable={false}>
         <GameHost
           card={playing}
           restore={restoring}
@@ -875,8 +843,12 @@ export function MainShell() {
           onExit={cancelGame}
         />
         {gameSubmitting ? (
-          <View style={styles.submitOverlay}>
-            <ScreenLoading label={t("savingScore")} style={{ flex: 0, backgroundColor: "transparent" }} />
+          <View style={styles.submitOverlay} pointerEvents="none" collapsable={false}>
+            <ScreenLoading
+              label={t("savingScore")}
+              style={styles.submitLoader}
+              labelStyle={styles.submitLabel}
+            />
           </View>
         ) : null}
       </View>
@@ -887,15 +859,6 @@ export function MainShell() {
     return (
       <View style={{ flex: 1, backgroundColor: colors.background }}>
         <ScreenLoading label={t("savingScore")} />
-      </View>
-    );
-  }
-
-  if (gameResult && pendingPostPlayHowTo) {
-    const HowTo = pendingPostPlayHowTo.HowTo;
-    return (
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
-        <HowTo title={pendingPostPlayHowTo.title} onDone={dismissPostPlayHowTo} />
       </View>
     );
   }
@@ -961,7 +924,6 @@ export function MainShell() {
                 : undefined
           }
           onBackToFeed={() => {
-            setPendingPostPlayHowTo(null);
             setGameResult(null);
             void refreshWallet();
             void maybeDay0Appointment();
@@ -1200,8 +1162,19 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: "rgba(29,16,19,0.88)",
+    backgroundColor: "transparent",
     alignItems: "center",
     justifyContent: "center",
+    zIndex: 10,
+    elevation: 10,
+  },
+  submitLoader: {
+    flex: 0,
+    padding: 0,
+    backgroundColor: "transparent",
+  },
+  submitLabel: {
+    color: colors.paper,
+    fontWeight: "600",
   },
 });

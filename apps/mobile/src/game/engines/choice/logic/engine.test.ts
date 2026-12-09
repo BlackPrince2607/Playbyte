@@ -75,7 +75,7 @@ describe("prefer mode scoring", () => {
     assert.ok(s.score <= choiceEngine.maxScore(definition({ engine: "choice", variation: "this_or_that", roundCount: 8 })));
   });
 
-  it("a timeout scores nothing", () => {
+  it("does not auto-timeout unanswered pairs", () => {
     const { runner, clock } = playHeadless({
       engine: choiceEngine,
       definition: definition({ engine: "choice", variation: "desi" }),
@@ -85,9 +85,11 @@ describe("prefer mode scoring", () => {
     });
     clock.advance(10_001);
     runner.tick();
-    const s = runner.getSnapshot().state;
-    assert.equal(s.pick?.side, null);
-    assert.equal(s.score, 0);
+    const snap = runner.getSnapshot();
+    assert.equal(snap.state.pick, null);
+    assert.equal(snap.deadline, undefined);
+    assert.equal(snap.status, "playing");
+    assert.equal(snap.score, 0);
   });
 
   it("vote names the content item's side even when the pair is shown swapped", () => {

@@ -1,13 +1,22 @@
-import { ActivityIndicator, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import {
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
+} from "react-native";
 import { colors, spacing } from "../theme/colors";
 import { type } from "../theme/typography";
 
 type Props = {
   label?: string;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
+  labelStyle?: StyleProp<TextStyle>;
 };
 
-export function ScreenLoading({ label, style }: Props) {
+export function ScreenLoading({ label, style, labelStyle }: Props) {
   return (
     <View
       style={[styles.wrap, style]}
@@ -15,7 +24,7 @@ export function ScreenLoading({ label, style }: Props) {
       accessibilityRole="progressbar"
     >
       <ActivityIndicator color={colors.lime} size="large" />
-      {label ? <Text style={styles.label}>{label}</Text> : null}
+      {label ? <Text style={[styles.label, labelStyle]}>{label}</Text> : null}
     </View>
   );
 }
@@ -27,6 +36,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: spacing.md,
     padding: spacing.margin,
+    backgroundColor: "transparent",
   },
   label: {
     ...type.bodySm,

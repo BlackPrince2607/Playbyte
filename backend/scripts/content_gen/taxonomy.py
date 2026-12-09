@@ -83,6 +83,8 @@ LEGACY_SLUG_MAP: dict[str, str] = {
     "math-numbers": "maths",
     "puzzles": "math-puzzles",
     "logical-reasoning": "math-puzzles",
+    # Hindi-film / filmy music interest only — generic playlist/earworm/concert
+    # lifestyle memes must use boys-girls (see off_category_topic_issue).
     "music": "bollywood",
     # Lifestyle / meme legacy slugs → Boys & Girls (not GK).
     "pop-culture": "boys-girls",
