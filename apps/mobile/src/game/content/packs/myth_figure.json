@@ -1,0 +1,268 @@
+{
+  "packId": "myth_figure",
+  "title": "Guess the mythological figure",
+  "items": [
+    {
+      "id": "myth.hanuman",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Hanuman",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐒⛰️"
+        }
+      ],
+      "hints": [
+        "Devoted to Rama",
+        "Brought the Sanjeevani mountain"
+      ],
+      "distractorGroup": "god",
+      "status": "approved"
+    },
+    {
+      "id": "myth.krishna",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Krishna",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎶💙"
+        }
+      ],
+      "hints": [
+        "Played the flute in Vrindavan",
+        "Charioteer who spoke the Gita"
+      ],
+      "distractorGroup": "god",
+      "status": "approved"
+    },
+    {
+      "id": "myth.rama",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Rama",
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏹🌲"
+        }
+      ],
+      "hints": [
+        "Prince of Ayodhya",
+        "Central hero of the Ramayana"
+      ],
+      "distractorGroup": "god",
+      "status": "approved",
+      "aliases": [
+        "Ram"
+      ]
+    },
+    {
+      "id": "myth.shiva",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Shiva",
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🔱🐍"
+        }
+      ],
+      "hints": [
+        "The Destroyer in the trimurti",
+        "Lives on Mount Kailash"
+      ],
+      "distractorGroup": "god",
+      "status": "approved",
+      "aliases": [
+        "Mahadev"
+      ]
+    },
+    {
+      "id": "myth.ganesha",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Ganesha",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐘🪔"
+        }
+      ],
+      "hints": [
+        "Elephant-headed god",
+        "Remover of obstacles"
+      ],
+      "distractorGroup": "god",
+      "status": "approved",
+      "aliases": [
+        "Ganesh",
+        "Ganpati"
+      ]
+    },
+    {
+      "id": "myth.arjuna",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Arjuna",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏹🎯"
+        }
+      ],
+      "hints": [
+        "Pandava archer",
+        "Won Draupadi's swayamvara"
+      ],
+      "distractorGroup": "hero",
+      "status": "approved"
+    },
+    {
+      "id": "myth.ravana",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Ravana",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "😈🔟"
+        }
+      ],
+      "hints": [
+        "Ten-headed rakshasa king",
+        "Ruled Lanka"
+      ],
+      "distractorGroup": "villain",
+      "status": "approved"
+    },
+    {
+      "id": "myth.durga",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Durga",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐯🗡️"
+        }
+      ],
+      "hints": [
+        "Goddess who rides a lion or tiger",
+        "Slayed Mahishasura"
+      ],
+      "distractorGroup": "goddess",
+      "status": "approved"
+    },
+    {
+      "id": "myth.lakshmi",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Lakshmi",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🪷💰"
+        }
+      ],
+      "hints": [
+        "Goddess of wealth and fortune",
+        "Companion of Vishnu"
+      ],
+      "distractorGroup": "goddess",
+      "status": "approved"
+    },
+    {
+      "id": "myth.sita",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Sita",
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🌾👸"
+        }
+      ],
+      "hints": [
+        "Daughter of the earth",
+        "Rama's wife in exile"
+      ],
+      "distractorGroup": "hero",
+      "status": "approved"
+    },
+    {
+      "id": "myth.bhima",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Bhima",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💪🪓"
+        }
+      ],
+      "hints": [
+        "Second Pandava",
+        "Known for immense strength"
+      ],
+      "distractorGroup": "hero",
+      "status": "approved"
+    },
+    {
+      "id": "myth.yudhishthira",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Yudhishthira",
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⚖️🎲"
+        }
+      ],
+      "hints": [
+        "Eldest Pandava",
+        "Known for truth and dharma"
+      ],
+      "distractorGroup": "hero",
+      "status": "approved"
+    }
+  ]
+}

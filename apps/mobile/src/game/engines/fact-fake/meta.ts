@@ -12,6 +12,9 @@ export const factFakeMeta: EngineMeta = {
     { id: "india", title: "India", description: "History, places and culture", categories: ["india"] },
     { id: "science", title: "Science", description: "Space, animals and the human body", categories: ["science", "space", "animals", "body"] },
     { id: "sports", title: "Sports", description: "Cricket, Olympics and more", categories: ["sports"] },
+    { id: "cricket", title: "Cricket", description: "Rules, records and India moments", categories: ["cricket"] },
+    { id: "football", title: "Football", description: "World Cup, clubs and rules", categories: ["football"] },
+    { id: "mythology", title: "Mythology", description: "Gods, epics and legends", categories: ["mythology"] },
     { id: "entertainment", title: "Entertainment", description: "Movies and music", categories: ["entertainment"] },
   ],
 };

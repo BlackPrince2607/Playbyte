@@ -4,19 +4,20 @@ import { describe, it } from "node:test";
 import { definition, packBundle, playHeadless, runConformance } from "../../../testing/harness";
 import type { QuizAction, QuizState } from "../../quiz/logic/types";
 import { guessMeta } from "../meta";
-import { guessEngine } from "./engine";
+import { GUESS_STRATEGIES, guessEngine } from "./engine";
 
 const pick = (s: QuizState, rng: { chance(p: number): boolean; pick<T>(x: readonly T[]): T }): QuizAction | null =>
   s.q && !s.answer ? { type: "answer", optionId: rng.chance(0.7) ? s.q.answerId : rng.pick(s.q.options).id } : null;
 
 const LIVE = guessMeta.variations.filter((v) => v.available !== false).map((v) => v.id);
+const packOf = (variation: string) => GUESS_STRATEGIES[variation].types[0];
 
 for (const variation of LIVE) {
   runConformance({
     name: `guess/${variation}`,
     engine: guessEngine,
     definition: definition({ engine: "guess", variation, roundCount: 6 }),
-    content: packBundle(variation),
+    content: packBundle(packOf(variation)),
     pickAction: pick,
     invalidAction: () => ({ type: "answer", optionId: "__nope__" }),
     finite: true,
@@ -24,8 +25,8 @@ for (const variation of LIVE) {
 }
 
 describe("guess variations", () => {
-  it("ships flag, indian_state, food and landmark; gates the rest", () => {
-    assert.deepEqual(LIVE, ["flag", "indian_state", "food", "landmark"]);
+  it("ships flag, food, cricket and more; gates logo and brand", () => {
+    assert.deepEqual(LIVE, ["flag", "indian_state", "food", "landmark", "cricket", "football", "mythology"]);
     const gated = definition({ engine: "guess", variation: "logo" });
     assert.equal(guessEngine.checkDefinition(gated).ok, false);
   });
@@ -34,7 +35,7 @@ describe("guess variations", () => {
     for (const variation of LIVE) {
       const def = definition({ engine: "guess", variation });
       const [need] = guessEngine.contentNeeds(def);
-      const bundle = packBundle(variation);
+      const bundle = packBundle(packOf(variation));
       assert.ok(bundle.items.length >= 10 && bundle.items.length >= need.min, variation);
     }
   });

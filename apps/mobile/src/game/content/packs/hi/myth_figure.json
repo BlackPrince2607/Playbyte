@@ -1,0 +1,327 @@
+{
+  "packId": "myth_figure",
+  "title": "पौराणिक पात्र पहचानो",
+  "items": [
+    {
+      "id": "myth.hanuman.hi",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "हनुमान",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐒⛰️"
+        }
+      ],
+      "hints": [
+        "राम के परम भक्त",
+        "संजीवनी पर्वत लाए"
+      ],
+      "distractorGroup": "god",
+      "status": "approved",
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "myth.krishna.hi",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "कृष्ण",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎶💙"
+        }
+      ],
+      "hints": [
+        "वृंदावन में बांसुरी बजाई",
+        "गीता सुनाने वाले सारथी"
+      ],
+      "distractorGroup": "god",
+      "status": "approved",
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "myth.rama.hi",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "राम",
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏹🌲"
+        }
+      ],
+      "hints": [
+        "अयोध्या के राजकुमार",
+        "रामायण के मुख्य नायक"
+      ],
+      "distractorGroup": "god",
+      "status": "approved",
+      "aliases": [
+        "भगवान राम"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "myth.shiva.hi",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "शिव",
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🔱🐍"
+        }
+      ],
+      "hints": [
+        "त्रिमूर्ति में संहारकर्ता",
+        "कैलाश पर निवास"
+      ],
+      "distractorGroup": "god",
+      "status": "approved",
+      "aliases": [
+        "महादेव"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "myth.ganesha.hi",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "गणेश",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐘🪔"
+        }
+      ],
+      "hints": [
+        "हाथी के सिर वाले देव",
+        "विघ्न हरण करने वाले"
+      ],
+      "distractorGroup": "god",
+      "status": "approved",
+      "aliases": [
+        "गणपति"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "myth.arjuna.hi",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "अर्जुन",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏹🎯"
+        }
+      ],
+      "hints": [
+        "पांडव धनुर्धर",
+        "द्रौपदी स्वयंवर जीता"
+      ],
+      "distractorGroup": "hero",
+      "status": "approved",
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "myth.ravana.hi",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "रावण",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "😈🔟"
+        }
+      ],
+      "hints": [
+        "दस सिरों वाले राक्षस राजा",
+        "लंका पर राज्य किया"
+      ],
+      "distractorGroup": "villain",
+      "status": "approved",
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "myth.durga.hi",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "दुर्गा",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐯🗡️"
+        }
+      ],
+      "hints": [
+        "शेर या बाघ पर सवार देवी",
+        "महिषासुर का वध किया"
+      ],
+      "distractorGroup": "goddess",
+      "status": "approved",
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "myth.lakshmi.hi",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "लक्ष्मी",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🪷💰"
+        }
+      ],
+      "hints": [
+        "धन और सौभाग्य की देवी",
+        "विष्णु की संगिनी"
+      ],
+      "distractorGroup": "goddess",
+      "status": "approved",
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "myth.sita.hi",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "सीता",
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🌾👸"
+        }
+      ],
+      "hints": [
+        "पृथ्वी की पुत्री",
+        "वनवास में राम की पत्नी"
+      ],
+      "distractorGroup": "hero",
+      "status": "approved",
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "myth.bhima.hi",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "भीम",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💪🪓"
+        }
+      ],
+      "hints": [
+        "दूसरे पांडव",
+        "असीम शक्ति के लिए जाने जाते"
+      ],
+      "distractorGroup": "hero",
+      "status": "approved",
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "myth.yudhishthira.hi",
+      "type": "myth_figure",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "युधिष्ठिर",
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⚖️🎲"
+        }
+      ],
+      "hints": [
+        "सबसे बड़े पांडव",
+        "सत्य और धर्म के लिए प्रसिद्ध"
+      ],
+      "distractorGroup": "hero",
+      "status": "approved",
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    }
+  ]
+}

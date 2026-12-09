@@ -1,0 +1,367 @@
+{
+  "packId": "cricketer",
+  "title": "क्रिकेटर पहचानो",
+  "items": [
+    {
+      "id": "cricketer.dhoni.hi",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "एमएस धोनी",
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧤7️⃣"
+        }
+      ],
+      "hints": [
+        "भारत को तीन आईसीसी व्हाइट-बॉल खिताब दिलाने वाले फिनिशर",
+        "हेलीकॉप्टर शॉट"
+      ],
+      "distractorGroup": "wk",
+      "status": "approved",
+      "aliases": [
+        "धोनी"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "cricketer.sachin.hi",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "सचिन तेंदुलकर",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏏💯"
+        }
+      ],
+      "hints": [
+        "लिटिल मास्टर",
+        "100 अंतरराष्ट्रीय सेंचुरियों वाले इकलौते खिलाड़ी"
+      ],
+      "distractorGroup": "bat",
+      "status": "approved",
+      "aliases": [
+        "सचिन"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "cricketer.kohli.hi",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "विराट कोहली",
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "👑🔥"
+        }
+      ],
+      "hints": [
+        "आधुनिक चेज़ मास्टर",
+        "लंबे समय तक भारत के कप्तान"
+      ],
+      "distractorGroup": "bat",
+      "status": "approved",
+      "aliases": [
+        "कोहली"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "cricketer.bumrah.hi",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "जसप्रीत बुमराह",
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎯💨"
+        }
+      ],
+      "hints": [
+        "डेथ ओवर के यॉर्कर स्पेशलिस्ट",
+        "अनोखा बॉलिंग एक्शन"
+      ],
+      "distractorGroup": "bowl",
+      "status": "approved",
+      "aliases": [
+        "बुमराह"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "cricketer.rohit.hi",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "रोहित शर्मा",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "6️⃣🧢"
+        }
+      ],
+      "hints": [
+        "हिटमैन ओपनर",
+        "पुरुषों में सबसे ज़्यादा वनडे डबल सेंचुरी"
+      ],
+      "distractorGroup": "bat",
+      "status": "approved",
+      "aliases": [
+        "रोहित",
+        "हिटमैन"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "cricketer.kapil.hi",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "कपिल देव",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏆🧔"
+        }
+      ],
+      "hints": [
+        "1983 वर्ल्ड कप उठाया",
+        "भारत के महान ऑलराउंडर"
+      ],
+      "distractorGroup": "all",
+      "status": "approved",
+      "aliases": [
+        "कपिल"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "cricketer.jadeja.hi",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "रविंद्र जडेजा",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⚔️🏏"
+        }
+      ],
+      "hints": [
+        "सर जडेजा",
+        "विकेट के बाद तलवार सेलिब्रेशन"
+      ],
+      "distractorGroup": "all",
+      "status": "approved",
+      "aliases": [
+        "जडेजा"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "cricketer.dravid.hi",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "राहुल द्रविड़",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧱🏏"
+        }
+      ],
+      "hints": [
+        "द वॉल",
+        "बाद में टीम इंडिया के कोच"
+      ],
+      "distractorGroup": "bat",
+      "status": "approved",
+      "aliases": [
+        "द्रविड़"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "cricketer.yuvraj.hi",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "युवराज सिंह",
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "6️⃣6️⃣"
+        }
+      ],
+      "hints": [
+        "स्टूअर्ट ब्रॉड के खिलाफ छह छक्के",
+        "2011 वर्ल्ड कप हीरो"
+      ],
+      "distractorGroup": "bat",
+      "status": "approved",
+      "aliases": [
+        "युवराज"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "cricketer.sehwag.hi",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "वीरेंद्र सेहवाग",
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💣👀"
+        }
+      ],
+      "hints": [
+        "आक्रामक ओपनर",
+        "नवाब ऑफ़ नजफ़गढ़"
+      ],
+      "distractorGroup": "bat",
+      "status": "approved",
+      "aliases": [
+        "सेहवाग"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "cricketer.ashwin.hi",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "रविचंद्रन अश्विन",
+      "difficulty": 0.4,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧠🎳"
+        }
+      ],
+      "hints": [
+        "ऑफ-स्पिन थिंकर",
+        "टेस्ट में भारी विकेट"
+      ],
+      "distractorGroup": "bowl",
+      "status": "approved",
+      "aliases": [
+        "अश्विन"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "cricketer.hardik.hi",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "हार्दिक पांड्या",
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💪🎸"
+        }
+      ],
+      "hints": [
+        "ऑलराउंड फिनिशर",
+        "आईपीएल में कप्तानी भी"
+      ],
+      "distractorGroup": "all",
+      "status": "approved",
+      "aliases": [
+        "हार्दिक"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    }
+  ]
+}

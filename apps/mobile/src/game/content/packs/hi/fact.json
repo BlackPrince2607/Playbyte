@@ -1097,7 +1097,8 @@
       "id": "fact.football.hi",
       "type": "fact",
       "categories": [
-        "sports"
+        "sports",
+        "football"
       ],
       "difficulty": 0.15,
       "media": [
@@ -1879,6 +1880,923 @@
           "text": "वर्ल्ड वाइड वेब और इंटरनेट एक ही चीज़ हैं।",
           "isTrue": false,
           "explanation": "वेब इंटरनेट पर चलने वाली एक सर्विस है, जैसे ईमेल।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.bumrah_yorker.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "cricket"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎯"
+        }
+      ],
+      "facts": [
+        {
+          "text": "यॉर्कर वो गेंद है जो बल्लेबाज़ के पैर के पास पिच होती है।",
+          "isTrue": true,
+          "explanation": "डेथ ओवर में इसे खेलना मुश्किल होता है।"
+        },
+        {
+          "text": "यॉर्कर वो गेंद है जो क्रिज़ से पहले दो बार उछलती है।",
+          "isTrue": false,
+          "explanation": "दो बार उछलने वाली गेंद को आमतौर पर यॉर्कर नहीं कहते।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.overs_t20.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "cricket"
+      ],
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⏱️"
+        }
+      ],
+      "facts": [
+        {
+          "text": "मानक टी20 पारी प्रत्येक पक्ष की 20 ओवर की होती है।",
+          "isTrue": true,
+          "explanation": "हर ओवर में छह वैध गेंदें होती हैं।"
+        },
+        {
+          "text": "टेस्ट मैच की पारी 50 ओवर तक सीमित होती है।",
+          "isTrue": false,
+          "explanation": "टेस्ट में ओवर लिमिट नहीं होती; वनडे आमतौर पर 50 ओवर के होते हैं।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.powerplay.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "cricket"
+      ],
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⭕"
+        }
+      ],
+      "facts": [
+        {
+          "text": "वनडे के पहले पावरप्ले में आमतौर पर रिंग के बाहर सिर्फ़ दो फ़ील्डर मिलते हैं।",
+          "isTrue": true,
+          "explanation": "फ़ील्डिंग पाबंदी से बल्लेबाज़ों को शुरुआत में मदद मिलती है।"
+        },
+        {
+          "text": "पावरप्ले पाँच ओवर के लिए LBW नियम हटा देता है।",
+          "isTrue": false,
+          "explanation": "पावरप्ले फ़ील्डिंग सीमा बदलता है, आउट के नियम नहीं।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.duckworth.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "cricket"
+      ],
+      "difficulty": 0.45,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🌧️"
+        }
+      ],
+      "facts": [
+        {
+          "text": "बारिश वाले लिमिटेड-ओवर्स मैच में लक्ष्य संशोधित करने के लिए डकवर्थ–लुईस–स्टर्न इस्तेमाल होता है।",
+          "isTrue": true,
+          "explanation": "ये खोए ओवर और बचे विकेट को ध्यान में रखता है।"
+        },
+        {
+          "text": "डकवर्थ–लुईस–स्टर्न सिर्फ़ टेस्ट क्रिकेट में इस्तेमाल होता है।",
+          "isTrue": false,
+          "explanation": "ये लिमिटेड-ओवर्स क्रिकेट के लिए है।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.rohit_doubles.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "cricket",
+        "india"
+      ],
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "2️⃣"
+        }
+      ],
+      "facts": [
+        {
+          "text": "रोहित शर्मा ने पुरुष वनडे में तीन डबल सेंचुरी बनाई हैं।",
+          "isTrue": true,
+          "explanation": "तीन वनडे डबल वाले इकलौते पुरुष खिलाड़ी हैं।"
+        },
+        {
+          "text": "रोहित शर्मा ने कभी टी20 अंतरराष्ट्रीय सेंचुरी नहीं बनाई।",
+          "isTrue": false,
+          "explanation": "उन्होंने कई टी20आई सैकड़े बनाए हैं।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.boundary_six.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "cricket"
+      ],
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "6️⃣"
+        }
+      ],
+      "facts": [
+        {
+          "text": "बाउंड्री के पार फुल टॉस पर गई गेंद पर छह रन मिलते हैं।",
+          "isTrue": true,
+          "explanation": "पहले ज़मीन पर गिरे तो आमतौर पर चार।"
+        },
+        {
+          "text": "अंतरराष्ट्रीय क्रिकेट में छक्का आठ रन का होता है।",
+          "isTrue": false,
+          "explanation": "ये छह रन का होता है।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.wicketkeeper_gloves.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "cricket"
+      ],
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧤"
+        }
+      ],
+      "facts": [
+        {
+          "text": "फ़ील्डिंग करते समय बाहरी दस्ताने सिर्फ़ विकेटकीपर पहन सकते हैं।",
+          "isTrue": true,
+          "explanation": "बाकी फ़ील्डर क्रिकेट ग्लव्स नहीं पहन सकते।"
+        },
+        {
+          "text": "कोई भी फ़ील्डर विकेटकीपिंग ग्लव्स पहन सकता है।",
+          "isTrue": false,
+          "explanation": "नियमों में बाहरी ग्लव्स विकेटकीपर तक सीमित हैं।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.champions_trophy_13.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "cricket",
+        "india"
+      ],
+      "difficulty": 0.4,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏆"
+        }
+      ],
+      "facts": [
+        {
+          "text": "भारत ने 2013 चैंपियंस ट्रॉफ़ी एमएस धोनी की कप्तानी में जीती।",
+          "isTrue": true,
+          "explanation": "एजबास्टन में इंग्लैंड को फ़ाइनल में हराया।"
+        },
+        {
+          "text": "भारत ने कभी चैंपियंस ट्रॉफ़ी नहीं जीती।",
+          "isTrue": false,
+          "explanation": "भारत ने 2002 (संयुक्त) और 2013 में जीती।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.offsides.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "football"
+      ],
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🚩"
+        }
+      ],
+      "facts": [
+        {
+          "text": "विरोधी के आधे मैदान में खिलाड़ी ऑफ़साइड हो सकता है अगर गेंद खेले जाते समय वो गेंद और अंतिम से दूसरे विरोधी से आगे हो।",
+          "isTrue": true,
+          "explanation": "गोलकीपर आमतौर पर अंतिम दो में गिना जाता है।"
+        },
+        {
+          "text": "अपने आधे मैदान में भी ऑफ़साइड हो सकते हो।",
+          "isTrue": false,
+          "explanation": "अपने हाफ़ में ऑफ़साइड नहीं माना जाता।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.world_cup_teams.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "football"
+      ],
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🌍"
+        }
+      ],
+      "facts": [
+        {
+          "text": "ब्राज़ील ने फ़ीफ़ा वर्ल्ड कप पाँच बार जीता है।",
+          "isTrue": true,
+          "explanation": "किसी भी देश का ये रिकॉर्ड है।"
+        },
+        {
+          "text": "इटली ने कभी फ़ीफ़ा वर्ल्ड कप नहीं जीता।",
+          "isTrue": false,
+          "explanation": "इटली ने चार बार जीता है।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.ucl_name.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "football"
+      ],
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⭐"
+        }
+      ],
+      "facts": [
+        {
+          "text": "यूईएफए चैंपियंस लीग यूरोप की शीर्ष क्लब प्रतियोगिता है।",
+          "isTrue": true,
+          "explanation": "ये पुराने यूरोपियन कप से विकसित हुई।"
+        },
+        {
+          "text": "चैंपियंस लीग सिर्फ़ राष्ट्रीय टीमों के लिए है।",
+          "isTrue": false,
+          "explanation": "ये क्लब प्रतियोगिता है।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.hat_trick.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "football"
+      ],
+      "difficulty": 0.15,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎩"
+        }
+      ],
+      "facts": [
+        {
+          "text": "हैट-ट्रिक का मतलब एक मैच में एक खिलाड़ी के तीन गोल हैं।",
+          "isTrue": true,
+          "explanation": "ये शब्द फ़ुटबॉल और अन्य खेलों में इस्तेमाल होता है।"
+        },
+        {
+          "text": "हैट-ट्रिक का मतलब तीन असिस्ट हैं।",
+          "isTrue": false,
+          "explanation": "ये तीन गोल को कहते हैं।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.messi_wc.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "football"
+      ],
+      "difficulty": 0.15,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏆"
+        }
+      ],
+      "facts": [
+        {
+          "text": "लियोनेल मेसी ने 2022 में अर्जेंटीना के साथ फ़ीफ़ा वर्ल्ड कप जीता।",
+          "isTrue": true,
+          "explanation": "क़तर में फ़ाइनल में फ़्रांस को हराया।"
+        },
+        {
+          "text": "लियोनेल मेसी ने कभी वर्ल्ड कप नहीं जीता।",
+          "isTrue": false,
+          "explanation": "उन्होंने 2022 में जीता।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.yellow_card.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "football"
+      ],
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🟨"
+        }
+      ],
+      "facts": [
+        {
+          "text": "एक मैच में दो पीले कार्ड का मतलब रेड कार्ड है।",
+          "isTrue": true,
+          "explanation": "खिलाड़ी मैदान से बाहर हो जाता है।"
+        },
+        {
+          "text": "पीला कार्ड हमेशा अपने आप पाँच मिनट का सि-बिन होता है।",
+          "isTrue": false,
+          "explanation": "सामान्य येलो चेतावनी है; सि-बिन जहाँ लगता है वहाँ अलग नियम है।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.chhetri_goals.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "football",
+        "india"
+      ],
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🇮🇳"
+        }
+      ],
+      "facts": [
+        {
+          "text": "सुनील छेत्री भारत के अंतरराष्ट्रीय फ़ुटबॉल में ऑल-टाइम टॉप स्कोरर हैं।",
+          "isTrue": true,
+          "explanation": "वो लंबे समय से भारत की स्कोरिंग लिस्ट में शीर्ष पर हैं।"
+        },
+        {
+          "text": "सुनील छेत्री भारत के गोलकीपर थे।",
+          "isTrue": false,
+          "explanation": "वो फ़ॉरवर्ड हैं।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.penalty_spot.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "football"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⚽"
+        }
+      ],
+      "facts": [
+        {
+          "text": "पेनल्टी किक 12 यार्ड (11 मीटर) दूर से ली जाती है।",
+          "isTrue": true,
+          "explanation": "ये पेनल्टी स्पॉट की दूरी है।"
+        },
+        {
+          "text": "पेनल्टी किक हाफ़वे लाइन से ली जाती है।",
+          "isTrue": false,
+          "explanation": "ये बॉक्स के पेनल्टी स्पॉट से ली जाती है।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.var.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "football"
+      ],
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "📺"
+        }
+      ],
+      "facts": [
+        {
+          "text": "VAR का मतलब वीडियो असिस्टेंट रेफ़री है।",
+          "isTrue": true,
+          "explanation": "गोल और पेनल्टी जैसे बड़े फ़ैसलों की जाँच में मदद करता है।"
+        },
+        {
+          "text": "VAR कभी भी मज़े के लिए कोई भी थ्रो-इन दे सकता है।",
+          "isTrue": false,
+          "explanation": "VAR सीमित मैच-बदलने वाली स्थितियों तक है।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.extra_time.hi",
+      "type": "fact",
+      "categories": [
+        "sports",
+        "football"
+      ],
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "➕"
+        }
+      ],
+      "facts": [
+        {
+          "text": "नॉकआउट मैच बराबर होने पर दो 15 मिनट के अतिरिक्त हाफ़ हो सकते हैं।",
+          "isTrue": true,
+          "explanation": "फिर भी टाई हो तो पेनल्टी हो सकती है।"
+        },
+        {
+          "text": "फ़ुटबॉल में अतिरिक्त समय हमेशा दोनों तरफ़ 45 मिनट होता है।",
+          "isTrue": false,
+          "explanation": "अतिरिक्त समय आमतौर पर दो 15 मिनट के पीरियड का होता है।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.hanuman_sanjeevani.hi",
+      "type": "fact",
+      "categories": [
+        "mythology"
+      ],
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏔️"
+        }
+      ],
+      "facts": [
+        {
+          "text": "हनुमान संजीवनी के लिए पर्वत उठाकर लाए थे — ऐसी कथा है।",
+          "isTrue": true,
+          "explanation": "लक्ष्मण के घायल होने पर ये प्रसंग आता है।"
+        },
+        {
+          "text": "हनुमान सबसे बड़े पांडव भाई हैं।",
+          "isTrue": false,
+          "explanation": "पांडव महाभारत के हैं।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.gita_arjuna.hi",
+      "type": "fact",
+      "categories": [
+        "mythology"
+      ],
+      "difficulty": 0.15,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "📜"
+        }
+      ],
+      "facts": [
+        {
+          "text": "भगवद् गीता कृष्ण और अर्जुन का संवाद है।",
+          "isTrue": true,
+          "explanation": "ये कुरुक्षेत्र की युद्धभूमि पर है।"
+        },
+        {
+          "text": "भगवद् गीता राम और रावण का संवाद है।",
+          "isTrue": false,
+          "explanation": "राम-रावण रामायण के पात्र हैं।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.ganesha_modak.hi",
+      "type": "fact",
+      "categories": [
+        "mythology"
+      ],
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐘"
+        }
+      ],
+      "facts": [
+        {
+          "text": "गणेश अक्सर हाथी के सिर के साथ दिखाए जाते हैं।",
+          "isTrue": true,
+          "explanation": "उन्हें विघ्नहर्ता माना जाता है।"
+        },
+        {
+          "text": "गणेश आमतौर पर दस सिरों के साथ दिखाए जाते हैं।",
+          "isTrue": false,
+          "explanation": "दस सिर रावण से जुड़े हैं।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.ramayana_exile.hi",
+      "type": "fact",
+      "categories": [
+        "mythology"
+      ],
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🌲"
+        }
+      ],
+      "facts": [
+        {
+          "text": "राम अयोध्या लौटने से पहले वर्षों वनवास में रहे।",
+          "isTrue": true,
+          "explanation": "वनवास रामायण की मुख्य कथा है।"
+        },
+        {
+          "text": "महाकाव्य में राम ने अयोध्या कभी नहीं छोड़ी।",
+          "isTrue": false,
+          "explanation": "उनका वनवास कहानी का बड़ा हिस्सा है।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.pandavas_five.hi",
+      "type": "fact",
+      "categories": [
+        "mythology"
+      ],
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "5️⃣"
+        }
+      ],
+      "facts": [
+        {
+          "text": "महाभारत में पाँच पांडव भाई हैं।",
+          "isTrue": true,
+          "explanation": "युधिष्ठिर, भीम, अर्जुन, नकुल और सहदेव।"
+        },
+        {
+          "text": "दस पांडव भाई हैं।",
+          "isTrue": false,
+          "explanation": "पाँच पांडव हैं।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.durga_mahisha.hi",
+      "type": "fact",
+      "categories": [
+        "mythology"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐯"
+        }
+      ],
+      "facts": [
+        {
+          "text": "दुर्गा महिषासुर का वध करने के लिए पूजी जाती हैं।",
+          "isTrue": true,
+          "explanation": "दुर्गा पूजा परंपराओं में ये विजय केंद्र में है।"
+        },
+        {
+          "text": "दुर्गा मुख्यतः लंका के महल बनाने के लिए जानी जाती हैं।",
+          "isTrue": false,
+          "explanation": "ये दुर्गा की मुख्य कथा नहीं है।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.lakshmana_brother.hi",
+      "type": "fact",
+      "categories": [
+        "mythology"
+      ],
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏹"
+        }
+      ],
+      "facts": [
+        {
+          "text": "लक्ष्मण रामायण में राम के समर्पित भाई हैं।",
+          "isTrue": true,
+          "explanation": "वो राम और सीता के साथ वनवास जाते हैं।"
+        },
+        {
+          "text": "लक्ष्मण कृष्ण के बड़े भाई हैं।",
+          "isTrue": false,
+          "explanation": "कृष्ण के बड़े भाई बलराम हैं।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.kurukshetra.hi",
+      "type": "fact",
+      "categories": [
+        "mythology"
+      ],
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⚔️"
+        }
+      ],
+      "facts": [
+        {
+          "text": "महाभारत युद्ध कुरुक्षेत्र में सेट है।",
+          "isTrue": true,
+          "explanation": "ये महाकाव्य संघर्ष की युद्धभूमि है।"
+        },
+        {
+          "text": "महाभारत युद्ध पूरी तरह लंका में सेट है।",
+          "isTrue": false,
+          "explanation": "लंका रामायण संघर्ष का केंद्र है।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.shiva_trident.hi",
+      "type": "fact",
+      "categories": [
+        "mythology"
+      ],
+      "difficulty": 0.15,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🔱"
+        }
+      ],
+      "facts": [
+        {
+          "text": "शिव के त्रिशूल को त्रिशूल कहा जाता है।",
+          "isTrue": true,
+          "explanation": "ये उनके सबसे पहचाने जाने वाले प्रतीकों में है।"
+        },
+        {
+          "text": "शिव का मुख्य अस्त्र सुदर्शन चक्र है।",
+          "isTrue": false,
+          "explanation": "सुदर्शन चक्र विष्णु से जुड़ा है।"
+        }
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "fact.sita_swayamvara.hi",
+      "type": "fact",
+      "categories": [
+        "mythology"
+      ],
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💍"
+        }
+      ],
+      "facts": [
+        {
+          "text": "कई कथाओं में राम शिव धनुष चढ़ाकर तोड़कर सीता का वरण करते हैं।",
+          "isTrue": true,
+          "explanation": "धनुष स्वयंवर का प्रसिद्ध प्रसंग है।"
+        },
+        {
+          "text": "रावण फ़ुटबॉल मुकाबले से सीता का स्वयंवर जीतते हैं।",
+          "isTrue": false,
+          "explanation": "ऐसा महाकाव्य में नहीं है।"
         }
       ],
       "locale": "hi-IN",

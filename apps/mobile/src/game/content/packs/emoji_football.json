@@ -1,0 +1,300 @@
+{
+  "packId": "emoji_football",
+  "title": "Football in emoji",
+  "items": [
+    {
+      "id": "ef.messi",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Lionel Messi",
+      "aliases": [
+        "Messi"
+      ],
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐐🔟🇦🇷"
+        }
+      ],
+      "hints": [
+        "Argentina World Cup winner",
+        "Often called the GOAT"
+      ],
+      "distractorGroup": "forwards"
+    },
+    {
+      "id": "ef.ronaldo",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Cristiano Ronaldo",
+      "aliases": [
+        "Ronaldo",
+        "CR7"
+      ],
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "7️⃣🇵🇹💪"
+        }
+      ],
+      "hints": [
+        "CR7",
+        "Famous SIUUU celebration"
+      ],
+      "distractorGroup": "forwards"
+    },
+    {
+      "id": "ef.pele",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Pelé",
+      "aliases": [
+        "Pele"
+      ],
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🇧🇷👑3️⃣"
+        }
+      ],
+      "hints": [
+        "Three World Cups with Brazil",
+        "Called O Rei"
+      ],
+      "distractorGroup": "legends"
+    },
+    {
+      "id": "ef.maradona",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Diego Maradona",
+      "aliases": [
+        "Maradona"
+      ],
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🔟🇦🇷✋"
+        }
+      ],
+      "hints": [
+        "Hand of God",
+        "1986 World Cup hero"
+      ],
+      "distractorGroup": "legends"
+    },
+    {
+      "id": "ef.mbappe",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Kylian Mbappé",
+      "aliases": [
+        "Mbappe",
+        "Mbappé"
+      ],
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⚡🇫🇷7️⃣"
+        }
+      ],
+      "hints": [
+        "France striker",
+        "Lightning pace"
+      ],
+      "distractorGroup": "forwards"
+    },
+    {
+      "id": "ef.neymar",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Neymar",
+      "aliases": [
+        "Neymar Jr"
+      ],
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💃🇧🇷🔟"
+        }
+      ],
+      "hints": [
+        "Brazilian flair",
+        "Played with Messi at Barcelona"
+      ],
+      "distractorGroup": "forwards"
+    },
+    {
+      "id": "ef.zidane",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Zinedine Zidane",
+      "aliases": [
+        "Zidane",
+        "Zizou"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧠🇫🇷⚽"
+        }
+      ],
+      "hints": [
+        "Zizou",
+        "Headbutt in the 2006 final"
+      ],
+      "distractorGroup": "midfielders"
+    },
+    {
+      "id": "ef.ronaldinho",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Ronaldinho",
+      "aliases": [
+        "Ronaldinho Gaúcho"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "😁🇧🇷🪄"
+        }
+      ],
+      "hints": [
+        "Always smiling magician",
+        "Barcelona and Brazil star"
+      ],
+      "distractorGroup": "forwards"
+    },
+    {
+      "id": "ef.beckham",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "David Beckham",
+      "aliases": [
+        "Beckham"
+      ],
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎯🏴󠁧󠁢󠁥󠁮󠁧󠁿💇"
+        }
+      ],
+      "hints": [
+        "Bend it like...",
+        "England free-kick icon"
+      ],
+      "distractorGroup": "midfielders"
+    },
+    {
+      "id": "ef.chhetri",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports",
+        "india"
+      ],
+      "answer": "Sunil Chhetri",
+      "aliases": [
+        "Chhetri"
+      ],
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🇮🇳⚽🧢"
+        }
+      ],
+      "hints": [
+        "India's all-time top scorer",
+        "Captain Blue Tigers"
+      ],
+      "distractorGroup": "india"
+    },
+    {
+      "id": "ef.r9",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Ronaldo Nazário",
+      "aliases": [
+        "Ronaldo",
+        "R9",
+        "Brazilian Ronaldo"
+      ],
+      "difficulty": 0.4,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🇧🇷9️⃣💥"
+        }
+      ],
+      "hints": [
+        "Brazilian R9",
+        "2002 World Cup star"
+      ],
+      "distractorGroup": "legends"
+    },
+    {
+      "id": "ef.haaland",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Erling Haaland",
+      "aliases": [
+        "Haaland"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🤖🇳🇴9️⃣"
+        }
+      ],
+      "hints": [
+        "Man City goal machine",
+        "Robot celebration"
+      ],
+      "distractorGroup": "forwards"
+    }
+  ]
+}

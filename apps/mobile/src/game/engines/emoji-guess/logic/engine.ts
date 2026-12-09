@@ -23,6 +23,9 @@ export const EMOJI_STRATEGIES: QuizStrategies = {
   phrase: { types: ["emoji_phrase"], prompt: "Which phrase is this?", toPool: emojiToPool, minItems: 8 },
   word: { types: ["emoji_word"], prompt: "Which word do these make?", toPool: emojiToPool, minItems: 8 },
   song: { types: ["emoji_song"], prompt: "Which song is this?", toPool: emojiToPool, minItems: 8 },
+  cricket: { types: ["emoji_cricket"], prompt: "Which cricketer is this?", toPool: emojiToPool, minItems: 8 },
+  football: { types: ["emoji_football"], prompt: "Which footballer is this?", toPool: emojiToPool, minItems: 8 },
+  mythology: { types: ["emoji_mythology"], prompt: "Who is this?", toPool: emojiToPool, minItems: 8 },
   celebrity: { types: ["emoji_celebrity"], prompt: "Who is this?", toPool: emojiToPool, minItems: 8 },
   brand: { types: ["emoji_brand"], prompt: "Which brand is this?", toPool: emojiToPool, minItems: 8 },
 };

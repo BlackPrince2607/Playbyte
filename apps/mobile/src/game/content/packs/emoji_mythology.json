@@ -1,0 +1,257 @@
+{
+  "packId": "emoji_mythology",
+  "title": "Mythology in emoji",
+  "items": [
+    {
+      "id": "emy.hanuman",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Hanuman",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐒⛰️💪"
+        }
+      ],
+      "hints": [
+        "Monkey devotee of Rama",
+        "Lifted a mountain for Sanjeevani"
+      ],
+      "distractorGroup": "gods"
+    },
+    {
+      "id": "emy.krishna",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Krishna",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎶🐄💙"
+        }
+      ],
+      "hints": [
+        "Flute-playing cowherd god",
+        "Gave the Bhagavad Gita to Arjuna"
+      ],
+      "distractorGroup": "gods"
+    },
+    {
+      "id": "emy.rama",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Rama",
+      "aliases": [
+        "Ram",
+        "Lord Ram"
+      ],
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏹👑🌲"
+        }
+      ],
+      "hints": [
+        "Prince of Ayodhya",
+        "Hero of the Ramayana"
+      ],
+      "distractorGroup": "gods"
+    },
+    {
+      "id": "emy.shiva",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Shiva",
+      "aliases": [
+        "Mahadev"
+      ],
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🔱🧊🐍"
+        }
+      ],
+      "hints": [
+        "The Destroyer",
+        "Holds the Ganga in his hair"
+      ],
+      "distractorGroup": "gods"
+    },
+    {
+      "id": "emy.ganesha",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Ganesha",
+      "aliases": [
+        "Ganesh",
+        "Ganpati"
+      ],
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐘🐭🪔"
+        }
+      ],
+      "hints": [
+        "Elephant-headed remover of obstacles",
+        "Loves modaks"
+      ],
+      "distractorGroup": "gods"
+    },
+    {
+      "id": "emy.arjuna",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Arjuna",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏹👁️🎯"
+        }
+      ],
+      "hints": [
+        "Greatest archer of the Mahabharata",
+        "Krishna was his charioteer"
+      ],
+      "distractorGroup": "heroes"
+    },
+    {
+      "id": "emy.ravana",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Ravana",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "😈🔟👑"
+        }
+      ],
+      "hints": [
+        "Ten-headed king of Lanka",
+        "Abducted Sita"
+      ],
+      "distractorGroup": "villains"
+    },
+    {
+      "id": "emy.durga",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Durga",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐯🗡️✨"
+        }
+      ],
+      "hints": [
+        "Warrior goddess on a lion or tiger",
+        "Defeated Mahishasura"
+      ],
+      "distractorGroup": "goddesses"
+    },
+    {
+      "id": "emy.lakshmi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Lakshmi",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🪷💰🪔"
+        }
+      ],
+      "hints": [
+        "Goddess of wealth",
+        "Worshipped on Diwali"
+      ],
+      "distractorGroup": "goddesses"
+    },
+    {
+      "id": "emy.sita",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Sita",
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🌾👸🔥"
+        }
+      ],
+      "hints": [
+        "Wife of Rama",
+        "Found in a furrow as a child"
+      ],
+      "distractorGroup": "heroes"
+    },
+    {
+      "id": "emy.bhima",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Bhima",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💪🍖🪓"
+        }
+      ],
+      "hints": [
+        "Strongest Pandava",
+        "Wielded a mace"
+      ],
+      "distractorGroup": "heroes"
+    },
+    {
+      "id": "emy.draupadi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "Draupadi",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎲🔥👗"
+        }
+      ],
+      "hints": [
+        "Wife of the five Pandavas",
+        "Humiliated in the dice game"
+      ],
+      "distractorGroup": "heroes"
+    }
+  ]
+}

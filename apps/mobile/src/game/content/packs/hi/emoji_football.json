@@ -1,0 +1,371 @@
+{
+  "packId": "emoji_football",
+  "title": "इमोजी फ़ुटबॉल",
+  "items": [
+    {
+      "id": "ef.messi.hi",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "लियोनेल मेसी",
+      "aliases": [
+        "मेसी"
+      ],
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐐🔟🇦🇷"
+        }
+      ],
+      "hints": [
+        "अर्जेंटीना वर्ल्ड कप विजेता",
+        "अक्सर GOAT कहलाते हैं"
+      ],
+      "distractorGroup": "forwards",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ef.ronaldo.hi",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "क्रिस्टियानो रोनाल्डो",
+      "aliases": [
+        "रोनाल्डो",
+        "CR7"
+      ],
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "7️⃣🇵🇹💪"
+        }
+      ],
+      "hints": [
+        "सीआर7",
+        "प्रसिद्ध SIUUU सेलिब्रेशन"
+      ],
+      "distractorGroup": "forwards",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ef.pele.hi",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "पेले",
+      "aliases": [
+        "Pele",
+        "पेले"
+      ],
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🇧🇷👑3️⃣"
+        }
+      ],
+      "hints": [
+        "ब्राज़ील के साथ तीन वर्ल्ड कप",
+        "ओ रेई कहलाते थे"
+      ],
+      "distractorGroup": "legends",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ef.maradona.hi",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "डिएगो माराडोना",
+      "aliases": [
+        "माराडोना"
+      ],
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🔟🇦🇷✋"
+        }
+      ],
+      "hints": [
+        "हैंड ऑफ़ गॉड",
+        "1986 वर्ल्ड कप हीरो"
+      ],
+      "distractorGroup": "legends",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ef.mbappe.hi",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "किलियान एमबाप्पे",
+      "aliases": [
+        "एमबाप्पे"
+      ],
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⚡🇫🇷7️⃣"
+        }
+      ],
+      "hints": [
+        "फ़्रांस के स्ट्राइकर",
+        "बिजली जैसी स्पीड"
+      ],
+      "distractorGroup": "forwards",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ef.neymar.hi",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "नेमार",
+      "aliases": [
+        "नेमार जूनियर"
+      ],
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💃🇧🇷🔟"
+        }
+      ],
+      "hints": [
+        "ब्राज़ीलियन फ़्लेयर",
+        "बार्सिलोना में मेसी के साथ खेले"
+      ],
+      "distractorGroup": "forwards",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ef.zidane.hi",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "ज़िनेदिन ज़िदान",
+      "aliases": [
+        "ज़िदान",
+        "ज़िज़ू"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧠🇫🇷⚽"
+        }
+      ],
+      "hints": [
+        "ज़िज़ू",
+        "2006 फ़ाइनल में हेडबट"
+      ],
+      "distractorGroup": "midfielders",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ef.ronaldinho.hi",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "रोनाल्डिन्हो",
+      "aliases": [
+        "रोनाल्डिन्हो"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "😁🇧🇷🪄"
+        }
+      ],
+      "hints": [
+        "हमेशा मुस्कुराते जादूगर",
+        "बार्सिलोना और ब्राज़ील स्टार"
+      ],
+      "distractorGroup": "forwards",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ef.beckham.hi",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "डेविड बेकहम",
+      "aliases": [
+        "बेकहम"
+      ],
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎯🏴󠁧󠁢󠁥󠁮󠁧󠁿💇"
+        }
+      ],
+      "hints": [
+        "बेंड इट लाइक...",
+        "इंग्लैंड के फ्री-किक आइकन"
+      ],
+      "distractorGroup": "midfielders",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ef.chhetri.hi",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports",
+        "india"
+      ],
+      "answer": "सुनील छेत्री",
+      "aliases": [
+        "छेत्री"
+      ],
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🇮🇳⚽🧢"
+        }
+      ],
+      "hints": [
+        "भारत के ऑल-टाइम टॉप स्कोरर",
+        "ब्लू टाइगर्स के कप्तान"
+      ],
+      "distractorGroup": "india",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ef.r9.hi",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "रोनाल्डो नाज़ारियो",
+      "aliases": [
+        "रोनाल्डो",
+        "R9"
+      ],
+      "difficulty": 0.4,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🇧🇷9️⃣💥"
+        }
+      ],
+      "hints": [
+        "ब्राज़ीलियन R9",
+        "2002 वर्ल्ड कप स्टार"
+      ],
+      "distractorGroup": "legends",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ef.haaland.hi",
+      "type": "emoji_football",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "अर्लिंग हालैंड",
+      "aliases": [
+        "हालैंड"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🤖🇳🇴9️⃣"
+        }
+      ],
+      "hints": [
+        "मैन सिटी के गोल मशीन",
+        "रोबोट सेलिब्रेशन"
+      ],
+      "distractorGroup": "forwards",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    }
+  ]
+}

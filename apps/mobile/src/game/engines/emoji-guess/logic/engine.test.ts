@@ -25,8 +25,8 @@ for (const variation of LIVE) {
 }
 
 describe("emoji guess", () => {
-  it("ships movie, phrase, word and song; gates celebrity and brand", () => {
-    assert.deepEqual(LIVE, ["movie", "phrase", "word", "song"]);
+  it("ships movie, song, cricket and more; gates celebrity and brand", () => {
+    assert.deepEqual(LIVE, ["movie", "phrase", "word", "song", "cricket", "football", "mythology"]);
     for (const v of ["celebrity", "brand"]) {
       assert.equal(emojiGuessEngine.checkDefinition(definition({ engine: "emoji_guess", variation: v })).ok, false);
     }

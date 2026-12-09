@@ -18,7 +18,7 @@ type Props = {
   avatarKey?: string | null;
 };
 
-/** Feed chrome: avatar + wordmark. Streak/coins live on Vault; coin credits use CoinToast. */
+/** Feed chrome: wordmark only. Compete keeps avatar + share. Streak/coins live on Vault. */
 export function FeedTopBar({
   variant = "feed",
   onProfile,
@@ -29,7 +29,17 @@ export function FeedTopBar({
   const { me } = useApp();
   const name = avatarDisplayName ?? me?.displayName ?? "You";
   const photo = avatarKey ?? me?.avatarKey ?? null;
-  const avatarSize = variant === "compete" ? 32 : 40;
+  const avatarSize = 32;
+
+  if (variant === "feed") {
+    return (
+      <View style={[styles.wrap, { paddingTop: insets.top + spacing.sm }]}>
+        <View style={styles.innerCentered}>
+          <MajaLogo />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.wrap, { paddingTop: insets.top + spacing.sm }]}>
@@ -38,19 +48,15 @@ export function FeedTopBar({
           <AvatarImage displayName={name} avatarKey={photo} size={avatarSize} />
         </Pressable>
         <MajaLogo />
-        {variant === "compete" ? (
-          <Pressable
-            style={({ pressed }) => [styles.share, pressed && { opacity: 0.7 }]}
-            onPress={() => void shareAppInvite(undefined, "compete_top_bar")}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Share Maja"
-          >
-            <Ionicons name="share-outline" size={18} color={colors.pinkSoft} />
-          </Pressable>
-        ) : (
-          <View style={{ width: avatarSize }} />
-        )}
+        <Pressable
+          style={({ pressed }) => [styles.share, pressed && { opacity: 0.7 }]}
+          onPress={() => void shareAppInvite(undefined, "compete_top_bar")}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Share Maja"
+        >
+          <Ionicons name="share-outline" size={18} color={colors.pinkSoft} />
+        </Pressable>
       </View>
     </View>
   );
@@ -71,6 +77,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    maxWidth: 480,
+    width: "100%",
+    alignSelf: "center",
+  },
+  innerCentered: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     maxWidth: 480,
     width: "100%",
     alignSelf: "center",

@@ -69,6 +69,18 @@ const HI: Record<string, Copy> = {
   math_rush: { title: "मैथ रश", blurb: "सवाल हल करो, जल्दी टैप करो। जितना सही, उतना मुश्किल।" },
   math_check: { title: "ट्रू या ट्रैप", blurb: "समीकरण सही है या गलत? फटाफट तय करो।" },
   math_blitz: { title: "मैथ ब्लिट्ज़", blurb: "पंद्रह तेज़ सवाल। तीन लाइव्स। कोई माफी नहीं।" },
+  emoji_cricket: { title: "इमोजी क्रिकेट", blurb: "इमोजी से भारतीय क्रिकेट स्टार्स पहचानो।" },
+  emoji_football: { title: "इमोजी फ़ुटबॉल", blurb: "मेसी, रोनाल्डो और भी बहुत कुछ — इमोजी में।" },
+  emoji_mythology: { title: "इमोजी मिथोलॉजी", blurb: "देव और हीरो, इमोजी में छिपे।" },
+  guess_cricket: { title: "क्रिकेटर गेस", blurb: "इमोजी और हिंट्स से खिलाड़ी का नाम बताओ।" },
+  guess_football: { title: "फ़ुटबॉलर गेस", blurb: "हिंट्स और इमोजी से फ़ुटबॉलर पहचानो।" },
+  guess_mythology: { title: "लेजेंड गेस", blurb: "ये कौन सा देव या हीरो है?" },
+  fact_fake_cricket: { title: "फैक्ट या फेक: क्रिकेट", blurb: "नियम, रिकॉर्ड और भारत के पल।" },
+  fact_fake_football: { title: "फैक्ट या फेक: फ़ुटबॉल", blurb: "वर्ल्ड कप, क्लब और नियम — सच या फेक?" },
+  fact_fake_mythology: { title: "फैक्ट या फेक: मिथोलॉजी", blurb: "देव, महाकाव्य और कथाएँ। फेक पहचानो।" },
+  this_or_that_cricket: { title: "क्रिकेट यह या वह", blurb: "कोहली या रोहित? टेस्ट या टी20? एक साइड चुनो।" },
+  this_or_that_football: { title: "फ़ुटबॉल यह या वह", blurb: "मेसी या रोनाल्डो? अटैक या डिफ़ेंस?" },
+  this_or_that_mythology: { title: "मिथ यह या वह", blurb: "राम या कृष्ण? रामायण या महाभारत?" },
 };
 
 const HI_TAGS: Record<string, string> = {

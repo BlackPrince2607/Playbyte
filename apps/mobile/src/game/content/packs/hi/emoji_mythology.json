@@ -1,0 +1,339 @@
+{
+  "packId": "emoji_mythology",
+  "title": "इमोजी मिथोलॉजी",
+  "items": [
+    {
+      "id": "emy.hanuman.hi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "हनुमान",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐒⛰️💪"
+        }
+      ],
+      "hints": [
+        "राम के भक्त वानर",
+        "संजीवनी के लिए पर्वत उठाया"
+      ],
+      "distractorGroup": "gods",
+      "aliases": [
+        "हनुमान जी"
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "emy.krishna.hi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "कृष्ण",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎶🐄💙"
+        }
+      ],
+      "hints": [
+        "बांसुरी वाले ग्वाले देव",
+        "अर्जुन को गीता सुनाई"
+      ],
+      "distractorGroup": "gods",
+      "aliases": [
+        "कान्हा",
+        "श्री कृष्ण"
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "emy.rama.hi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "राम",
+      "aliases": [
+        "भगवान राम",
+        "रघुनाथ"
+      ],
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏹👑🌲"
+        }
+      ],
+      "hints": [
+        "अयोध्या के राजकुमार",
+        "रामायण के नायक"
+      ],
+      "distractorGroup": "gods",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "emy.shiva.hi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "शिव",
+      "aliases": [
+        "महादेव"
+      ],
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🔱🧊🐍"
+        }
+      ],
+      "hints": [
+        "संहारकर्ता",
+        "गंगा को जटाओं में धारण करते हैं"
+      ],
+      "distractorGroup": "gods",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "emy.ganesha.hi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "गणेश",
+      "aliases": [
+        "गणपति",
+        "विनायक"
+      ],
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐘🐭🪔"
+        }
+      ],
+      "hints": [
+        "हाथी के सिर वाले विघ्नहर्ता",
+        "मोदक बहुत पसंद"
+      ],
+      "distractorGroup": "gods",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "emy.arjuna.hi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "अर्जुन",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏹👁️🎯"
+        }
+      ],
+      "hints": [
+        "महाभारत के महान धनुर्धर",
+        "कृष्ण उनके सारथी थे"
+      ],
+      "distractorGroup": "heroes",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "emy.ravana.hi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "रावण",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "😈🔟👑"
+        }
+      ],
+      "hints": [
+        "लंका का दस सिरों वाला राजा",
+        "सीता का हरण किया"
+      ],
+      "distractorGroup": "villains",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "emy.durga.hi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "दुर्गा",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐯🗡️✨"
+        }
+      ],
+      "hints": [
+        "शेर या बाघ पर सवार योद्धा देवी",
+        "महिषासुर का वध किया"
+      ],
+      "distractorGroup": "goddesses",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "emy.lakshmi.hi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "लक्ष्मी",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🪷💰🪔"
+        }
+      ],
+      "hints": [
+        "धन की देवी",
+        "दीपावली पर पूजी जाती हैं"
+      ],
+      "distractorGroup": "goddesses",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "emy.sita.hi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "सीता",
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🌾👸🔥"
+        }
+      ],
+      "hints": [
+        "राम की पत्नी",
+        "बाल्यावस्था में हल की रेखा में मिलीं"
+      ],
+      "distractorGroup": "heroes",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "emy.bhima.hi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "भीम",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💪🍖🪓"
+        }
+      ],
+      "hints": [
+        "सबसे शक्तिशाली पांडव",
+        "गदाधारी"
+      ],
+      "distractorGroup": "heroes",
+      "aliases": [
+        "भीमसेन"
+      ],
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "emy.draupadi.hi",
+      "type": "emoji_mythology",
+      "categories": [
+        "mythology"
+      ],
+      "answer": "द्रौपदी",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎲🔥👗"
+        }
+      ],
+      "hints": [
+        "पाँच पांडवों की पत्नी",
+        "द्यूत में अपमानित हुईं"
+      ],
+      "distractorGroup": "heroes",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    }
+  ]
+}

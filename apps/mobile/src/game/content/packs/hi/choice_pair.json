@@ -1028,6 +1028,777 @@
         "kind": "seed",
         "ref": "hi-native"
       }
+    },
+    {
+      "id": "choice.kohli_rohit_cap.hi",
+      "type": "choice_pair",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "बेहतर भारत कप्तान वाइब?",
+        "a": {
+          "label": "विराट कोहली",
+          "emoji": "🔥"
+        },
+        "b": {
+          "label": "रोहित शर्मा",
+          "emoji": "😎"
+        },
+        "split": 48
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.dhoni_kohli.hi",
+      "type": "choice_pair",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "हमेशा के फेवरिट?",
+        "a": {
+          "label": "एमएस धोनी",
+          "emoji": "7️⃣"
+        },
+        "b": {
+          "label": "विराट कोहली",
+          "emoji": "👑"
+        },
+        "split": 52
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.csk_mi.hi",
+      "type": "choice_pair",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "आईपीएल लॉयल्टी?",
+        "a": {
+          "label": "सीएसके",
+          "emoji": "🟡"
+        },
+        "b": {
+          "label": "एमआई",
+          "emoji": "🔵"
+        },
+        "split": 55
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.six_wicket.hi",
+      "type": "choice_pair",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "किस पर ज़्यादा शोर?",
+        "a": {
+          "label": "छक्का",
+          "emoji": "6️⃣"
+        },
+        "b": {
+          "label": "विकेट",
+          "emoji": "🎯"
+        },
+        "split": 61
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.stadium_couch.hi",
+      "type": "choice_pair",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "बड़े मैच की रात?",
+        "a": {
+          "label": "स्टेडियम",
+          "emoji": "🏟️"
+        },
+        "b": {
+          "label": "सोफ़ा + स्नैक्स",
+          "emoji": "🛋️"
+        },
+        "split": 34
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.red_white_ball.hi",
+      "type": "choice_pair",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "कौन सा क्रिकेट ज़्यादा खरा?",
+        "a": {
+          "label": "लाल गेंद टेस्ट",
+          "emoji": "🔴"
+        },
+        "b": {
+          "label": "सफ़ेद गेंद लीग",
+          "emoji": "⚪"
+        },
+        "split": 41
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.opening_finish.hi",
+      "type": "choice_pair",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "सपने वाली बैटिंग भूमिका?",
+        "a": {
+          "label": "ओपनर",
+          "emoji": "🌅"
+        },
+        "b": {
+          "label": "फिनिशर",
+          "emoji": "🌙"
+        },
+        "split": 47
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.spin_pace.hi",
+      "type": "choice_pair",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "तुम बॉलिंग क्या करोगे?",
+        "a": {
+          "label": "स्पिन",
+          "emoji": "🌀"
+        },
+        "b": {
+          "label": "पेस",
+          "emoji": "💨"
+        },
+        "split": 44
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.wc_final_ipl.hi",
+      "type": "choice_pair",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "ज़्यादा बटरफ़्लाइज़?",
+        "a": {
+          "label": "वर्ल्ड कप फ़ाइनल",
+          "emoji": "🏆"
+        },
+        "b": {
+          "label": "आईपीएल फ़ाइनल",
+          "emoji": "💰"
+        },
+        "split": 72
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.jadeja_ashwin.hi",
+      "type": "choice_pair",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "अपना स्पिनर ऑलराउंडर?",
+        "a": {
+          "label": "जडेजा",
+          "emoji": "⚔️"
+        },
+        "b": {
+          "label": "अश्विन",
+          "emoji": "🧠"
+        },
+        "split": 58
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.messi_ronaldo.hi",
+      "type": "choice_pair",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "GOAT डिबेट?",
+        "a": {
+          "label": "मेसी",
+          "emoji": "🇦🇷"
+        },
+        "b": {
+          "label": "रोनाल्डो",
+          "emoji": "🇵🇹"
+        },
+        "split": 57
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.real_barca.hi",
+      "type": "choice_pair",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "एल क्लासिको साइड?",
+        "a": {
+          "label": "रियल मैड्रिड",
+          "emoji": "⚪"
+        },
+        "b": {
+          "label": "बार्सिलोना",
+          "emoji": "🔵🔴"
+        },
+        "split": 51
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.pl_laliga.hi",
+      "type": "choice_pair",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "कौन सी लीग देखोगे?",
+        "a": {
+          "label": "प्रीमियर लीग",
+          "emoji": "🇬🇧"
+        },
+        "b": {
+          "label": "ला लीगा",
+          "emoji": "🇪🇸"
+        },
+        "split": 63
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.attack_defend.hi",
+      "type": "choice_pair",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "तुम्हारा फ़ुटबॉल पर्सनालिटी?",
+        "a": {
+          "label": "अटैक",
+          "emoji": "⚡"
+        },
+        "b": {
+          "label": "डिफ़ेंस",
+          "emoji": "🛡️"
+        },
+        "split": 68
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.wc_ucl.hi",
+      "type": "choice_pair",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "जीतने का बड़ा सपना?",
+        "a": {
+          "label": "वर्ल्ड कप",
+          "emoji": "🏆"
+        },
+        "b": {
+          "label": "चैंपियंस लीग",
+          "emoji": "⭐"
+        },
+        "split": 66
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.home_away_kit.hi",
+      "type": "choice_pair",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "कौन सी जर्सी ख़रीदोगे?",
+        "a": {
+          "label": "होम किट",
+          "emoji": "🏠"
+        },
+        "b": {
+          "label": "अवे किट",
+          "emoji": "✈️"
+        },
+        "split": 71
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.penalty_freekick.hi",
+      "type": "choice_pair",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "प्रेशर मोमेंट?",
+        "a": {
+          "label": "पेनल्टी",
+          "emoji": "🎯"
+        },
+        "b": {
+          "label": "फ़्री किक",
+          "emoji": "📐"
+        },
+        "split": 54
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.fifa_pes.hi",
+      "type": "choice_pair",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "फ़ुटबॉल गेम नाइट?",
+        "a": {
+          "label": "ईए एफसी / फीफा",
+          "emoji": "🎮"
+        },
+        "b": {
+          "label": "ईफुटबॉल",
+          "emoji": "🕹️"
+        },
+        "split": 74
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.striker_gk.hi",
+      "type": "choice_pair",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "attributes": {
+        "prompt": "स्कूल मैच में पोज़ीशन?",
+        "a": {
+          "label": "स्ट्राइकर",
+          "emoji": "👟"
+        },
+        "b": {
+          "label": "गोलकीपर",
+          "emoji": "🧤"
+        },
+        "split": 69
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.chhetri_messi_fan.hi",
+      "type": "choice_pair",
+      "categories": [
+        "football",
+        "sports",
+        "india"
+      ],
+      "attributes": {
+        "prompt": "किस पर ज़्यादा चीयर?",
+        "a": {
+          "label": "सुनील छेत्री",
+          "emoji": "🇮🇳"
+        },
+        "b": {
+          "label": "लियोनेल मेसी",
+          "emoji": "🐐"
+        },
+        "split": 42
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.ram_krishna.hi",
+      "type": "choice_pair",
+      "categories": [
+        "mythology"
+      ],
+      "attributes": {
+        "prompt": "किसकी कहानियाँ ज़्यादा खींचती हैं?",
+        "a": {
+          "label": "राम",
+          "emoji": "🏹"
+        },
+        "b": {
+          "label": "कृष्ण",
+          "emoji": "🎶"
+        },
+        "split": 46
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.ramayana_mahabharata.hi",
+      "type": "choice_pair",
+      "categories": [
+        "mythology"
+      ],
+      "attributes": {
+        "prompt": "कौन सा महाकाव्य फिर पढ़ोगे?",
+        "a": {
+          "label": "रामायण",
+          "emoji": "📖"
+        },
+        "b": {
+          "label": "महाभारत",
+          "emoji": "⚔️"
+        },
+        "split": 49
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.hanuman_ganesha.hi",
+      "type": "choice_pair",
+      "categories": [
+        "mythology"
+      ],
+      "attributes": {
+        "prompt": "पहले प्रार्थना किसे?",
+        "a": {
+          "label": "हनुमान",
+          "emoji": "🐒"
+        },
+        "b": {
+          "label": "गणेश",
+          "emoji": "🐘"
+        },
+        "split": 53
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.shiva_vishnu.hi",
+      "type": "choice_pair",
+      "categories": [
+        "mythology"
+      ],
+      "attributes": {
+        "prompt": "मंदिर का डिफ़ॉल्ट?",
+        "a": {
+          "label": "शिव",
+          "emoji": "🔱"
+        },
+        "b": {
+          "label": "विष्णु",
+          "emoji": "🌀"
+        },
+        "split": 55
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.arjuna_karna.hi",
+      "type": "choice_pair",
+      "categories": [
+        "mythology"
+      ],
+      "attributes": {
+        "prompt": "महान योद्धा?",
+        "a": {
+          "label": "अर्जुन",
+          "emoji": "🏹"
+        },
+        "b": {
+          "label": "कर्ण",
+          "emoji": "☀️"
+        },
+        "split": 51
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.durga_lakshmi.hi",
+      "type": "choice_pair",
+      "categories": [
+        "mythology"
+      ],
+      "attributes": {
+        "prompt": "त्योहार देवी वाइब?",
+        "a": {
+          "label": "दुर्गा",
+          "emoji": "🐯"
+        },
+        "b": {
+          "label": "लक्ष्मी",
+          "emoji": "🪷"
+        },
+        "split": 48
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.bhima_hanuman_strength.hi",
+      "type": "choice_pair",
+      "categories": [
+        "mythology"
+      ],
+      "attributes": {
+        "prompt": "शक्ति का प्रतीक?",
+        "a": {
+          "label": "भीम",
+          "emoji": "💪"
+        },
+        "b": {
+          "label": "हनुमान",
+          "emoji": "⛰️"
+        },
+        "split": 38
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.sita_draupadi.hi",
+      "type": "choice_pair",
+      "categories": [
+        "mythology"
+      ],
+      "attributes": {
+        "prompt": "किसका साहस ज़्यादा प्रेरित करता है?",
+        "a": {
+          "label": "सीता",
+          "emoji": "🌾"
+        },
+        "b": {
+          "label": "द्रौपदी",
+          "emoji": "🔥"
+        },
+        "split": 50
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.ravana_duryodhana.hi",
+      "type": "choice_pair",
+      "categories": [
+        "mythology"
+      ],
+      "attributes": {
+        "prompt": "ज़्यादा जटिल खलनायक?",
+        "a": {
+          "label": "रावण",
+          "emoji": "😈"
+        },
+        "b": {
+          "label": "दुर्योधन",
+          "emoji": "👑"
+        },
+        "split": 62
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "choice.gita_hanuman_chalisa.hi",
+      "type": "choice_pair",
+      "categories": [
+        "mythology"
+      ],
+      "attributes": {
+        "prompt": "रोज़ की रीडिंग?",
+        "a": {
+          "label": "भगवद् गीता",
+          "emoji": "📜"
+        },
+        "b": {
+          "label": "हनुमान चालीसा",
+          "emoji": "🙏"
+        },
+        "split": 44
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
     }
   ]
 }

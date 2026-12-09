@@ -1,0 +1,300 @@
+{
+  "packId": "emoji_cricket",
+  "title": "Cricket in emoji",
+  "items": [
+    {
+      "id": "ec.dhoni",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "MS Dhoni",
+      "aliases": [
+        "Dhoni",
+        "Mahendra Singh Dhoni"
+      ],
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧤7️⃣🚁"
+        }
+      ],
+      "hints": [
+        "India's finisher captain",
+        "Helicopter shot"
+      ],
+      "distractorGroup": "india_captains"
+    },
+    {
+      "id": "ec.sachin",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Sachin Tendulkar",
+      "aliases": [
+        "Sachin"
+      ],
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💯🏏👦"
+        }
+      ],
+      "hints": [
+        "Master Blaster",
+        "100 international centuries"
+      ],
+      "distractorGroup": "india_batters"
+    },
+    {
+      "id": "ec.kohli",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Virat Kohli",
+      "aliases": [
+        "Kohli",
+        "King Kohli"
+      ],
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "👑🇮🇳🔥"
+        }
+      ],
+      "hints": [
+        "Chase master",
+        "Often called King Kohli"
+      ],
+      "distractorGroup": "india_batters"
+    },
+    {
+      "id": "ec.rohit",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Rohit Sharma",
+      "aliases": [
+        "Rohit",
+        "Hitman"
+      ],
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💥6️⃣🧢"
+        }
+      ],
+      "hints": [
+        "Hitman",
+        "Two ODI double hundreds"
+      ],
+      "distractorGroup": "india_batters"
+    },
+    {
+      "id": "ec.bumrah",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Jasprit Bumrah",
+      "aliases": [
+        "Bumrah"
+      ],
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎯💨🏏"
+        }
+      ],
+      "hints": [
+        "Yorkers at the death",
+        "Unique slingy action"
+      ],
+      "distractorGroup": "india_bowlers"
+    },
+    {
+      "id": "ec.kapil",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Kapil Dev",
+      "aliases": [
+        "Kapil"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏆🏏"
+        }
+      ],
+      "hints": [
+        "1983 World Cup winning captain",
+        "India's all-round legend"
+      ],
+      "distractorGroup": "india_captains"
+    },
+    {
+      "id": "ec.dravid",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Rahul Dravid",
+      "aliases": [
+        "Dravid",
+        "The Wall"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧱🧤🏏"
+        }
+      ],
+      "hints": [
+        "The Wall",
+        "Also kept wickets in ODIs"
+      ],
+      "distractorGroup": "india_batters"
+    },
+    {
+      "id": "ec.ganguly",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Sourav Ganguly",
+      "aliases": [
+        "Ganguly",
+        "Dada"
+      ],
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "👕🏟️👑"
+        }
+      ],
+      "hints": [
+        "Dada",
+        "Shirt-waving Lord's captain"
+      ],
+      "distractorGroup": "india_captains"
+    },
+    {
+      "id": "ec.yuvraj",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Yuvraj Singh",
+      "aliases": [
+        "Yuvraj"
+      ],
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "6️⃣6️⃣6️⃣"
+        }
+      ],
+      "hints": [
+        "Six sixes in an over",
+        "2007 T20 World Cup star"
+      ],
+      "distractorGroup": "india_batters"
+    },
+    {
+      "id": "ec.jadeja",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Ravindra Jadeja",
+      "aliases": [
+        "Jadeja",
+        "Sir Jadeja"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⚔️🏏🧔"
+        }
+      ],
+      "hints": [
+        "Sir Jadeja",
+        "Sword celebration"
+      ],
+      "distractorGroup": "india_allrounders"
+    },
+    {
+      "id": "ec.kumble",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Anil Kumble",
+      "aliases": [
+        "Kumble"
+      ],
+      "difficulty": 0.4,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🔟🎳🏏"
+        }
+      ],
+      "hints": [
+        "10 wickets in a Test innings",
+        "Leg-spin great"
+      ],
+      "distractorGroup": "india_bowlers"
+    },
+    {
+      "id": "ec.sehwag",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Virender Sehwag",
+      "aliases": [
+        "Sehwag"
+      ],
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💣🏏😱"
+        }
+      ],
+      "hints": [
+        "Nawab of Najafgarh",
+        "Fearless opener"
+      ],
+      "distractorGroup": "india_batters"
+    }
+  ]
+}
