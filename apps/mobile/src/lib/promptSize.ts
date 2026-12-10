@@ -2,7 +2,8 @@ const INDIC = /[\u0900-\u0DFF]/;
 
 /** Scripts like Devanagari carry marks above and below the line, so they need extra line height to avoid clipping. */
 export function lineHeightFor(text: string, fontSize: number): number {
-  return Math.round(fontSize * (INDIC.test(text) ? 1.5 : 1.2));
+  // Latin 1.28 keeps wrapped display-bold lines from clipping under a tight card.
+  return Math.round(fontSize * (INDIC.test(text) ? 1.5 : 1.28));
 }
 
 /**
@@ -13,7 +14,7 @@ export function lineHeightFor(text: string, fontSize: number): number {
 const PROMPT_FLOOR = 20;
 
 export function promptTextStyle(text: string, opts: { max?: number; crowded?: boolean } = {}) {
-  const max = opts.max ?? 32;
+  const max = opts.max ?? 30;
   const len = [...text.trim()].length;
   // Keep steps gentle — answer rows need space more than the question needs to grow.
   let size = len <= 40 ? max : len <= 70 ? max - 2 : len <= 100 ? max - 4 : max - 6;

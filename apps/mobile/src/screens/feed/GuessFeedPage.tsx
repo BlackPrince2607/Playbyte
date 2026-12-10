@@ -4,13 +4,10 @@ import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useR
 import { Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { FeedGame, isApiError } from "../../api";
-import { FriendPickerModal } from "../../components/FriendPickerModal";
+import { FeedGame } from "../../api";
 import { TimerPill } from "../../components/MajaLogo";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { ScreenLoading } from "../../components/ScreenLoading";
-import { useApp } from "../../context/AppContext";
-import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
 import type { ContentBundle } from "../../game/content/types";
 import { missingContent } from "../../game/content/query";
@@ -34,7 +31,6 @@ import type { EngineModule } from "../../game/ui/types";
 import { localizeGame } from "../../i18n/games";
 import { fill } from "../../i18n/strings";
 import { capture, gamePlayProps } from "../../lib/analytics";
-import { createChallenge } from "../../lib/challenges";
 import { inlineFeedSeed } from "../../lib/feedPages";
 import { markEngineHowToSeen } from "../../lib/howtoStorage";
 import { colors, radius, spacing } from "../../theme/colors";
@@ -71,8 +67,6 @@ type Props = {
   /** Replace-only feed epoch — swipe-away must not mint a new preview seed. */
   feedRevision: number;
   onComplete: (play: CompletedPlay) => void;
-  onChallengeStart?: (challenge: { id: string; seed: string }) => void;
-  onSignIn?: () => void;
   /** True while an in-feed round is live — parent can lock the paging feed. */
   onPlayingChange?: (playing: boolean) => void;
 };
@@ -102,13 +96,9 @@ export function GuessFeedPage({
   cardKey,
   feedRevision,
   onComplete,
-  onChallengeStart,
-  onSignIn,
   onPlayingChange,
 }: Props) {
   const { language, t, fonts: ui } = useLanguage();
-  const { isSignedIn } = useAuth();
-  const { friends, refreshFriends } = useApp();
   const insets = useSafeAreaInsets();
   const item = localizeGame(raw, language);
   const tag =
@@ -120,8 +110,6 @@ export function GuessFeedPage({
   const bootRef = useRef(boot);
   bootRef.current = boot;
   const [sessionKey, setSessionKey] = useState(0);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [busyFriend, setBusyFriend] = useState<string | null>(null);
   /** Bottom TimerPill — count-up from soft-start / first input (ranking base). */
   const [elapsedSec, setElapsedSec] = useState(0);
   /** True once the player commits input (or the round ends) — swipe-away may abandon. */
@@ -281,20 +269,6 @@ export function GuessFeedPage({
     if (!isActive) setElapsedSec(0);
   }, [isActive, raw.key]);
 
-  async function challengeFriend(userId: string, name: string) {
-    setBusyFriend(userId);
-    try {
-      const created = await createChallenge({ opponentUserId: userId, gameKey: raw.key });
-      setPickerOpen(false);
-      Alert.alert(t("challengeFriend"), fill(t("challengeSent"), { name }));
-      onChallengeStart?.({ id: created.id, seed: created.seed });
-    } catch (e) {
-      Alert.alert(t("challengeFriend"), isApiError(e) ? e.userMessage : t("challengeSendFailed"));
-    } finally {
-      setBusyFriend(null);
-    }
-  }
-
   return (
     <View style={[styles.page, { height, paddingTop: insets.top + FEED_TOP_CLEARANCE }]}>
       <LinearGradient colors={["rgba(255,77,141,0.10)", "transparent", colors.background]} style={StyleSheet.absoluteFill} />
@@ -320,11 +294,6 @@ export function GuessFeedPage({
             boot={boot}
             gameKey={raw.key}
             isActive={isActive}
-            showChallenge={Boolean(onChallengeStart)}
-            onOpenChallenge={() => {
-              void refreshFriends();
-              setPickerOpen(true);
-            }}
             onComplete={onComplete}
             onRestart={restartPreview}
             onPlayingChange={onPlayingChange}
@@ -352,16 +321,6 @@ export function GuessFeedPage({
         </View>
         <TimerPill active={isActive} resetKey={raw.key} seconds={elapsedSec} />
       </View>
-
-      <FriendPickerModal
-        visible={pickerOpen}
-        friends={friends}
-        signedIn={isSignedIn}
-        busyUserId={busyFriend}
-        onClose={() => setPickerOpen(false)}
-        onSignIn={onSignIn}
-        onSelect={(f) => void challengeFriend(f.userId, f.displayName)}
-      />
     </View>
   );
 }
@@ -370,8 +329,6 @@ function ActiveGuess({
   boot,
   gameKey,
   isActive,
-  showChallenge,
-  onOpenChallenge,
   onComplete,
   onRestart,
   onPlayingChange,
@@ -381,8 +338,6 @@ function ActiveGuess({
   boot: ReadyBoot;
   gameKey: string;
   isActive: boolean;
-  showChallenge: boolean;
-  onOpenChallenge: () => void;
   onComplete: (play: CompletedPlay) => void;
   onRestart: () => void;
   onPlayingChange?: (playing: boolean) => void;
@@ -400,6 +355,8 @@ function ActiveGuess({
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
   const startedRef = useRef(false);
+  /** Sheet: game_started = "User starts playing" — not the soft auto clock. */
+  const startedAnalyticsRef = useRef(false);
   /** First real input — lock feed + mark committed play. Soft timer alone does not lock. */
   const [engaged, setEngaged] = useState(false);
   const [howToOpen, setHowToOpen] = useState(false);
@@ -416,6 +373,7 @@ function ActiveGuess({
 
   useEffect(() => {
     startedRef.current = false;
+    startedAnalyticsRef.current = false;
     setEngaged(false);
     onElapsedSec?.(0);
   }, [boot.sessionKey, onElapsedSec]);
@@ -425,9 +383,22 @@ function ActiveGuess({
     if (snap.status === "roundOver" || snap.status === "completed") setEngaged(true);
   }, [snap.status]);
 
+  const emitGameStarted = useCallback(() => {
+    if (startedAnalyticsRef.current) return;
+    startedAnalyticsRef.current = true;
+    capture("game_started", {
+      game_id: gameKey,
+      game_type: definition.engine,
+      source: "feed_inline",
+      ...gamePlayProps(),
+    });
+  }, [gameKey, definition.engine]);
+
   useEffect(() => {
-    if (engaged) onCommitted?.();
-  }, [engaged, onCommitted]);
+    if (!engaged) return;
+    emitGameStarted();
+    onCommitted?.();
+  }, [engaged, emitGameStarted, onCommitted]);
 
   // Only the engaged card toggles the feed lock. Soft-started timer still allows scroll-away.
   useEffect(() => {
@@ -441,16 +412,10 @@ function ActiveGuess({
       if (runner.getSnapshot().status !== "ready" || startedRef.current) return false;
       startedRef.current = true;
       if (source === "input") feedback("select");
-      capture("game_started", {
-        game_id: gameKey,
-        game_type: definition.engine,
-        source: source === "auto" ? "feed_inline_auto" : "feed_inline",
-        ...gamePlayProps(),
-      });
       runner.start();
       return true;
     },
-    [runner, gameKey, definition.engine],
+    [runner],
   );
 
   // Land → after a beat, start the count-up clock. Scroll stays free until first input.
@@ -582,44 +547,27 @@ function ActiveGuess({
   return (
     <View style={styles.playRoot}>
       <View style={styles.hud}>
-        {showHudChrome ? (
-          <Pressable
-            onPress={leave}
-            accessibilityRole="button"
-            accessibilityLabel={t("leaveTrivia")}
-            hitSlop={10}
-            style={styles.leaveBtn}
-          >
-            <Text style={[type.micro, { color: colors.lilac, fontFamily: ui.bodyMedium }]}>{t("leaveTrivia")}</Text>
-          </Pressable>
+        {showHudChrome && showRound ? (
+          <Text style={[type.micro, { color: colors.lilac, fontFamily: ui.bodyMedium }]}>{roundLabel}</Text>
         ) : (
           <View style={styles.hudSpacer} />
         )}
-        {showHudChrome && showRound ? (
-          <Text style={[type.micro, { color: colors.lilac, fontFamily: ui.bodyMedium }]}>{roundLabel}</Text>
-        ) : null}
         <View style={styles.hudRight}>
           {showHudChrome ? <StreakBadge streak={snap.streak} /> : null}
           <Animated.Text style={[type.statsSm, scorePop, { color: colors.lime, fontFamily: ui.bodyBold }]}>
             {snap.score}
           </Animated.Text>
-        </View>
-      </View>
-
-      {showHudChrome ? (
-        <View style={styles.helpRow}>
           <Pressable
-            onPress={openInstructions}
+            onPress={leave}
             accessibilityRole="button"
-            accessibilityLabel={t("instructions")}
-            hitSlop={8}
-            style={({ pressed }) => [styles.helpChip, pressed && { opacity: 0.85 }]}
+            accessibilityLabel={t("leaveTrivia")}
+            hitSlop={10}
+            style={({ pressed }) => [styles.leaveBtn, pressed && { opacity: 0.85 }]}
           >
-            <Ionicons name="book-outline" size={13} color={colors.lilac} />
-            <Text style={[type.micro, { color: colors.lilac, fontFamily: ui.bodyMedium }]}>{t("instructions")}</Text>
+            <Ionicons name="close" size={16} color={colors.pinkSoft} />
           </Pressable>
         </View>
-      ) : null}
+      </View>
 
       <View style={styles.playfield}>
         <InlinePlayErrorBoundary onReset={onRestart} title={t("couldntStart")} retryLabel={t("retry")}>
@@ -637,20 +585,18 @@ function ActiveGuess({
         </InlinePlayErrorBoundary>
       </View>
 
-      {showChallenge && !engaged ? (
-        <View style={styles.challengeRow}>
-          <Pressable
-            onPress={onOpenChallenge}
-            accessibilityRole="button"
-            accessibilityLabel={t("challenge")}
-            hitSlop={8}
-            style={({ pressed }) => [styles.challengeChip, pressed && { opacity: 0.85 }]}
-          >
-            <Ionicons name="flash-outline" size={14} color={colors.paper} />
-            <Text style={[type.micro, { color: colors.paper, fontFamily: ui.bodyMedium }]}>{t("challenge")}</Text>
-          </Pressable>
-        </View>
-      ) : null}
+      <View style={styles.helpRow}>
+        <Pressable
+          onPress={openInstructions}
+          accessibilityRole="button"
+          accessibilityLabel={t("instructions")}
+          hitSlop={8}
+          style={({ pressed }) => [styles.helpChip, pressed && { opacity: 0.85 }]}
+        >
+          <Ionicons name="book-outline" size={14} color={colors.paper} />
+          <Text style={[type.micro, { color: colors.paper, fontFamily: ui.bodyMedium }]}>{t("instructions")}</Text>
+        </Pressable>
+      </View>
 
       {quiet ? null : (
         <FlashOverlay seq={snap.lastOutcome?.seq} color={snap.lastOutcome?.correct ? colors.lime : colors.pink} />
@@ -758,38 +704,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
   },
   hudRight: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  hudSpacer: { width: 52 },
+  hudSpacer: { width: 28 },
   leaveBtn: {
-    borderWidth: 1,
-    borderColor: colors.line,
+    width: 28,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1.5,
+    borderColor: colors.pinkSoft,
     borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    backgroundColor: "rgba(255,177,196,0.08)",
   },
   helpRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    marginBottom: spacing.xs,
-    paddingHorizontal: spacing.xs,
-  },
-  helpChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  playfield: { flex: 1, minHeight: 0, overflow: "hidden" },
-  challengeRow: {
     alignItems: "center",
     paddingTop: spacing.sm,
     paddingBottom: spacing.xs,
   },
-  challengeChip: {
+  helpChip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -800,4 +731,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(245,240,255,0.18)",
   },
+  playfield: { flex: 1, minHeight: 0, overflow: "hidden" },
 });

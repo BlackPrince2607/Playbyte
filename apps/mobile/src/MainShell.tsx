@@ -33,7 +33,12 @@ import { PostGameResultScreen } from "./screens/feed/PostGameResultScreen";
 import { StreakScreen } from "./screens/feed/StreakScreen";
 import { LeaderboardScreen } from "./screens/friends/LeaderboardScreen";
 import { BattleFlow } from "./screens/battle/BattleFlow";
-import { DailyCompeteFlow } from "./screens/daily/DailyCompeteFlow";
+import {
+  DailyCompeteFlow,
+  type DailyFocusRequest,
+} from "./screens/daily/DailyCompeteFlow";
+import { DailyGameBoardScreen } from "./screens/daily/DailyGameBoardScreen";
+import { BATTLE_CATEGORIES } from "./screens/battle/categories";
 import { InterestsScreen } from "./screens/onboarding/InterestsScreen";
 import { LanguageScreen } from "./screens/onboarding/LanguageScreen";
 import { ProfileSetupScreen } from "./screens/onboarding/ProfileSetupScreen";
@@ -206,6 +211,8 @@ export function MainShell() {
   const [activeDaily, setActiveDaily] = useState(false);
   /** Bumped after a daily play so Daily Compete boards reload ranks. */
   const [dailyRefreshNonce, setDailyRefreshNonce] = useState(0);
+  /** Deep-link Daily tab to home or a specific board after a result dismiss. */
+  const [dailyFocusRequest, setDailyFocusRequest] = useState<DailyFocusRequest | null>(null);
   const [gameSubmitting, setGameSubmitting] = useState(false);
   const [resumable, setResumable] = useState<GameSession | null>(null);
   const [restoring, setRestoring] = useState<GameSession | undefined>(undefined);
@@ -863,6 +870,54 @@ export function MainShell() {
     );
   }
 
+  if (gameResult?.play.daily) {
+    const dailyTitle = localizeGame(gameResult.game, language).title;
+    const dailyCategory =
+      BATTLE_CATEGORIES.find(
+        (c) =>
+          (c.id === "trivia" || c.id === "emoji" || c.id === "movies" || c.id === "music") &&
+          c.gameKeys.includes(gameResult.game.key),
+      ) ??
+      BATTLE_CATEGORIES.find(
+        (c) => c.id !== "mixed" && c.gameKeys.includes(gameResult.game.key),
+      ) ??
+      BATTLE_CATEGORIES.find((c) => c.id === "trivia")!;
+    const dismissDailyResult = (focus: DailyFocusRequest) => {
+      setGameResult(null);
+      setDailyFocusRequest(focus);
+      setTab("daily");
+      void refreshWallet();
+      void maybeDay0Appointment();
+    };
+    return (
+      <View style={{ flex: 1 }}>
+        <DailyGameBoardScreen
+          gameKey={gameResult.game.key}
+          gameTitle={dailyTitle}
+          category={dailyCategory}
+          signedIn={isSignedIn}
+          onSignIn={() => setShowSignIn(true)}
+          resultMode
+          refreshNonce={dailyRefreshNonce}
+          onBack={() =>
+            dismissDailyResult({
+              kind: "board",
+              nonce: Date.now(),
+              gameKey: gameResult.game.key,
+              gameTitle: dailyTitle,
+              categoryId: dailyCategory.id,
+            })
+          }
+          onBackHome={() => dismissDailyResult({ kind: "home", nonce: Date.now() })}
+          onPlay={(game) => {
+            setGameResult(null);
+            startGame(game, "daily");
+          }}
+        />
+      </View>
+    );
+  }
+
   if (gameResult) {
     const upNext = nextGame(
       items.filter((i): i is FeedGame => i.type === "mini_game"),
@@ -894,12 +949,12 @@ export function MainShell() {
           onRetrySave={() => void retrySave()}
           retryingSave={retryingSave}
           onPlayAgain={
-            gameResult.match || gameResult.challenge || gameResult.play.daily
+            gameResult.match || gameResult.challenge
               ? undefined
               : () => startGame(gameResult.game, "replay")
           }
           onPlayOnline={
-            gameResult.match || gameResult.challenge || gameResult.play.daily
+            gameResult.match || gameResult.challenge
               ? undefined
               : () => setOnlineSearchGame(gameResult.game)
           }
@@ -917,7 +972,7 @@ export function MainShell() {
               : undefined
           }
           onNextGame={
-            gameResult.match || gameResult.challenge || gameResult.play.daily
+            gameResult.match || gameResult.challenge
               ? undefined
               : upNext
                 ? () => startGame(upNext, "next")
@@ -1014,6 +1069,10 @@ export function MainShell() {
             feedTopNonce={feedTopNonce}
             onPlayGame={startGame}
             onChallengeGame={(game, challenge) => startGame(game, "challenge", challenge)}
+            onChallengeFriend={(friendId) => {
+              setBattleFriendId(friendId);
+              setTab("compete");
+            }}
             onGuessComplete={(game, play) => void submitInlineGuess(game, play)}
             onOpenProfile={() => setTab("vault")}
             onOpenStreak={() => setShowStreak(true)}
@@ -1046,6 +1105,7 @@ export function MainShell() {
             onProfile={() => setTab("vault")}
             onPlayDaily={(game) => startGame(game, "daily")}
             refreshNonce={dailyRefreshNonce}
+            focusRequest={dailyFocusRequest}
           />
         </View>
         <View style={[styles.tabPane, tab !== "vault" && styles.hidden]}>

@@ -27,6 +27,8 @@ type Props = {
   onShare?: () => void;
   shareDisabled?: boolean;
   shareLoading?: boolean;
+  /** Opens friend challenge (friend picker / Compete duel). */
+  onChallenge?: () => void;
   /** Optional crowd count shown on the right (+N playing). */
   playingCount?: number;
 };
@@ -53,6 +55,7 @@ export function ActionRail({
   onShare,
   shareDisabled,
   shareLoading,
+  onChallenge,
   playingCount,
 }: Props) {
   const { t } = useLanguage();
@@ -94,11 +97,11 @@ export function ActionRail({
       loading: shareLoading,
     },
     {
-      key: "invite",
+      key: "challenge",
       icon: "person-add-outline",
       iconColor: "rgba(255,255,255,0.8)",
-      a11y: t("inviteFriends"),
-      onPress: () => void shareAppInvite(undefined, "action_rail"),
+      a11y: t("challengeFriend"),
+      onPress: onChallenge ?? (() => void shareAppInvite(undefined, "action_rail")),
     },
   ];
 

@@ -1,4 +1,5 @@
 import { api } from "../api";
+import { capture } from "./analytics";
 import type { WalletSnapshot } from "./economy";
 
 export type HintSpend = WalletSnapshot & { free: boolean; coinsSpent: number };
@@ -32,9 +33,19 @@ export function buyFreeze(idempotencyKey: string) {
   });
 }
 
-export function syncPurchase(productId: string, transactionId: string) {
-  return api<WalletSnapshot>("/v1/me/purchases/sync", {
+export async function syncPurchase(
+  productId: string,
+  transactionId: string,
+  meta?: { revenue?: number; currency?: string },
+): Promise<WalletSnapshot> {
+  const wallet = await api<WalletSnapshot>("/v1/me/purchases/sync", {
     method: "POST",
     body: JSON.stringify({ productId, transactionId }),
   });
+  capture("coin_purchase_completed", {
+    product_id: productId,
+    revenue: meta?.revenue ?? null,
+    currency: meta?.currency ?? null,
+  });
+  return wallet;
 }

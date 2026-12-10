@@ -6,6 +6,7 @@ import { api, FeedMoment, isShareCancelled, shareErrorMessage, ShareCardResponse
 import { ActionRail } from "../../components/ActionRail";
 import { AnswerButton } from "../../components/AnswerButton";
 import { CommentsSheet } from "../../components/CommentsSheet";
+import { FriendPickerModal } from "../../components/FriendPickerModal";
 import { TimerPill } from "../../components/MajaLogo";
 import { ScreenLoading } from "../../components/ScreenLoading";
 import { useApp } from "../../context/AppContext";
@@ -34,15 +35,18 @@ type Props = {
   height: number;
   isActive: boolean;
   onSignIn?: () => void;
+  /** Opens Compete challenge flow with this friend preselected. */
+  onChallengeFriend?: (friendId: string) => void;
 };
 
-export function MomentFeedPage({ item, height, isActive, onSignIn }: Props) {
+export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFriend }: Props) {
   const { t, language, fonts: ui } = useLanguage();
-  const { respond, engagementFor, updateEngagement } = useApp();
+  const { respond, engagementFor, updateEngagement, friends, refreshFriends } = useApp();
   const { isSignedIn, user } = useAuth();
   const mounted = useMountedRef();
   const engagement = engagementFor(item);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const likeInflight = useRef(false);
   const pollInflight = useRef(false);
   const [local, setLocal] = useState(item);
@@ -373,6 +377,8 @@ export function MomentFeedPage({ item, height, isActive, onSignIn }: Props) {
               <Text
                 style={[type.gameQuestion, styles.prompt, promptStyle, { fontFamily: ui.display }]}
                 numberOfLines={PROMPT_LINES}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
               >
                 {prompt}
               </Text>
@@ -426,6 +432,18 @@ export function MomentFeedPage({ item, height, isActive, onSignIn }: Props) {
           onShare={() => void handleShare()}
           shareDisabled={sharing}
           shareLoading={sharing}
+          onChallenge={
+            onChallengeFriend
+              ? () => {
+                  if (!isSignedIn) {
+                    onSignIn?.();
+                    return;
+                  }
+                  void refreshFriends();
+                  setPickerOpen(true);
+                }
+              : undefined
+          }
           playingCount={total}
         />
 
@@ -457,6 +475,18 @@ export function MomentFeedPage({ item, height, isActive, onSignIn }: Props) {
           isSignedIn={isSignedIn}
           onSignIn={onSignIn}
           onTotalChange={onCommentTotal}
+        />
+        <FriendPickerModal
+          visible={pickerOpen}
+          friends={friends}
+          signedIn={isSignedIn}
+          onClose={() => setPickerOpen(false)}
+          onSignIn={onSignIn}
+          onSelect={(f) => {
+            setPickerOpen(false);
+            capture("friend_challenge_prompt_clicked", { source: "moment_action_rail", moment_id: item.id });
+            onChallengeFriend?.(f.userId);
+          }}
         />
       </View>
     </View>
@@ -496,7 +526,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(42, 27, 78, 0.9)",
     paddingHorizontal: 24,
-    paddingVertical: 40,
+    paddingVertical: 28,
     overflow: "hidden",
   },
   cardCentered: { justifyContent: "center" },
@@ -530,7 +560,8 @@ const styles = StyleSheet.create({
     color: colors.paper,
     fontWeight: "600",
   },
-  promptBlock: { flexShrink: 1, minHeight: 0, marginBottom: 36 },
+  // Prefer shrinking the image / answer list over clipping the question text.
+  promptBlock: { flexShrink: 0, marginBottom: 24 },
   promptImage: {
     width: "100%",
     height: 160,
@@ -541,7 +572,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.ink,
   },
   promptImageCompact: { height: 110 },
-  prompt: { color: colors.paper, textAlign: "center", marginBottom: 16 },
+  prompt: { color: colors.paper, textAlign: "center", marginBottom: 12, flexShrink: 0 },
   lede: {
     color: colors.lilac,
     textAlign: "center",
@@ -553,7 +584,7 @@ const styles = StyleSheet.create({
   grid: { flexGrow: 1, flexShrink: 1, minHeight: 0, gap: 14, justifyContent: "center" },
   gridRow: { flexDirection: "row", gap: spacing.sm, minHeight: 140, alignItems: "stretch" },
   gridSpacer: { flex: 1 },
-  list: { flexGrow: 0, flexShrink: 0, gap: 14 },
+  list: { flexGrow: 0, flexShrink: 1, minHeight: 0, gap: 12 },
   editorial: {
     flexDirection: "row",
     alignItems: "center",

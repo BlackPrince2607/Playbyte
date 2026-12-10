@@ -18,12 +18,12 @@ import { useLanguage } from "../../context/LanguageContext";
 import { prefersReducedMotion } from "../../game/ui/feedback";
 import { colors, radius, spacing, surface } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
-import { BATTLE_CATEGORIES, type BattleCategory } from "../battle/categories";
+import { dailyKeysForCategories, pickDailyGameKeyForCategory } from "../../lib/dailyCategoryPick";
+import { DAILY_CATEGORIES, type BattleCategory } from "../battle/categories";
 import { formatCountdown, msUntilUtcReset } from "./countdown";
 
-const DAILY_CATEGORIES = BATTLE_CATEGORIES.filter((c) => c.id !== "mixed");
 const PREVIEW_CATS = DAILY_CATEGORIES.slice(0, 4);
-const FEATURED_KEY = "emoji_bollywood";
+const FEATURED_KEY = pickDailyGameKeyForCategory(DAILY_CATEGORIES[0]!) ?? "emoji_bollywood";
 
 type Props = {
   signedIn: boolean;
@@ -86,7 +86,7 @@ export function DailyCompeteScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [remainMs, setRemainMs] = useState(msUntilUtcReset());
 
-  const allKeys = useMemo(() => DAILY_CATEGORIES.flatMap((c) => [...c.gameKeys]), []);
+  const allKeys = useMemo(() => dailyKeysForCategories(DAILY_CATEGORIES), []);
   const hot = useMemo(() => {
     const games = summary?.games ?? {};
     let bestKey = FEATURED_KEY;
@@ -99,7 +99,9 @@ export function DailyCompeteScreen({
       }
     }
     const label =
-      DAILY_CATEGORIES.find((c) => c.gameKeys.includes(bestKey))?.label ?? "Bollywood";
+      DAILY_CATEGORIES.find((c) => pickDailyGameKeyForCategory(c) === bestKey)?.label ??
+      DAILY_CATEGORIES.find((c) => c.gameKeys.includes(bestKey))?.label ??
+      "Trivia";
     return { key: bestKey, players: bestPlayers, label };
   }, [summary]);
 

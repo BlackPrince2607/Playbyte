@@ -1,36 +1,56 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api, type DailyLeaderboardSummary } from "../../api";
+import { api, type DailyGameStatus, type DailyLeaderboardSummary, type FeedGame } from "../../api";
 import { BackLink } from "../../components/BackLink";
 import { ScreenLoading } from "../../components/ScreenLoading";
 import { useLanguage } from "../../context/LanguageContext";
 import { prefersReducedMotion } from "../../game/ui/feedback";
-import { colors, spacing } from "../../theme/colors";
+import {
+  dailyKeysForCategories,
+  pickDailyGameKeyForCategory,
+  resolveDailyCategoryGame,
+} from "../../lib/dailyCategoryPick";
+import { colors, radius, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
-import { BATTLE_CATEGORIES, type BattleCategory } from "../battle/categories";
+import { DAILY_CATEGORIES, type BattleCategory } from "../battle/categories";
 import { formatCountdown, msUntilUtcReset } from "./countdown";
-
-const DAILY_CATEGORIES = BATTLE_CATEGORIES.filter((c) => c.id !== "mixed");
 
 type Props = {
   onBack: () => void;
-  onOpenCategory: (category: BattleCategory) => void;
+  onPlay: (game: FeedGame, category: BattleCategory) => void;
+  onOpenLeaderboard: (category: BattleCategory, gameKey: string, gameTitle: string) => void;
   refreshNonce?: number;
 };
 
-export function DailyCategoriesScreen({ onBack, onOpenCategory, refreshNonce = 0 }: Props) {
+function tierLabel(
+  shareTier: DailyGameStatus["shareTier"],
+  t: (key: "dailyTop1" | "dailyTop5" | "dailyTop10") => string,
+): string | null {
+  if (shareTier === "top1") return t("dailyTop1");
+  if (shareTier === "top5") return t("dailyTop5");
+  if (shareTier === "top10") return t("dailyTop10");
+  return null;
+}
+
+export function DailyCategoriesScreen({
+  onBack,
+  onPlay,
+  onOpenLeaderboard,
+  refreshNonce = 0,
+}: Props) {
   const insets = useSafeAreaInsets();
   const { t, fonts: ui } = useLanguage();
   const reduced = prefersReducedMotion();
   const [summary, setSummary] = useState<DailyLeaderboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [launchingId, setLaunchingId] = useState<string | null>(null);
   const [remainMs, setRemainMs] = useState(msUntilUtcReset());
-  const allKeys = useMemo(() => DAILY_CATEGORIES.flatMap((c) => [...c.gameKeys]), []);
+  const todayKeys = useMemo(() => dailyKeysForCategories(DAILY_CATEGORIES), []);
 
   useEffect(() => {
     const id = setInterval(() => setRemainMs(msUntilUtcReset()), 1000);
@@ -42,7 +62,7 @@ export function DailyCategoriesScreen({ onBack, onOpenCategory, refreshNonce = 0
     async function load() {
       setLoading(true);
       try {
-        const q = allKeys.length ? `?games=${encodeURIComponent(allKeys.join(","))}` : "";
+        const q = todayKeys.length ? `?games=${encodeURIComponent(todayKeys.join(","))}` : "";
         const res = await api<DailyLeaderboardSummary>(`/v1/leaderboards/daily${q}`);
         if (!cancelled) setSummary(res);
       } catch {
@@ -58,7 +78,37 @@ export function DailyCategoriesScreen({ onBack, onOpenCategory, refreshNonce = 0
     return () => {
       cancelled = true;
     };
-  }, [allKeys, refreshNonce]);
+  }, [todayKeys, refreshNonce]);
+
+  const handleSelect = async (cat: BattleCategory) => {
+    if (launchingId) return;
+    const gameKey = pickDailyGameKeyForCategory(cat);
+    if (!gameKey) return;
+    const st = summary?.games?.[gameKey];
+    const played = Boolean(st?.played || st?.locked);
+
+    void Haptics.selectionAsync();
+
+    setLaunchingId(cat.id);
+    try {
+      const game = await resolveDailyCategoryGame(cat);
+      const title = game?.title ?? cat.label;
+
+      if (played) {
+        onOpenLeaderboard(cat, gameKey, title);
+        return;
+      }
+
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      if (!game) {
+        onOpenLeaderboard(cat, gameKey, title);
+        return;
+      }
+      onPlay(game, cat);
+    } finally {
+      setLaunchingId(null);
+    }
+  };
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -82,7 +132,9 @@ export function DailyCategoriesScreen({ onBack, onOpenCategory, refreshNonce = 0
               setRefreshing(true);
               void (async () => {
                 try {
-                  const q = allKeys.length ? `?games=${encodeURIComponent(allKeys.join(","))}` : "";
+                  const q = todayKeys.length
+                    ? `?games=${encodeURIComponent(todayKeys.join(","))}`
+                    : "";
                   setSummary(await api<DailyLeaderboardSummary>(`/v1/leaderboards/daily${q}`));
                 } finally {
                   setRefreshing(false);
@@ -95,36 +147,78 @@ export function DailyCategoriesScreen({ onBack, onOpenCategory, refreshNonce = 0
       >
         <Text style={[type.bodySm, { color: colors.lilac }]}>{t("dailyOneAttempt")}</Text>
         {loading ? <ScreenLoading /> : null}
-        <View style={styles.grid}>
+        <View style={styles.list}>
           {DAILY_CATEGORIES.map((cat, index) => {
-            const played = cat.gameKeys.filter((k) => summary?.games?.[k]?.played).length;
-            const total = cat.gameKeys.length;
+            const gameKey = pickDailyGameKeyForCategory(cat);
+            const st = gameKey ? summary?.games?.[gameKey] : undefined;
+            const played = Boolean(st?.played || st?.locked);
+            const badge = tierLabel(st?.shareTier, t);
+            const busy = launchingId === cat.id;
+
             return (
               <Animated.View
                 key={cat.id}
-                entering={reduced ? undefined : FadeInDown.delay(index * 40).duration(260)}
-                style={styles.tileWrap}
+                entering={reduced ? undefined : FadeInDown.delay(index * 45).duration(260)}
               >
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    onOpenCategory(cat);
-                  }}
-                  style={({ pressed }) => [styles.tile, pressed && { transform: [{ scale: 0.97 }] }]}
+                  accessibilityState={{ disabled: busy }}
+                  onPress={() => void handleSelect(cat)}
+                  style={({ pressed }) => [
+                    styles.row,
+                    played && styles.rowPlayed,
+                    pressed && { transform: [{ scale: 0.985 }], opacity: 0.96 },
+                  ]}
                 >
-                  <View style={[styles.iconWrap, { backgroundColor: cat.tint }]}>
-                    <Ionicons name={cat.icon} size={28} color={cat.accent} />
+                  {played ? (
+                    <View style={styles.checkWrap}>
+                      <Ionicons name="checkmark" size={26} color={colors.limeLive} />
+                    </View>
+                  ) : (
+                    <View style={[styles.iconWrap, { backgroundColor: cat.tint }]}>
+                      <Ionicons name={cat.icon} size={26} color={cat.accent} />
+                    </View>
+                  )}
+
+                  <View style={styles.rowMain}>
+                    <View style={styles.titleRow}>
+                      <Text
+                        style={[type.bodyLg, { color: colors.paper, fontFamily: fonts.display }]}
+                        numberOfLines={1}
+                      >
+                        {cat.label}
+                      </Text>
+                      {badge ? (
+                        <View style={styles.tierBadge}>
+                          <Text style={styles.tierBadgeText}>{badge}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    {played ? (
+                      <Text style={styles.playedHint} numberOfLines={1}>
+                        {t("dailyPlayedToday")}
+                      </Text>
+                    ) : (
+                      <Text style={styles.blurb} numberOfLines={1}>
+                        {cat.blurb}
+                      </Text>
+                    )}
                   </View>
-                  <Text style={[type.bodyLg, { color: colors.paper, fontFamily: fonts.display }]}>
-                    {cat.label}
-                  </Text>
-                  <Text style={styles.tileBlurb} numberOfLines={2}>
-                    {cat.blurb}
-                  </Text>
-                  <Text style={[type.metadata, { color: colors.lilac }]}>
-                    {played}/{total} {t("dailyPlayedShort")}
-                  </Text>
+
+                  {played ? (
+                    <View style={styles.rankBlock}>
+                      <Text style={styles.rankValue}>
+                        {st?.rank != null ? `#${st.rank}` : "—"}
+                      </Text>
+                      <Text style={styles.rankLabel}>{t("dailyRankLabel")}</Text>
+                    </View>
+                  ) : busy ? (
+                    <ActivityIndicator color={colors.paper} />
+                  ) : (
+                    <View style={styles.playBtn}>
+                      <Text style={styles.playBtnText}>{t("dailyPlay")}</Text>
+                    </View>
+                  )}
                 </Pressable>
               </Animated.View>
             );
@@ -149,23 +243,78 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xl,
     gap: spacing.md,
   },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  tileWrap: { width: "48%", flexGrow: 1 },
-  tile: {
+  list: { gap: spacing.sm },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
     backgroundColor: colors.card,
     borderRadius: 22,
-    padding: spacing.md,
-    gap: 8,
-    minHeight: 168,
+    paddingVertical: 16,
+    paddingHorizontal: 16,
     borderWidth: 1,
     borderColor: colors.line,
+    minHeight: 88,
+  },
+  rowPlayed: {
+    borderColor: "rgba(87,225,91,0.28)",
   },
   iconWrap: {
-    width: 56,
-    height: 56,
+    width: 52,
+    height: 52,
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
   },
-  tileBlurb: { color: colors.lilac, fontSize: 12, lineHeight: 16, fontFamily: fonts.body },
+  checkWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: colors.limeLive,
+    backgroundColor: "rgba(87,225,91,0.12)",
+  },
+  rowMain: { flex: 1, gap: 4, minWidth: 0 },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  blurb: { color: colors.lilac, fontSize: 13, lineHeight: 17, fontFamily: fonts.body },
+  playedHint: { color: colors.lilac, fontSize: 12, lineHeight: 16, fontFamily: fonts.body },
+  tierBadge: {
+    backgroundColor: "rgba(87,225,91,0.18)",
+    borderRadius: radius.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  tierBadgeText: {
+    color: colors.limeLive,
+    fontSize: 11,
+    fontFamily: fonts.bodyBold,
+  },
+  playBtn: {
+    borderWidth: 1,
+    borderColor: "rgba(245,240,255,0.35)",
+    borderRadius: radius.pill,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    minWidth: 72,
+    alignItems: "center",
+  },
+  playBtnText: {
+    color: colors.paper,
+    fontFamily: fonts.bodyBold,
+    fontSize: 14,
+  },
+  rankBlock: { alignItems: "flex-end", minWidth: 52 },
+  rankValue: {
+    color: colors.paper,
+    fontFamily: fonts.display,
+    fontSize: 22,
+    lineHeight: 26,
+  },
+  rankLabel: {
+    color: colors.lilac,
+    fontSize: 11,
+    fontFamily: fonts.body,
+  },
 });

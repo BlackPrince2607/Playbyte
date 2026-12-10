@@ -37,6 +37,8 @@ type Props = {
   feedTopNonce?: number;
   onPlayGame: (game: FeedGame) => void;
   onChallengeGame?: (game: FeedGame, challenge: { id: string; seed: string }) => void;
+  /** Feed ActionRail → Compete challenge with this friend preselected. */
+  onChallengeFriend?: (friendId: string) => void;
   /** Guess trivia finished in-feed — same submit/result path as GameHost. */
   onGuessComplete?: (game: FeedGame, play: CompletedPlay) => void;
   onOpenProfile?: () => void;
@@ -53,6 +55,7 @@ export function FeedScreen({
   feedTopNonce = 0,
   onPlayGame,
   onChallengeGame,
+  onChallengeFriend,
   onGuessComplete,
   onOpenProfile,
   onSignIn,
@@ -287,6 +290,7 @@ export function FeedScreen({
                   height={pageH}
                   isActive={isFeedTabActive && feedIndex === index}
                   onSignIn={onSignIn}
+                  onChallengeFriend={onChallengeFriend}
                 />
               );
             }
@@ -299,10 +303,6 @@ export function FeedScreen({
                   cardKey={keys[index] ?? `g:${item.key}`}
                   feedRevision={feedRevision}
                   onComplete={(play) => onGuessComplete(item, play)}
-                  onChallengeStart={
-                    onChallengeGame ? (challenge) => onChallengeGame(item, challenge) : undefined
-                  }
-                  onSignIn={onSignIn}
                   onPlayingChange={setGuessLocked}
                 />
               );

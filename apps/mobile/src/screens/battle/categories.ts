@@ -147,3 +147,10 @@ export const BATTLE_CATEGORIES: BattleCategory[] = [
     tint: "rgba(189,245,50,0.15)",
   },
 ];
+
+/** Daily Arena categories — trivia / emoji / quiz only (no arcade, maze, tap). */
+const DAILY_CATEGORY_IDS = new Set<BattleCategoryId>(["trivia", "emoji", "movies", "music"]);
+
+export const DAILY_CATEGORIES: BattleCategory[] = BATTLE_CATEGORIES.filter((c) =>
+  DAILY_CATEGORY_IDS.has(c.id),
+);

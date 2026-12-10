@@ -1,5 +1,5 @@
 import { api, type Challenge, type ChallengeCreated, type ChallengeStatus } from "../api";
-import { capture } from "./analytics";
+import { capture, retentionProps } from "./analytics";
 
 export async function createChallenge(input: {
   opponentUserId: string;
@@ -42,7 +42,17 @@ export async function getChallenge(id: string): Promise<Challenge> {
 }
 
 export async function acceptChallenge(id: string): Promise<{ status: ChallengeStatus; seed: string; gameKey: string }> {
-  return api(`/v1/challenges/${id}/accept`, { method: "POST" });
+  const res = await api<{ status: ChallengeStatus; seed: string; gameKey: string }>(
+    `/v1/challenges/${id}/accept`,
+    { method: "POST" },
+  );
+  const lifetime = Number(retentionProps().games_completed_lifetime ?? 0);
+  capture("challenge_opened", {
+    challenge_id: id,
+    game_id: res.gameKey,
+    is_new_user: lifetime === 0,
+  });
+  return res;
 }
 
 export async function declineChallenge(id: string): Promise<{ status: ChallengeStatus }> {

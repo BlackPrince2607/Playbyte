@@ -1,4 +1,6 @@
 import { Platform } from "react-native";
+import type { WalletSnapshot } from "./economy";
+import { syncPurchase } from "./walletApi";
 
 type StoreProduct = { identifier: string; priceString: string };
 
@@ -107,4 +109,14 @@ export async function buyProduct(productId: string): Promise<string | null> {
     if (purchaseCancelled(err)) return null;
     throw err;
   }
+}
+
+/**
+ * Buy a coin pack and sync it to the wallet. Emits `coin_purchase_completed` on success.
+ * Returns null when the store sheet is cancelled.
+ */
+export async function purchaseCoinPack(productId: string): Promise<WalletSnapshot | null> {
+  const transactionId = await buyProduct(productId);
+  if (!transactionId) return null;
+  return syncPurchase(productId, transactionId);
 }
