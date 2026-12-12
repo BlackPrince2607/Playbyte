@@ -5,6 +5,7 @@ import type { OnlineMatch } from "../api";
 import { isApiError } from "../api";
 import { useLanguage } from "../context/LanguageContext";
 import { fill } from "../i18n/strings";
+import { capture, trackScreen } from "../lib/analytics";
 import {
   cancelMatchmakingTicket,
   enqueueMatchmaking,
@@ -24,6 +25,7 @@ type Props = {
   onMatched: (match: OnlineMatch) => void;
   onNeedSignIn: () => void;
   signedIn: boolean;
+  entryPoint?: string;
 };
 
 type Phase = "searching" | "countdown" | "failed";
@@ -36,6 +38,7 @@ export function MatchmakingSheet({
   onMatched,
   onNeedSignIn,
   signedIn,
+  entryPoint = "game_result",
 }: Props) {
   const { t, fonts: ui } = useLanguage();
   const insets = useSafeAreaInsets();
@@ -46,17 +49,24 @@ export function MatchmakingSheet({
   const ticketId = useRef<string | null>(null);
   const matchRef = useRef<OnlineMatch | null>(null);
   const started = useRef(false);
+  const searchStartedAt = useRef(Date.now());
+  const searchAttemptId = useRef(`mm_${Date.now().toString(36)}`);
+  const attemptNumber = useRef(1);
+  const matchedOnce = useRef(false);
 
   useEffect(() => {
     if (!visible) {
       started.current = false;
       ticketId.current = null;
       matchRef.current = null;
+      matchedOnce.current = false;
+      attemptNumber.current = 1;
       setPhase("searching");
       setError("");
       setCountdown(0);
       return;
     }
+    trackScreen("battle_matchmaking");
     if (!signedIn) {
       onNeedSignIn();
       onClose();
@@ -67,6 +77,30 @@ export function MatchmakingSheet({
     let cancelled = false;
     let pollTimer: ReturnType<typeof setInterval> | undefined;
     let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+    searchStartedAt.current = Date.now();
+    searchAttemptId.current = `mm_${Date.now().toString(36)}`;
+    matchedOnce.current = false;
+    capture("matchmaking_started", {
+      entry_point: entryPoint,
+      game_id: gameKey,
+      search_attempt_id: searchAttemptId.current,
+      attempt_number: attemptNumber.current,
+    });
+
+    function emitMatched(match: OnlineMatch) {
+      if (matchedOnce.current) return;
+      matchedOnce.current = true;
+      capture("matchmaking_matched", {
+        entry_point: entryPoint,
+        game_id: gameKey,
+        ticket_id: ticketId.current,
+        match_id: match.id,
+        search_attempt_id: searchAttemptId.current,
+        attempt_number: attemptNumber.current,
+        elapsed_ms: Date.now() - searchStartedAt.current,
+      });
+      trackScreen("battle_opponent_found");
+    }
 
     async function begin() {
       try {
@@ -87,6 +121,14 @@ export function MatchmakingSheet({
         if (cancelled) return;
         setPhase("failed");
         setError(isApiError(e) ? e.userMessage : t("matchSearchFailed"));
+        capture("matchmaking_failed", {
+          entry_point: entryPoint,
+          game_id: gameKey,
+          search_attempt_id: searchAttemptId.current,
+          attempt_number: attemptNumber.current,
+          reason: isApiError(e) ? e.code : "enqueue_error",
+          elapsed_ms: Date.now() - searchStartedAt.current,
+        });
       }
     }
 
@@ -101,6 +143,15 @@ export function MatchmakingSheet({
         if (ticket.status === "expired" || ticket.status === "cancelled") {
           setPhase("failed");
           setError(t("noOpponent"));
+          capture("matchmaking_failed", {
+            entry_point: entryPoint,
+            game_id: gameKey,
+            ticket_id: ticketId.current,
+            search_attempt_id: searchAttemptId.current,
+            attempt_number: attemptNumber.current,
+            reason: ticket.status,
+            elapsed_ms: Date.now() - searchStartedAt.current,
+          });
           cleanup();
         }
       } catch {
@@ -110,6 +161,7 @@ export function MatchmakingSheet({
 
     async function enterMatch(match: OnlineMatch) {
       cleanup();
+      emitMatched(match);
       matchRef.current = match;
       setOpponentName(match.opponent?.displayName ?? t("opponent"));
       const secs = match.countdownSeconds ?? 0;
@@ -151,10 +203,19 @@ export function MatchmakingSheet({
       cancelled = true;
       cleanup();
     };
-  }, [visible, signedIn, gameKey, onClose, onMatched, onNeedSignIn, t]);
+  }, [visible, signedIn, gameKey, onClose, onMatched, onNeedSignIn, t, entryPoint]);
 
   async function onCancel() {
     if (ticketId.current && phase === "searching") {
+      capture("matchmaking_cancelled", {
+        entry_point: entryPoint,
+        game_id: gameKey,
+        ticket_id: ticketId.current,
+        search_attempt_id: searchAttemptId.current,
+        attempt_number: attemptNumber.current,
+        cancel_method: "user",
+        elapsed_ms: Date.now() - searchStartedAt.current,
+      });
       try {
         await cancelMatchmakingTicket(ticketId.current);
       } catch {
@@ -165,12 +226,35 @@ export function MatchmakingSheet({
   }
 
   async function onExtend() {
+    attemptNumber.current += 1;
+    searchStartedAt.current = Date.now();
+    searchAttemptId.current = `mm_${Date.now().toString(36)}`;
+    matchedOnce.current = false;
+    capture("matchmaking_retried", {
+      entry_point: entryPoint,
+      game_id: gameKey,
+      search_attempt_id: searchAttemptId.current,
+      attempt_number: attemptNumber.current,
+    });
     try {
       const ticket = await enqueueMatchmaking({ gameKey, extend: true });
       ticketId.current = ticket.id;
       setPhase("searching");
       setError("");
       if (ticket.match) {
+        if (!matchedOnce.current) {
+          matchedOnce.current = true;
+          capture("matchmaking_matched", {
+            entry_point: entryPoint,
+            game_id: gameKey,
+            ticket_id: ticket.id,
+            match_id: ticket.match.id,
+            search_attempt_id: searchAttemptId.current,
+            attempt_number: attemptNumber.current,
+            elapsed_ms: Date.now() - searchStartedAt.current,
+          });
+          trackScreen("battle_opponent_found");
+        }
         setOpponentName(ticket.match.opponent?.displayName ?? t("opponent"));
         setPhase("countdown");
         setCountdown(ticket.match.countdownSeconds ?? 0);
@@ -178,6 +262,14 @@ export function MatchmakingSheet({
       }
     } catch (e) {
       setError(isApiError(e) ? e.userMessage : t("matchSearchFailed"));
+      capture("matchmaking_failed", {
+        entry_point: entryPoint,
+        game_id: gameKey,
+        search_attempt_id: searchAttemptId.current,
+        attempt_number: attemptNumber.current,
+        reason: isApiError(e) ? e.code : "enqueue_error",
+        elapsed_ms: Date.now() - searchStartedAt.current,
+      });
     }
   }
 

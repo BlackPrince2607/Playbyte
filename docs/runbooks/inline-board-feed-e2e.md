@@ -5,7 +5,7 @@ Run on Expo / preview APK after Wave A and again after Wave B. Fail any row = fi
 ## Regression (must not break)
 
 - [ ] `guess` / `emoji_guess` in-feed: glass PLAY → answer → swipe locked → result
-- [ ] Arcade card (`tap` or `lane_dash`): intro → GameHost (not inline)
+- [ ] Arcade card (`tap`, `tap_dont_tap`, `lane_dash`): playfield is on the feed card; first tap starts the round; swipe stays free until that tap
 - [ ] GameHost HowTo for `memory` / `arrow` still shows **before** play when launched full-screen
 - [ ] Feed swipe works when not mid-round
 - [ ] Result: Play again / Back to feed / Next game

@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { LayoutChangeEvent, StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { Easing, FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { colors, radius, spacing } from "../../../../theme/colors";
 import { fonts, type } from "../../../../theme/typography";
 import { feedback, prefersReducedMotion } from "../../../ui/feedback";
 import type { EngineViewProps } from "../../../ui/types";
 import { useClock } from "../../../ui/useClock";
-import type { LaneDashAction, LaneDashState } from "../logic/engine";
+import { PASS_Y, type LaneDashAction, type LaneDashState } from "../logic/engine";
+import type { Obstacle } from "../logic/spawn";
 
 type Size = { w: number; h: number };
 
@@ -16,21 +17,39 @@ function laneX(lane: number, w: number) {
   return lane * laneW + laneW / 2;
 }
 
-export function LaneDashView({ state, dispatch, snapshot, now }: EngineViewProps<LaneDashState, LaneDashAction>) {
-  const playing = snapshot.status === "playing";
-  const t = useClock(now, playing, 50);
+function playerCenterY(h: number) {
+  return h - h * 0.1 - 28;
+}
+
+function displayY(o: Obstacle, state: LaneDashState, t: number, frozen: boolean) {
+  if (frozen) return o.y;
+  const dt = Math.max(0, Math.min(0.05, (t - state.lastTick) / 1000));
+  return Math.min(PASS_Y + 0.04, o.y + o.speed * state.speedScale * dt);
+}
+
+export function LaneDashView({ state, dispatch, snapshot, now, allowReadyAnswer, previewFrozen }: EngineViewProps<LaneDashState, LaneDashAction>) {
+  const playing = snapshot.status === "playing" || (!!allowReadyAnswer && snapshot.status === "ready");
+  const frozen = !!previewFrozen || (snapshot.status === "ready" && !!allowReadyAnswer);
+  const t = useClock(now, snapshot.status === "playing" && !frozen, 0);
   const sizeRef = useRef<Size>({ w: 0, h: 0 });
   const [size, setSize] = React.useState<Size>({ w: 0, h: 0 });
   const playerX = useSharedValue(0);
   const shakeX = useSharedValue(0);
   const reduced = prefersReducedMotion();
   const laneRef = useRef(state.playerLane);
+  const playingRef = useRef(playing);
+  const overRef = useRef(state.roundOver);
+  const dispatchRef = useRef(dispatch);
+  const swipeLock = useRef(false);
   laneRef.current = state.playerLane;
+  playingRef.current = playing;
+  overRef.current = state.roundOver;
+  dispatchRef.current = dispatch;
 
   useEffect(() => {
     if (!size.w) return;
     const x = laneX(state.playerLane, size.w);
-    playerX.value = reduced ? x : withSpring(x, { damping: 16, stiffness: 220 });
+    playerX.value = reduced ? x : withTiming(x, { duration: 70, easing: Easing.out(Easing.cubic) });
   }, [state.playerLane, size.w, reduced, playerX]);
 
   useEffect(() => {
@@ -46,9 +65,10 @@ export function LaneDashView({ state, dispatch, snapshot, now }: EngineViewProps
   }, [state.crashes, reduced, shakeX]);
 
   const moveTo = (lane: 0 | 1 | 2) => {
-    if (!playing || state.roundOver) return;
+    if (!playingRef.current || overRef.current) return;
+    if (lane === laneRef.current) return;
     feedback("tap");
-    dispatch({ type: "lane", lane });
+    dispatchRef.current({ type: "lane", lane });
   };
 
   const onLayout = (e: LayoutChangeEvent) => {
@@ -61,20 +81,30 @@ export function LaneDashView({ state, dispatch, snapshot, now }: EngineViewProps
   const pan = useMemo(
     () =>
       Gesture.Pan()
-        .activeOffsetX([-16, 16])
+        .activeOffsetX([-8, 8])
+        .failOffsetY([-22, 22])
         .runOnJS(true)
-        .onEnd((e) => {
-          if (Math.abs(e.translationX) < 24) return;
+        .onBegin(() => {
+          swipeLock.current = false;
+        })
+        .onUpdate((e) => {
+          if (swipeLock.current) return;
+          if (Math.abs(e.translationX) < 14) return;
+          swipeLock.current = true;
           const cur = laneRef.current;
           const next = (e.translationX < 0 ? Math.max(0, cur - 1) : Math.min(2, cur + 1)) as 0 | 1 | 2;
           moveTo(next);
+        })
+        .onFinalize(() => {
+          swipeLock.current = false;
         }),
-    [playing, state.roundOver],
+    [],
   );
 
   const tap = useMemo(
     () =>
       Gesture.Tap()
+        .maxDuration(220)
         .runOnJS(true)
         .onEnd((e) => {
           const w = sizeRef.current.w;
@@ -82,10 +112,10 @@ export function LaneDashView({ state, dispatch, snapshot, now }: EngineViewProps
           const lane = Math.max(0, Math.min(2, Math.floor(e.x / (w / 3)))) as 0 | 1 | 2;
           moveTo(lane);
         }),
-    [playing, state.roundOver],
+    [],
   );
 
-  const gesture = useMemo(() => Gesture.Simultaneous(pan, tap), [pan, tap]);
+  const gesture = useMemo(() => Gesture.Exclusive(pan, tap), [pan, tap]);
 
   const playerStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: playerX.value - 22 + shakeX.value }],
@@ -94,6 +124,7 @@ export function LaneDashView({ state, dispatch, snapshot, now }: EngineViewProps
   const showNear = state.nearMissFlashUntil > t;
   const showCrash = state.flashUntil > t;
   const invuln = state.invulnUntil > t;
+  const endY = size.h ? playerCenterY(size.h) : 0;
 
   return (
     <View style={styles.root}>
@@ -121,11 +152,12 @@ export function LaneDashView({ state, dispatch, snapshot, now }: EngineViewProps
 
             {state.obstacles.map((o) => {
               const laneW = size.w / 3 || 1;
-              const depth = 0.35 + o.y * 0.65;
+              const yNorm = displayY(o, state, t, frozen);
+              const depth = 0.35 + Math.min(1, yNorm) * 0.65;
               const w = (o.kind === "wide" ? laneW * 0.72 : laneW * 0.55) * depth;
               const h = 14 * depth;
               const x = laneX(o.lane, size.w) - w / 2;
-              const y = o.y * (size.h * 0.78);
+              const y = yNorm * endY - h / 2;
               return (
                 <View
                   key={o.id}
@@ -138,7 +170,7 @@ export function LaneDashView({ state, dispatch, snapshot, now }: EngineViewProps
                       width: w,
                       height: h,
                       borderRadius: h / 2,
-                      opacity: 0.55 + o.y * 0.45,
+                      opacity: 0.55 + Math.min(1, yNorm) * 0.45,
                     },
                   ]}
                 />

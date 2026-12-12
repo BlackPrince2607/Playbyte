@@ -6,13 +6,13 @@ export const laneDashMeta: EngineMeta = {
   version: 1,
   interaction: "playfield",
   scoreDirection: "higher_is_better",
-  tickMs: 50,
+  tickMs: 16,
   roundEndDelayMs: 1800,
   variations: [
     {
       id: "classic",
       title: "Classic",
-      description: "Dodge obstacles in three lanes. Survive the run.",
+      description: "Dodge the bars. Score only when you clear them.",
       categories: ["arcade"],
     },
   ],

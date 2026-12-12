@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import type { FeedGame, FeedItem, FeedMoment } from "../api";
 import {
   MOMENT_REPEAT_GAP,
+  alignFeedPage,
   appendFeedPage,
   continueFeedRefresh,
   feedKeys,
@@ -21,7 +22,7 @@ const trivia = (id: string, myOptionId?: string) =>
     myOptionId: myOptionId ?? null,
     scoringMode: "correct_option",
   }) as FeedMoment;
-const game = (key: string) => ({ type: "mini_game", key }) as FeedGame;
+const game = (key: string, engine?: string) => ({ type: "mini_game", key, engine }) as FeedGame;
 const ids = (items: FeedItem[]) => items.map((i) => (i.type === "moment" ? i.id : i.key));
 
 describe("feed pages", () => {
@@ -34,6 +35,7 @@ describe("feed pages", () => {
       game("maze"),
       moment("fresh-2"),
     ]);
+    // No trivia on this page, so games lead and polls follow.
     assert.deepEqual(ids(next), ["tap", "fresh", "maze", "fresh-2", "played-a", "played-b"]);
   });
 
@@ -49,7 +51,6 @@ describe("feed pages", () => {
       moment("p3"),
       moment("p4"),
     ]);
-    // Answered trivia sunk; remaining cards remixed so trivia/games are not buried under polls.
     assert.deepEqual(ids(next), ["t2", "tap", "p1", "maze", "p2", "p3", "p4", "t1", "t3"]);
   });
 
@@ -70,6 +71,26 @@ describe("feed pages", () => {
       game("maze"),
     ]);
     assert.deepEqual(ids(next), ["t1", "tap", "p1", "t2", "maze", "p2", "p3", "p4"]);
+  });
+
+  it("opens on trivia instead of Balloon Pop or Fact or Fake", () => {
+    const next = prioritizeUnansweredFeed([
+      game("balloon_pop", "tap_dont_tap"),
+      trivia("t1"),
+      moment("p1"),
+      game("fact_fake_sports", "fact_fake"),
+      trivia("t2"),
+      moment("p2"),
+    ]);
+    assert.deepEqual(ids(next).slice(0, 3), ["t1", "balloon_pop", "p1"]);
+    assert.equal(ids(next)[0], "t1");
+  });
+
+  it("continues trivia → game → poll onto the next page", () => {
+    const current = [trivia("t1"), game("tap", "tap"), moment("p1"), trivia("t2")];
+    const next = alignFeedPage(current, [trivia("t3"), moment("p2"), game("balloon_pop", "tap_dont_tap")]);
+    // Previous page ended on trivia, so the next page resumes at the game slot.
+    assert.deepEqual(ids(next), ["balloon_pop", "p2", "t3"]);
   });
 
   it("appends new moments and games after the current page", () => {

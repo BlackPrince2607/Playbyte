@@ -5,6 +5,7 @@ import { Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FeedGame } from "../../api";
+import { GameFeedSocial } from "../../components/GameFeedSocial";
 import { TimerPill } from "../../components/MajaLogo";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { ScreenLoading } from "../../components/ScreenLoading";
@@ -26,31 +27,22 @@ import { gameBus, levelStore, newSessionId, recentIdsStore } from "../../game/pl
 import { SessionRunner } from "../../game/session/runner";
 import type { CompletedPlay } from "../../game/session/types";
 import { feedback } from "../../game/ui/feedback";
-import { Confetti, FlashOverlay, StreakBadge, usePop } from "../../game/ui/motion";
+import { Confetti, FlashOverlay, usePop } from "../../game/ui/motion";
 import type { EngineModule } from "../../game/ui/types";
+import { useEngineTicks } from "../../game/ui/useEngineTicks";
 import { localizeGame } from "../../i18n/games";
 import { fill } from "../../i18n/strings";
 import { capture, gamePlayProps } from "../../lib/analytics";
 import { inlineFeedSeed } from "../../lib/feedPages";
 import { markEngineHowToSeen } from "../../lib/howtoStorage";
 import { colors, radius, spacing } from "../../theme/colors";
-import { type } from "../../theme/typography";
+import { feedCard, type } from "../../theme/typography";
 import { completionHandoffPlan } from "./completionHandoff";
 
 export { isInlineFeedGame } from "../../game/inlineFeed";
 
 /** Clears absolute FeedTopBar (avatar row ~40 + padding). */
 const FEED_TOP_CLEARANCE = 56;
-
-/** Board-style engines: one puzzle on the card (no multi-round 1/3 loop). */
-const SINGLE_ROUND_INLINE_ENGINES = new Set([
-  "word_search",
-  "spot_difference",
-  "memory",
-  "maze",
-  "connect_dots",
-  "arrow_puzzle",
-]);
 
 /** Soft-start the count-up clock after landing; scroll stays free until first input. */
 const AUTO_TIMER_MS = 2500;
@@ -66,9 +58,11 @@ type Props = {
   cardKey: string;
   /** Replace-only feed epoch — swipe-away must not mint a new preview seed. */
   feedRevision: number;
-  onComplete: (play: CompletedPlay) => void;
+  onComplete?: (play: CompletedPlay) => void;
   /** True while an in-feed round is live — parent can lock the paging feed. */
   onPlayingChange?: (playing: boolean) => void;
+  onChallengeStart?: (challenge: { id: string; seed: string }) => void;
+  onSignIn?: () => void;
 };
 
 type ReadyBoot = {
@@ -97,6 +91,8 @@ export function GuessFeedPage({
   feedRevision,
   onComplete,
   onPlayingChange,
+  onChallengeStart,
+  onSignIn,
 }: Props) {
   const { language, t, fonts: ui } = useLanguage();
   const insets = useSafeAreaInsets();
@@ -204,9 +200,8 @@ export function GuessFeedPage({
       const mod = await engineRegistry.load(def.engine);
       const checked = mod.engine.checkDefinition(def);
       if (!checked.ok) throw new Error(checked.error);
-      const definition = SINGLE_ROUND_INLINE_ENGINES.has(checked.value.engine)
-        ? { ...checked.value, roundCount: 1 }
-        : checked.value;
+      // Use the same definition as GameHost so multi-round sessions (1/3) match Play Again.
+      const definition = checked.value;
       const needs = mod.engine.contentNeeds(definition);
       const warmed = isEngineWarm(definition.engine, definition.variation);
       const content = await loadContent(needs, definition, { assetBudgetMs: warmed ? 0 : 400 });
@@ -305,6 +300,8 @@ export function GuessFeedPage({
         ) : null}
       </View>
 
+      <GameFeedSocial item={item} onSignIn={onSignIn} onChallengeStart={onChallengeStart} />
+
       <View style={styles.editorial}>
         <View style={styles.editorialLeft}>
           <View style={styles.editorialBadge}>
@@ -338,7 +335,7 @@ function ActiveGuess({
   boot: ReadyBoot;
   gameKey: string;
   isActive: boolean;
-  onComplete: (play: CompletedPlay) => void;
+  onComplete?: (play: CompletedPlay) => void;
   onRestart: () => void;
   onPlayingChange?: (playing: boolean) => void;
   onElapsedSec?: (sec: number) => void;
@@ -437,14 +434,20 @@ function ActiveGuess({
     return () => clearInterval(id);
   }, [isActive, snap.status, clock, onElapsedSec, boot.sessionKey]);
 
+  const holdPreview =
+    (definition.engine === "tap" && definition.variation !== "reaction") ||
+    definition.engine === "tap_dont_tap" ||
+    definition.engine === "lane_dash";
+
   const dispatch = useCallback(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (action: any) => {
       beginClock("input");
+      if (holdPreview && !engaged) runner.rebaseToNow();
       if (!engaged) setEngaged(true);
       return runner.dispatch(action);
     },
-    [runner, beginClock, engaged],
+    [runner, beginClock, engaged, holdPreview],
   );
 
   const requestHint = useCallback(
@@ -457,25 +460,32 @@ function ActiveGuess({
   );
 
   const openInstructions = useCallback(() => {
+    capture("game_instructions_opened", {
+      game_id: gameKey,
+      game_type: definition.engine,
+      source: "guess_feed",
+    });
     if (HowTo) {
       setHowToOpen(true);
       return;
     }
     Alert.alert(t("instructions"), t("playInstructionsTip"));
-  }, [HowTo, t]);
+  }, [HowTo, t, definition.engine, gameKey]);
 
   const dismissHowTo = useCallback(() => {
     setHowToOpen(false);
     void markEngineHowToSeen(definition.engine);
   }, [definition.engine]);
 
+  useEffect(() => {
+    if (snap.status === "completed") setHowToOpen(false);
+  }, [snap.status]);
+
   // Only engines that declare tickMs (e.g. memory flip unlock). No deadline-driven auto-timeout.
   const tickMs = mod.engine.meta.tickMs ?? 0;
-  useEffect(() => {
-    if (!isActive || snap.status !== "playing" || !tickMs) return;
-    const id = setInterval(() => runner.tick(), tickMs);
-    return () => clearInterval(id);
-  }, [isActive, snap.status, tickMs, runner]);
+  const tick = useCallback(() => runner.tick(), [runner]);
+  const ticking = !!isActive && snap.status === "playing" && !!tickMs && !(holdPreview && !engaged);
+  useEngineTicks(ticking, tickMs, tick);
 
   useEffect(() => {
     if (snap.status !== "roundOver") return;
@@ -522,7 +532,7 @@ function ActiveGuess({
       breakdown: r?.breakdown,
       rounds: runner.rounds,
     };
-    const id = setTimeout(() => onCompleteRef.current(play), 900);
+    const id = setTimeout(() => onCompleteRef.current?.(play), 900);
     return () => clearTimeout(id);
     // Snapshot is final once status is "completed"; identity churn must not drop the handoff.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -542,7 +552,8 @@ function ActiveGuess({
   const roundLabel = total
     ? `${Math.min(snap.round || 1, total)}/${total}`
     : fill(t("roundOnly"), { round: Math.max(1, snap.round) });
-  const showHudChrome = engaged || sessionLive;
+  // Round/streak chrome is independent of the soft timer — show as soon as the card is mounted.
+  const showHudChrome = snap.status !== "abandoned";
 
   return (
     <View style={styles.playRoot}>
@@ -553,7 +564,6 @@ function ActiveGuess({
           <View style={styles.hudSpacer} />
         )}
         <View style={styles.hudRight}>
-          {showHudChrome ? <StreakBadge streak={snap.streak} /> : null}
           <Animated.Text style={[type.statsSm, scorePop, { color: colors.lime, fontFamily: ui.bodyBold }]}>
             {snap.score}
           </Animated.Text>
@@ -581,22 +591,26 @@ function ActiveGuess({
             content={content}
             resolveAsset={resolveAsset}
             compact
+            allowReadyAnswer
+            previewFrozen={holdPreview && !engaged}
           />
         </InlinePlayErrorBoundary>
       </View>
 
-      <View style={styles.helpRow}>
-        <Pressable
-          onPress={openInstructions}
-          accessibilityRole="button"
-          accessibilityLabel={t("instructions")}
-          hitSlop={8}
-          style={({ pressed }) => [styles.helpChip, pressed && { opacity: 0.85 }]}
-        >
-          <Ionicons name="book-outline" size={14} color={colors.paper} />
-          <Text style={[type.micro, { color: colors.paper, fontFamily: ui.bodyMedium }]}>{t("instructions")}</Text>
-        </Pressable>
-      </View>
+      {snap.status === "completed" ? null : (
+        <View style={styles.helpRow}>
+          <Pressable
+            onPress={openInstructions}
+            accessibilityRole="button"
+            accessibilityLabel={t("instructions")}
+            hitSlop={8}
+            style={({ pressed }) => [styles.helpChip, pressed && { opacity: 0.85 }]}
+          >
+            <Ionicons name="book-outline" size={14} color={colors.paper} />
+            <Text style={[type.micro, { color: colors.paper, fontFamily: ui.bodyMedium }]}>{t("instructions")}</Text>
+          </Pressable>
+        </View>
+      )}
 
       {quiet ? null : (
         <FlashOverlay seq={snap.lastOutcome?.seq} color={snap.lastOutcome?.correct ? colors.lime : colors.pink} />
@@ -650,7 +664,7 @@ const styles = StyleSheet.create({
   page: {
     backgroundColor: colors.background,
     paddingHorizontal: spacing.margin,
-    paddingBottom: spacing.lg,
+    paddingBottom: spacing.sm,
   },
   glow: {
     position: "absolute",
@@ -691,8 +705,8 @@ const styles = StyleSheet.create({
   },
   editorialBadgeText: { color: colors.background, fontSize: 16, fontWeight: "700" },
   editorialCopy: { flex: 1, minWidth: 0, gap: 2 },
-  editorialTitle: { color: colors.paper, fontSize: 15, lineHeight: 18, fontWeight: "700" },
-  editorialSubtitle: { color: "rgba(255,255,255,0.6)", fontSize: 12, lineHeight: 16 },
+  editorialTitle: { color: colors.paper, ...feedCard.editorialTitle, fontWeight: "700" },
+  editorialSubtitle: { color: "rgba(255,255,255,0.6)", ...feedCard.editorialSubtitle },
   errorBox: { flex: 1, justifyContent: "center", gap: spacing.sm, paddingHorizontal: spacing.sm },
   playRoot: { flex: 1, minHeight: 0 },
   hud: {
@@ -710,8 +724,6 @@ const styles = StyleSheet.create({
     height: 28,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1.5,
-    borderColor: colors.pinkSoft,
     borderRadius: radius.pill,
     backgroundColor: "rgba(255,177,196,0.08)",
   },

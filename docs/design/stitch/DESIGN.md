@@ -152,7 +152,8 @@ spacing:
 ### Hierarchy
 - **Hero:** Space Grotesk Bold, 40–48px
 - **Screen title:** Space Grotesk Bold, 28–34px
-- **Game question:** Space Grotesk Bold, 30–42px
+- **Game question:** Space Grotesk Bold, 30–42px (full-screen / non-feed only)
+- **Feed card (locked):** see `feedCard` in `apps/mobile/src/theme/typography.ts` — prompt max 24 / floor 19, options 16, lede & editorial 14. Questions stay larger than option labels. Do not use game-question 30–42 on in-feed quiz/poll/game cards.
 - **Large score:** Space Grotesk Bold, 56–72px
 - **Stats:** JetBrains Mono Medium, 20–28px
 - **Body:** Inter Regular, 14–16px

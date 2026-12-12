@@ -113,7 +113,7 @@ async def test_submit_play_clamps_score_and_duration() -> None:
 @pytest.mark.asyncio
 async def test_submit_play_idempotent_replay() -> None:
     game = SimpleNamespace(key="frenzy_tap", status="enabled", config={"maxScore": 2000})
-    existing = SimpleNamespace(id=uuid4(), score=42)
+    existing = SimpleNamespace(id=uuid4(), score=42, duration_ms=5000)
     session = _session_for_game(game)
     session.scalar = AsyncMock(return_value=existing)
 
@@ -132,7 +132,7 @@ async def test_submit_play_idempotent_replay() -> None:
 @pytest.mark.asyncio
 async def test_submit_play_integrity_error_replays_existing() -> None:
     game = SimpleNamespace(key="lane_dash", status="enabled", config={"maxScore": 1000000})
-    existing = SimpleNamespace(id=uuid4(), score=17)
+    existing = SimpleNamespace(id=uuid4(), score=17, duration_ms=1200)
     session = _session_for_game(game)
     session.flush = AsyncMock(side_effect=IntegrityError("dup", {}, None))
     # existing-play lookup, recent-play count (rate limit), lookup after the conflict

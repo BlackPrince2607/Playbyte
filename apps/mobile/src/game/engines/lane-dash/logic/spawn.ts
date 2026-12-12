@@ -10,6 +10,8 @@ export type Obstacle = {
   kind: "bar" | "wide";
   scored: boolean;
   nearMissed: boolean;
+  /** Passed through during i-frames — no dodge points. */
+  ghosted?: boolean;
 };
 
 export type SpawnPlan = {
@@ -69,6 +71,7 @@ export function activateDue(
       kind: p.kind,
       scored: false,
       nearMissed: false,
+      ghosted: false,
     });
     i++;
   }

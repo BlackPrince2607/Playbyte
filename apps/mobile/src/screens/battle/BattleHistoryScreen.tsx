@@ -22,6 +22,7 @@ import {
   matchHistorySubtitle,
   matchIsFinished,
 } from "../../lib/battleHistory";
+import { capture, trackScreen } from "../../lib/analytics";
 import { resolveFeedGame } from "../../lib/gameCatalog";
 import { listMyMatches } from "../../lib/matchmaking";
 import { colors, radius, spacing } from "../../theme/colors";
@@ -146,7 +147,17 @@ export function BattleHistoryScreen({ onClose, onPlayMatch, onProfile }: Props) 
                   key={m.id}
                   disabled={!canSee}
                   onPress={() => {
-                    if (canSee) setViewing(m);
+                    if (canSee) {
+                      capture("battle_result_opened", {
+                        entry_point: "battle_history",
+                        duel_type: "online",
+                        match_id: m.id,
+                        game_id: m.gameKey,
+                        status: effectiveMatchStatus(m),
+                      });
+                      trackScreen("battle_result_detail");
+                      setViewing(m);
+                    }
                   }}
                   style={({ pressed }) => [
                     styles.row,

@@ -26,7 +26,7 @@ from app.infrastructure.storage.objects import get_object_storage
 from app.modules.crowd.volume import volume_state
 from app.modules.feed.ranking import FeedCursor, RankedItem, fill_page, moment_score, rotate_games
 from app.modules.feed.stock import ensure_feed_has_moments
-from app.modules.social.service import EMPTY_ENGAGEMENT, engagement_for
+from app.modules.social.service import EMPTY_ENGAGEMENT, engagement_for, game_engagement_for
 
 # Random score added per request: reshuffles moments within the same tier (interest match is +100,
 # freshness up to +50) while active-window moments (+1000) still lead.
@@ -266,7 +266,15 @@ async def build_feed(
 
     def rank_games(seed: int) -> list[RankedItem]:
         rotated = rotate_games(games, lambda g: getattr(g, "engine", None), random.Random(seed))
-        return [RankedItem(kind="mini_game", id=g.key, score=float(100 - g.sort_order)) for g in rotated]
+        return [
+            RankedItem(
+                kind="mini_game",
+                id=g.key,
+                score=float(100 - g.sort_order),
+                engine=getattr(g, "engine", None) or "",
+            )
+            for g in rotated
+        ]
 
     ordered, next_cursor = fill_page(
         rank_quizzes=lambda s: rank_format(s, "quiz"),
@@ -288,6 +296,8 @@ async def build_feed(
         }
     tag_map = await tags_for_moments(session, shown_ids)
     engagement = await engagement_for(session, shown_ids, user_id, guest_id)
+    shown_games = [i.id for i in ordered if i.kind == "mini_game"]
+    game_engagement = await game_engagement_for(session, shown_games, user_id, guest_id)
     game_map = {g.key: g for g in games}
     items: list[dict] = []
     for item in ordered:
@@ -306,7 +316,9 @@ async def build_feed(
             items.append(payload)
         else:
             g = game_map[item.id]
-            items.append(serialize_game(g))
+            payload = serialize_game(g)
+            payload["engagement"] = game_engagement.get(g.key) or dict(EMPTY_ENGAGEMENT)
+            items.append(payload)
     return {"items": items, "cursor": next_cursor.encode() if next_cursor else None}
 
 

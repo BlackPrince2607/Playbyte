@@ -11,6 +11,7 @@ export const fonts = {
 export const type: Record<string, TextStyle> = {
   hero: { fontFamily: fonts.display, fontSize: 40, lineHeight: 44, fontWeight: "700" },
   screenTitle: { fontFamily: fonts.display, fontSize: 34, lineHeight: 40, fontWeight: "700" },
+  /** Full-screen / non-feed prompts. Feed cards must use `feedCard` instead. */
   gameQuestion: { fontFamily: fonts.display, fontSize: 30, lineHeight: 38, fontWeight: "700", letterSpacing: -0.4 },
   largeScore: { fontFamily: fonts.display, fontSize: 72, lineHeight: 72, fontWeight: "700" },
   stats: { fontFamily: fonts.mono, fontSize: 24, lineHeight: 34, fontWeight: "500" },
@@ -21,3 +22,30 @@ export const type: Record<string, TextStyle> = {
   metadata: { fontFamily: fonts.body, fontSize: 12, lineHeight: 17 },
   micro: { fontFamily: fonts.bodyMedium, fontSize: 10, lineHeight: 12 },
 };
+
+/**
+ * Locked type scale for the in-feed blue card (quiz / poll / inline game).
+ * Question stays larger than option labels, including the floor used for long copy.
+ * Change sizes here only — do not hardcode fontSize on feed card surfaces.
+ */
+export const feedCard = {
+  /** Max / floor for `promptTextStyle` on feed cards. Floor stays above option size. */
+  promptMax: 24,
+  promptFloor: 19,
+  promptCompactMax: 20,
+  /** Size/weight only — always set `fontFamily` from `useLanguage().fonts` so Hindi uses Noto. */
+  prompt: {
+    fontSize: 24,
+    lineHeight: 31,
+    fontWeight: "700" as const,
+  },
+  promptCompact: { fontSize: 20, lineHeight: 26 },
+  option: { fontSize: 16, lineHeight: 22, fontWeight: "600" as const },
+  optionCompact: { fontSize: 15, lineHeight: 20 },
+  lede: { fontSize: 14, lineHeight: 20 },
+  percent: { fontSize: 14, lineHeight: 18, fontWeight: "500" as const },
+  editorialTitle: { fontSize: 14, lineHeight: 18, fontWeight: "600" as const },
+  editorialSubtitle: { fontSize: 12, lineHeight: 16, fontWeight: "500" as const },
+  choicePct: { fontSize: 24, lineHeight: 28 },
+  choicePctCompact: { fontSize: 20, lineHeight: 24 },
+} as const;

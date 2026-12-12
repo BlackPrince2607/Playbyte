@@ -14,8 +14,10 @@ from app.modules.social.service import (
     add_comment,
     delete_comment,
     engagement_for,
+    game_engagement_for,
     normalize_comment,
     record_share,
+    set_game_like,
     set_like,
 )
 
@@ -134,3 +136,22 @@ async def test_only_author_can_delete_comment() -> None:
     out = await delete_comment(session, Actor(kind="user", user_id=row.user_id), moment_id, uuid4())
     assert out == {"deleted": True, "total": 0}
     assert row.status == "deleted"
+
+
+@pytest.mark.asyncio
+async def test_game_engagement_merges_counts_and_viewer_like() -> None:
+    session = AsyncMock()
+    session.execute = AsyncMock(side_effect=[_rows([("spot", 3)]), _rows([("maze", 1)]), _rows([("spot", 2)])])
+    session.scalars = AsyncMock(return_value=["spot"])
+    out = await game_engagement_for(session, ["spot", "maze"], user_id=None, guest_id=uuid4())
+    assert out["spot"] == {"likes": 3, "shares": 0, "comments": 2, "likedByMe": True}
+    assert out["maze"] == {"likes": 0, "shares": 1, "comments": 0, "likedByMe": False}
+
+
+@pytest.mark.asyncio
+async def test_game_like_requires_enabled_game() -> None:
+    session = AsyncMock()
+    session.get = AsyncMock(return_value=SimpleNamespace(status="disabled"))
+    with pytest.raises(AppError) as exc:
+        await set_game_like(session, Actor(kind="guest", guest_id=uuid4()), "spot", liked=True)
+    assert exc.value.status_code == 404

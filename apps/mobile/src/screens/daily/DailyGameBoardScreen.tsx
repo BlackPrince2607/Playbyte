@@ -25,6 +25,7 @@ import { ScreenLoading } from "../../components/ScreenLoading";
 import { useApp } from "../../context/AppContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { fill } from "../../i18n/strings";
+import { capture } from "../../lib/analytics";
 import { canLaunchGame, resolveFeedGame } from "../../lib/gameCatalog";
 import { scoreShareBody } from "../../lib/shareMessage";
 import { shareTextMessage } from "../../lib/shareMedia";
@@ -47,6 +48,11 @@ type Props = {
   refreshNonce?: number;
   /** When true, treat as post-play result (share + next-game CTA). */
   resultMode?: boolean;
+  /** Just-finished play — keep scorecard filled until leaderboard refresh lands. */
+  pendingResult?: { score: number; durationMs?: number; rank?: number | null } | null;
+  /** After a finish, offer the next Daily challenge instead of a locked score button. */
+  nextChallengeTitle?: string | null;
+  onPlayNext?: () => void;
 };
 
 function formatAvg(entries: DailyLeaderboardEntry[]): string {
@@ -77,9 +83,11 @@ function Row({
           <Text style={[type.bodyLg, styles.name]} numberOfLines={1}>
             {entry.isYou ? "You" : entry.displayName}
           </Text>
-          <Text style={[styles.score, { color: entry.isYou ? colors.paper : colors.lime }]}>
-            {entry.score}
-          </Text>
+          <View style={[styles.scorePill, entry.isYou && styles.scorePillYou]}>
+            <Text style={[styles.score, { color: entry.isYou ? colors.pink : colors.lime }]}>
+              {entry.score}
+            </Text>
+          </View>
         </View>
         <View style={styles.statRow}>
           {streakLabel ? (
@@ -121,6 +129,9 @@ export function DailyGameBoardScreen({
   onPlay,
   refreshNonce = 0,
   resultMode = false,
+  pendingResult = null,
+  nextChallengeTitle = null,
+  onPlayNext,
 }: Props) {
   const insets = useSafeAreaInsets();
   const { t, fonts: ui } = useLanguage();
@@ -163,10 +174,34 @@ export function DailyGameBoardScreen({
 
   const locked = board?.locked === true || board?.played === true || resultMode;
   const you = board?.you ?? null;
+  const scoredYou: {
+    score: number;
+    durationMs?: number;
+    rank?: number | null;
+    shareTier?: DailyLeaderboardEntry["shareTier"];
+  } | null = you
+    ? you
+    : pendingResult
+      ? {
+          score: pendingResult.score,
+          durationMs: pendingResult.durationMs,
+          rank: pendingResult.rank ?? null,
+          shareTier: null,
+        }
+      : null;
   const avgTime = useMemo(() => formatAvg(board?.entries ?? []), [board?.entries]);
+  /** Two ranks above + you + two ranks below (clamp at board edges). */
   const visibleEntries = useMemo(() => {
     const list = board?.entries ?? [];
-    return expanded ? list : list.slice(0, 8);
+    if (!list.length || expanded) return list;
+    const youIndex = list.findIndex((e) => e.isYou);
+    if (youIndex < 0) {
+      // Not played / not on board yet — show a short top preview.
+      return list.slice(0, 5);
+    }
+    const start = Math.max(0, youIndex - 2);
+    const end = Math.min(list.length, youIndex + 3);
+    return list.slice(start, end);
   }, [board?.entries, expanded]);
   const youListed = Boolean(you && board?.entries.some((e) => e.isYou));
 
@@ -184,29 +219,49 @@ export function DailyGameBoardScreen({
       const game = await resolveFeedGame(gameKey, { title: gameTitle });
       if (!canLaunchGame(game)) {
         setError(t("dailyGameUnavailable"));
+        capture("daily_launch_failed", {
+          category_id: category.id,
+          game_id: gameKey,
+          reason: "game_unavailable",
+          entry_point: "daily_board",
+        });
         return;
       }
       onPlay(game);
     } catch {
       setError(t("dailyGameUnavailable"));
+      capture("daily_launch_failed", {
+        category_id: category.id,
+        game_id: gameKey,
+        reason: "resolve_error",
+        entry_point: "daily_board",
+      });
     } finally {
       setLaunching(false);
     }
   };
 
   const handleShare = async () => {
-    if (sharing || !you) return;
+    if (sharing || !scoredYou) return;
     setSharing(true);
     try {
-      const score = you.score;
+      const score = scoredYou.score;
       const brag =
-        you.shareTier === "top1" || you.shareTier === "top5"
-          ? fill(t(you.shareTier === "top1" ? "shareTop1" : "shareTop5"), {
+        scoredYou.shareTier === "top1" || scoredYou.shareTier === "top5"
+          ? fill(t(scoredYou.shareTier === "top1" ? "shareTop1" : "shareTop5"), {
               score,
               title: gameTitle,
-              rank: you.rank ?? "",
+              rank: scoredYou.rank ?? "",
             })
           : fill(t("sharePlain"), { score, title: gameTitle });
+      capture("share_clicked", {
+        button_location: resultMode ? "daily_result" : "daily_board",
+        share_medium: "native_share",
+        game_id: gameKey,
+        category_id: category.id,
+        rank: scoredYou.rank ?? null,
+        share_tier: scoredYou.shareTier ?? null,
+      });
       await shareTextMessage(scoreShareBody(brag));
     } catch {
       /* user cancelled or share unavailable */
@@ -216,6 +271,11 @@ export function DailyGameBoardScreen({
   };
 
   const showHelp = () => {
+    capture("daily_scorecard_help_opened", {
+      game_id: gameKey,
+      category_id: category.id,
+      result_mode: Boolean(resultMode),
+    });
     Alert.alert(t("dailyScorecard"), t("dailyScoreHelp"));
   };
 
@@ -234,7 +294,7 @@ export function DailyGameBoardScreen({
     );
   }
 
-  const showScorecard = Boolean(you || locked || resultMode);
+  const showScorecard = Boolean(scoredYou || locked || resultMode);
   const streakForYou =
     streak > 0 ? fill(t("dailyInARow"), { count: streak }) : fill(t("dailyInARow"), { count: 1 });
 
@@ -243,15 +303,15 @@ export function DailyGameBoardScreen({
       <View style={styles.header}>
         <BackLink onPress={onBack} />
         <Text style={[type.bodyLg, styles.headerTitle, { fontFamily: ui.display }]} numberOfLines={1}>
-          {category.label}
+          {gameTitle}
         </Text>
         <Pressable
           onPress={() => void handleShare()}
-          disabled={!you || sharing}
+          disabled={!scoredYou || sharing}
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel={t("shareScoreInstead")}
-          style={[styles.shareBtn, (!you || sharing) && { opacity: 0.35 }]}
+          style={[styles.shareBtn, (!scoredYou || sharing) && { opacity: 0.35 }]}
         >
           <Ionicons name="share-social-outline" size={22} color={colors.paper} />
         </Pressable>
@@ -294,28 +354,30 @@ export function DailyGameBoardScreen({
               <View style={styles.scorecardRow}>
                 <View style={styles.scoreStat}>
                   <Text style={styles.scoreStatLabel}>{t("dailyPointsScored")}</Text>
-                  <Text style={[styles.scoreStatValue, { color: colors.pink }]}>{you?.score ?? "—"}</Text>
+                  <Text style={[styles.scoreStatValue, { color: colors.pink }]}>
+                    {scoredYou?.score ?? "—"}
+                  </Text>
                 </View>
                 <View style={styles.scoreDivider} />
                 <View style={styles.scoreStat}>
                   <Text style={styles.scoreStatLabel}>{t("dailyYourRank")}</Text>
                   <Text style={[styles.scoreStatValue, { color: colors.lime }]}>
-                    {you?.rank ? `#${you.rank}` : "—"}
+                    {scoredYou?.rank ? `#${scoredYou.rank}` : "—"}
                   </Text>
-                  {you?.shareTier === "top1" || you?.shareTier === "top5" ? (
+                  {scoredYou?.shareTier === "top1" || scoredYou?.shareTier === "top5" ? (
                     <Text style={styles.tierHint}>
-                      {you.shareTier === "top1" ? t("dailyTop1") : t("dailyTop5")}
+                      {scoredYou.shareTier === "top1" ? t("dailyTop1") : t("dailyTop5")}
                     </Text>
                   ) : null}
                 </View>
                 <View style={styles.scoreDivider} />
                 <View style={styles.scoreStat}>
                   <Text style={styles.avgHint}>
-                    {t("dailyAvgTime")} {avgTime}s
+                    {t("dailyAvgTime")} {avgTime}
                   </Text>
                   <Text style={styles.scoreStatLabel}>{t("dailySolveTime")}</Text>
                   <Text style={[styles.scoreStatValue, { color: colors.pink }]}>
-                    {formatSolveTime(you?.durationMs)}
+                    {formatSolveTime(scoredYou?.durationMs)}
                   </Text>
                 </View>
               </View>
@@ -359,7 +421,7 @@ export function DailyGameBoardScreen({
             {you && !youListed && !you.hidden ? (
               <Row entry={you} streakLabel={streakForYou} progressLabel={yourProgress} />
             ) : null}
-            {(board.entries?.length ?? 0) > 8 ? (
+            {(board.entries?.length ?? 0) > visibleEntries.length || expanded ? (
               <Pressable
                 onPress={() => setExpanded((v) => !v)}
                 style={styles.seeAll}
@@ -380,7 +442,23 @@ export function DailyGameBoardScreen({
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        {locked ? (
+        {(resultMode || locked) && nextChallengeTitle && onPlayNext ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={onPlayNext}
+            style={({ pressed }) => [
+              styles.playCta,
+              pressed && { opacity: 0.92, transform: [{ scale: 0.98 }] },
+            ]}
+          >
+            <View style={styles.ctaIcon}>
+              <Ionicons name="flash" size={16} color={colors.paper} />
+            </View>
+            <Text style={[type.button, { color: colors.paper, fontFamily: ui.bodyBold, fontSize: 16 }]}>
+              {t("dailyPlay")} {nextChallengeTitle}
+            </Text>
+          </Pressable>
+        ) : locked ? (
           <View style={styles.lockedBtn}>
             <Ionicons name="lock-closed" size={18} color={colors.lilac} />
             <Text style={[type.button, { color: colors.lilac, fontFamily: ui.bodyBold }]}>
@@ -398,6 +476,9 @@ export function DailyGameBoardScreen({
               pressed && { opacity: 0.92, transform: [{ scale: 0.98 }] },
             ]}
           >
+            <View style={styles.ctaIcon}>
+              <Ionicons name={category.icon} size={16} color={colors.paper} />
+            </View>
             <Text style={[type.button, { color: colors.paper, fontFamily: ui.bodyBold, fontSize: 16 }]}>
               {launching ? "…" : `${t("dailyPlay")} ${gameTitle}`}
             </Text>
@@ -522,10 +603,18 @@ const styles = StyleSheet.create({
   rowMain: { flex: 1, gap: 4 },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   name: { color: colors.paper, fontSize: 15, flex: 1 },
-  score: { fontFamily: fonts.mono, fontSize: 16, minWidth: 28, textAlign: "right" },
-  statRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 },
-  statChip: { flexDirection: "row", alignItems: "center", gap: 3 },
-  statChipText: { color: colors.lilac, fontSize: 11, fontFamily: fonts.body },
+  score: { fontFamily: fonts.mono, fontSize: 14, minWidth: 24, textAlign: "center" },
+  scorePill: {
+    minWidth: 36,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: "rgba(198,255,61,0.12)",
+    alignItems: "center",
+  },
+  scorePillYou: {
+    backgroundColor: "rgba(255,77,141,0.16)",
+  },
   seeAll: {
     flexDirection: "row",
     alignItems: "center",
@@ -533,6 +622,9 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingVertical: 8,
   },
+  statRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 },
+  statChip: { flexDirection: "row", alignItems: "center", gap: 3 },
+  statChipText: { color: colors.lilac, fontSize: 11, fontFamily: fonts.body },
   homeLink: { alignItems: "center", paddingVertical: 10 },
   footer: {
     position: "absolute",

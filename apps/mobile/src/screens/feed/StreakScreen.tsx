@@ -47,6 +47,11 @@ export function StreakScreen({ onBack }: Props) {
     setBuyingFreeze(true);
     setFreezeError("");
     const cost = wallet.freezeCost;
+    capture("streak_freeze_purchase_started", {
+      coin_cost: cost,
+      balance_before: wallet.balance,
+      streak_count: streak,
+    });
     try {
       const next = await buyFreeze(freezeKey.current);
       applyWallet(next);
@@ -57,6 +62,12 @@ export function StreakScreen({ onBack }: Props) {
       });
       freezeKey.current = `freeze-${Date.now()}`;
     } catch (e) {
+      capture("streak_freeze_purchase_failed", {
+        coin_cost: cost,
+        balance_before: wallet.balance,
+        streak_count: streak,
+        error_code: isApiError(e) ? e.code : "unknown",
+      });
       setFreezeError(isApiError(e) ? e.userMessage : t("couldNotBuyFreeze"));
     } finally {
       setBuyingFreeze(false);

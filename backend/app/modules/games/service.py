@@ -148,9 +148,9 @@ async def submit_play(
         meta["summary"] = summary
 
     if daily and actor.user_id:
-        from app.modules.leaderboard.daily import utc_day_start, viewer_daily_play
+        from app.modules.leaderboard.daily import daily_day_start, viewer_daily_play
 
-        existing_daily = await viewer_daily_play(session, game_key, actor.user_id, utc_day_start())
+        existing_daily = await viewer_daily_play(session, game_key, actor.user_id, daily_day_start())
         if existing_daily is not None:
             # Idempotent retry of the same play should still succeed below via idempotency_key.
             if not idempotency_key or existing_daily.idempotency_key != idempotency_key:

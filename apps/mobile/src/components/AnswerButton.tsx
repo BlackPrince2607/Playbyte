@@ -8,9 +8,10 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
+import { useLanguage } from "../context/LanguageContext";
 import { prefersReducedMotion } from "../game/ui/feedback";
 import { colors, radius, spacing } from "../theme/colors";
-import { fonts, type } from "../theme/typography";
+import { feedCard, fonts, type } from "../theme/typography";
 
 type Props = {
   label?: string | null;
@@ -43,6 +44,7 @@ export function AnswerButton({
   tile,
   compact,
 }: Props) {
+  const { fonts: ui } = useLanguage();
   const fillColor = incorrect ? colors.pinkFill : selected || correct ? colors.limeFill : colors.pinkFill;
   const borderSelected = (selected && !incorrect) || correct;
   const scale = useSharedValue(1);
@@ -71,7 +73,9 @@ export function AnswerButton({
   const showPercent = percent != null;
   const labelText = `${emoji ? `${emoji} ` : ""}${label ?? ""}`.trim();
   // Always keep a results strip for image tiles so % / ✓ never get clipped under the square meme.
+  // Keep a non-empty Text child so RN layout stays stable when displayCopy strips wrong-script labels.
   const showMetaRow = Boolean(labelText) || showCheck || showPercent || showRadio;
+  const visibleLabel = labelText || " ";
 
   return (
     <Pressable
@@ -119,18 +123,18 @@ export function AnswerButton({
             <Text
               style={[
                 tile ? type.bodyLg : styles.optionLabel,
-                compact && styles.labelCompact,
-                { fontFamily: fonts.bodyBold },
+                compact && feedCard.optionCompact,
+                { fontFamily: ui.bodyBold },
               ]}
               numberOfLines={2}
               ellipsizeMode="tail"
             >
-              {labelText}
+              {visibleLabel}
             </Text>
             <View style={styles.trailing}>
               {showCheck && !showRadio ? <Text style={styles.check}>✓</Text> : null}
               {showPercent ? (
-                <Text style={[type.statsSm, { color: colors.lime, fontFamily: fonts.mono }]}>{percent}%</Text>
+                <Text style={[feedCard.percent, { color: colors.lime, fontFamily: fonts.mono }]}>{percent}%</Text>
               ) : null}
               {showRadio ? <View style={[styles.radio, borderSelected && styles.radioOn]} /> : null}
             </View>
@@ -148,14 +152,14 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: "rgba(245, 240, 255, 0.14)",
     borderRadius: 16,
-    paddingVertical: 20,
-    paddingHorizontal: 24,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
     overflow: "hidden",
-    minHeight: 64,
+    minHeight: 56,
     flexShrink: 0,
     justifyContent: "center",
   },
-  compact: { paddingVertical: 16, minHeight: 56, paddingHorizontal: 18 },
+  compact: { paddingVertical: 12, minHeight: 48, paddingHorizontal: 16 },
   tile: {
     flex: 1,
     marginBottom: 0,
@@ -207,17 +211,14 @@ const styles = StyleSheet.create({
   optionLabel: {
     color: colors.paper,
     flex: 1,
-    fontSize: 18,
-    lineHeight: 24,
-    fontWeight: "600",
+    ...feedCard.option,
   },
-  labelCompact: { fontSize: 16, lineHeight: 22 },
   trailing: { flexDirection: "row", alignItems: "center", gap: 6 },
-  check: { color: colors.lime, fontSize: 18, fontWeight: "700" },
+  check: { color: colors.lime, fontSize: feedCard.option.fontSize, fontWeight: "700" },
   radio: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     borderWidth: 2,
     borderColor: "rgba(255,255,255,0.25)",
     backgroundColor: "transparent",

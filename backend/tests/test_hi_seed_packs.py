@@ -69,5 +69,8 @@ def test_word_group_keeps_latin_members_for_word_search() -> None:
     assert not errs
     fruits = next(i for i in items if i["id"] == "wg.fruits.hi")
     assert any("\u0900" <= c <= "\u097F" for c in (fruits["answer"] or ""))
+    # Devanagari labels for UI; latinMembers feed the Latin letter grid.
     members = fruits["attributes"]["members"]
-    assert all(isinstance(m, str) and m.isascii() for m in members)
+    assert any(isinstance(m, str) and any("\u0900" <= c <= "\u097F" for c in m) for m in members)
+    latin = fruits["attributes"]["latinMembers"]
+    assert all(isinstance(m, str) and m.isascii() for m in latin)

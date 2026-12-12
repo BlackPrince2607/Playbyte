@@ -1,10 +1,10 @@
 {
-  "$comment": "Limits in bytes for `node scripts/size-report.mjs --check`. Baseline and rationale: docs/game-sdk/size-baseline.md",
+  "$comment": "Limits in bytes for `node scripts/size-report.mjs --check`. Baseline and rationale: docs/game-sdk/size-baseline.md. Spot-pair JPGs are bundled on purpose for offline play.",
   "limits": {
-    "jsBundleBytes": 8388608,
-    "assetBytes": 3145728,
+    "jsBundleBytes": 9437184,
+    "assetBytes": 6291456,
     "fontCount": 9,
-    "imageBytes": 307200,
+    "imageBytes": 3670016,
     "audioBytes": 614400
   }
 }

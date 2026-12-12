@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type DailyLeaderboardSummary, type FeedGame } from "../../api";
+import { capture, trackScreen } from "../../lib/analytics";
 import {
   pickDailyGameKeyForCategory,
   resolveDailyCategoryGame,
@@ -51,6 +52,17 @@ function categoryForGame(gameKey: string, categoryId?: string): BattleCategory {
   return hit ?? DAILY_CATEGORIES[0]!;
 }
 
+function dailyScreenName(step: Step): string {
+  switch (step.name) {
+    case "home":
+      return "daily_home";
+    case "categories":
+      return "daily_categories";
+    case "board":
+      return "daily_game_board";
+  }
+}
+
 export function DailyCompeteFlow({
   signedIn,
   onSignIn,
@@ -61,6 +73,10 @@ export function DailyCompeteFlow({
 }: Props) {
   const [step, setStep] = useState<Step>({ name: "home" });
   const [homeLaunching, setHomeLaunching] = useState(false);
+
+  useEffect(() => {
+    trackScreen(dailyScreenName(step));
+  }, [step]);
 
   useEffect(() => {
     if (!focusRequest) return;
@@ -89,8 +105,22 @@ export function DailyCompeteFlow({
 
   const selectCategory = async (category: BattleCategory, from: "home" | "categories") => {
     if (homeLaunching) return;
+    const entryPoint = from === "home" ? "daily_home" : "daily_categories";
     const gameKey = pickDailyGameKeyForCategory(category);
-    if (!gameKey) return;
+    capture("daily_category_selected", {
+      category_id: category.id,
+      game_id: gameKey ?? null,
+      entry_point: entryPoint,
+    });
+    if (!gameKey) {
+      capture("daily_category_resolved", {
+        category_id: category.id,
+        destination: "board",
+        reason: "game_unavailable",
+        entry_point: entryPoint,
+      });
+      return;
+    }
 
     setHomeLaunching(true);
     try {
@@ -106,15 +136,42 @@ export function DailyCompeteFlow({
       }
 
       if (played) {
+        capture("daily_category_resolved", {
+          category_id: category.id,
+          game_id: gameKey,
+          destination: "board",
+          reason: "already_played",
+          entry_point: entryPoint,
+        });
         openBoard(category, gameKey, category.label, from);
         return;
       }
 
       const game = await resolveDailyCategoryGame(category);
       if (!game) {
+        capture("daily_category_resolved", {
+          category_id: category.id,
+          game_id: gameKey,
+          destination: "board",
+          reason: "game_unavailable",
+          entry_point: entryPoint,
+        });
+        capture("daily_launch_failed", {
+          category_id: category.id,
+          game_id: gameKey,
+          reason: "game_unavailable",
+          entry_point: entryPoint,
+        });
         openBoard(category, gameKey, category.label, from);
         return;
       }
+      capture("daily_category_resolved", {
+        category_id: category.id,
+        game_id: game.key,
+        destination: "play",
+        reason: "unplayed",
+        entry_point: entryPoint,
+      });
       onPlayDaily(game);
     } finally {
       setHomeLaunching(false);
@@ -129,12 +186,46 @@ export function DailyCompeteFlow({
         category={step.category}
         signedIn={signedIn}
         onSignIn={onSignIn}
-        onBack={() =>
-          setStep(step.from === "home" ? { name: "home" } : { name: "categories" })
-        }
-        onBackHome={() => setStep({ name: "home" })}
+        onBack={() => {
+          capture("result_action_clicked", {
+            action: "back",
+            source: "daily",
+            destination: step.from === "home" ? "daily_home" : "daily_categories",
+            game_id: step.gameKey,
+            category_id: step.category.id,
+          });
+          setStep(step.from === "home" ? { name: "home" } : { name: "categories" });
+        }}
+        onBackHome={() => {
+          capture("result_action_clicked", {
+            action: "back_home",
+            source: "daily",
+            destination: "daily_home",
+            game_id: step.gameKey,
+            category_id: step.category.id,
+          });
+          setStep({ name: "home" });
+        }}
         onProfile={onProfile}
-        onPlay={onPlayDaily}
+        onPlay={(game) => {
+          capture("daily_play_clicked", {
+            category_id: step.category.id,
+            game_id: game.key,
+            entry_point: "daily_board",
+          });
+          onPlayDaily(game);
+        }}
+        nextChallengeTitle={
+          DAILY_CATEGORIES[
+            (Math.max(DAILY_CATEGORIES.findIndex((c) => c.id === step.category.id), 0) + 1) %
+              DAILY_CATEGORIES.length
+          ]!.label
+        }
+        onPlayNext={() => {
+          const idx = DAILY_CATEGORIES.findIndex((c) => c.id === step.category.id);
+          const next = DAILY_CATEGORIES[(Math.max(idx, 0) + 1) % DAILY_CATEGORIES.length]!;
+          void selectCategory(next, step.from);
+        }}
         refreshNonce={refreshNonce}
       />
     );
@@ -144,10 +235,28 @@ export function DailyCompeteFlow({
     return (
       <DailyCategoriesScreen
         onBack={() => setStep({ name: "home" })}
-        onPlay={(game) => onPlayDaily(game)}
-        onOpenLeaderboard={(category, gameKey, gameTitle) =>
-          openBoard(category, gameKey, gameTitle, "categories")
-        }
+        onPlay={(game) => {
+          capture("daily_play_clicked", {
+            game_id: game.key,
+            entry_point: "daily_categories",
+          });
+          onPlayDaily(game);
+        }}
+        onOpenLeaderboard={(category, gameKey, gameTitle) => {
+          capture("daily_category_selected", {
+            category_id: category.id,
+            game_id: gameKey,
+            entry_point: "daily_categories",
+          });
+          capture("daily_category_resolved", {
+            category_id: category.id,
+            game_id: gameKey,
+            destination: "board",
+            reason: "already_played",
+            entry_point: "daily_categories",
+          });
+          openBoard(category, gameKey, gameTitle, "categories");
+        }}
         refreshNonce={refreshNonce}
       />
     );
@@ -158,7 +267,13 @@ export function DailyCompeteFlow({
       signedIn={signedIn}
       onSignIn={onSignIn}
       onProfile={onProfile}
-      onEnterArena={() => setStep({ name: "categories" })}
+      onEnterArena={() => {
+        capture("daily_arena_entered", {
+          entry_point: "daily_home",
+          is_signed_in: signedIn,
+        });
+        setStep({ name: "categories" });
+      }}
       onOpenCategory={(category) => void selectCategory(category, "home")}
       refreshNonce={refreshNonce}
     />

@@ -8,7 +8,7 @@ import { colors, radius, spacing } from "../../../../theme/colors";
 import { fonts, type } from "../../../../theme/typography";
 import { feedback } from "../../../ui/feedback";
 import { HintBar } from "../../../ui/kit";
-import type { EngineViewProps } from "../../../ui/types";
+import { feedCanAct, type EngineViewProps } from "../../../ui/types";
 import type { MazeAction, MazeState } from "../logic/engine";
 import { DIR_BIT, Dir, E, N, S, W, neighbour, open, xy } from "../logic/maze";
 
@@ -51,10 +51,11 @@ export function MazeView({
   requestHint,
   compact,
   hideHints,
+  allowReadyAnswer,
 }: EngineViewProps<MazeState, MazeAction>) {
   const { language } = useLanguage();
   const [board, setBoard] = useState(0);
-  const playing = snapshot.status === "playing" && !state.roundOver;
+  const playing = feedCanAct(snapshot.status, allowReadyAnswer) && !state.roundOver;
   const size = state.size;
   const cell = size ? board / size : 0;
   const posRef = useRef(state.pos);

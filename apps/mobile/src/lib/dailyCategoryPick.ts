@@ -1,10 +1,11 @@
 import type { FeedGame } from "../api";
 import type { BattleCategory } from "../screens/battle/categories";
+import { dailyDayKey } from "../screens/daily/countdown";
 import { canLaunchGame, resolveFeedGame } from "./gameCatalog";
 
-/** UTC calendar day — matches Daily Arena reset. */
+/** Shared Daily Arena calendar day — midnight Asia/Kolkata. */
 export function utcDayKey(now = new Date()): string {
-  return now.toISOString().slice(0, 10);
+  return dailyDayKey(now.getTime());
 }
 
 /** Stable hash so every user gets the same daily pick. */
@@ -14,7 +15,7 @@ function dayHash(input: string): number {
   return h;
 }
 
-/** One game key per category for the UTC day (same for every player). */
+/** One game key per category for the Daily Arena day (same for every player). */
 export function pickDailyGameKeyForCategory(
   category: Pick<BattleCategory, "id" | "gameKeys">,
   day = utcDayKey(),

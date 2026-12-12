@@ -3,11 +3,12 @@ import { LayoutChangeEvent, ScrollView, Text, View, useWindowDimensions } from "
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useLanguage } from "../../../../context/LanguageContext";
 import { localizeChrome } from "../../../../i18n/chrome";
+import { promptMinFontScale, promptTextStyle } from "../../../../lib/promptSize";
 import { colors, spacing } from "../../../../theme/colors";
-import { type } from "../../../../theme/typography";
+import { feedCard, type } from "../../../../theme/typography";
 import { GridTile, HintBar, TileState } from "../../../ui/kit";
 import { useShake } from "../../../ui/motion";
-import type { EngineViewProps } from "../../../ui/types";
+import { feedCanAct, type EngineViewProps } from "../../../ui/types";
 import type { QuizAction, QuizState } from "../../quiz/logic/types";
 
 const columnsFor = (n: number, textual: boolean) => (n <= 4 ? 2 : n <= 6 ? (textual ? 2 : 3) : n <= 9 ? 3 : 4);
@@ -20,8 +21,9 @@ export function OddGridView({
   snapshot,
   compact,
   hideHints,
+  allowReadyAnswer,
 }: EngineViewProps<QuizState, QuizAction>) {
-  const { language } = useLanguage();
+  const { language, fonts: ui } = useLanguage();
   const { width: windowW } = useWindowDimensions();
   const [hostW, setHostW] = useState(0);
   const q = state.q;
@@ -52,10 +54,22 @@ export function OddGridView({
     if (next > 0 && Math.abs(next - hostW) > 1) setHostW(next);
   };
 
+  const prompt = localizeChrome(q.prompt, language);
   const body = (
     <>
-      <Text style={[type.bodyLg, { color: colors.lilac, textAlign: "center" }]} accessibilityRole="header">
-        {localizeChrome(q.prompt, language)}
+      <Text
+        style={[
+          feedCard.prompt,
+          compact && feedCard.promptCompact,
+          promptTextStyle(prompt, { compact: Boolean(compact), crowded: q.options.length > 4 }),
+          { color: colors.paper, textAlign: "center", fontFamily: ui.display },
+        ]}
+        accessibilityRole="header"
+        numberOfLines={compact ? 3 : 4}
+        adjustsFontSizeToFit
+        minimumFontScale={promptMinFontScale(Boolean(compact))}
+      >
+        {prompt || " "}
       </Text>
       {q.clues.slice(1, state.revealed).map((c) => (
         <Animated.Text key={c.value} entering={FadeIn} style={[type.bodySm, { color: colors.paper, textAlign: "center" }]}>
@@ -72,7 +86,7 @@ export function OddGridView({
             emoji={o.emoji}
             alt={o.alt}
             state={tileState(o.id)}
-            disabled={!!answered || snapshot.status !== "playing"}
+            disabled={!!answered || !feedCanAct(snapshot.status, allowReadyAnswer)}
             onPress={() => dispatch({ type: "answer", optionId: o.id })}
           />
         ))}

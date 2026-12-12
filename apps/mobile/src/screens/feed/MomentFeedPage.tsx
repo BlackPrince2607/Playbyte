@@ -14,18 +14,20 @@ import { useAuth } from "../../context/AuthContext";
 import { displayCopy } from "../../lib/displayLang";
 import { scoreLocalVote } from "../../lib/localResponses";
 import { momentStatus, pairUp } from "../../lib/momentCard";
-import { promptTextStyle } from "../../lib/promptSize";
+import { promptMinFontScale, promptTextStyle } from "../../lib/promptSize";
 import { seededCount, withSeededCrowd } from "../../lib/seededEngagement";
 import { recordShare, setLike } from "../../lib/social";
 import { ensureLocalShareUri } from "../../lib/shareLocalFile";
 import { shareImageWithMessage, shareTextMessage } from "../../lib/shareMedia";
-import { momentShareBody } from "../../lib/shareMessage";
+import { momentShareCaption } from "../../lib/shareMessage";
+import { useSharePoster } from "../../lib/useSharePoster";
+import type { SharePosterSpec } from "../../components/SharePoster";
 import { useMountedRef } from "../../lib/useMounted";
 import { useLanguage } from "../../context/LanguageContext";
 import { categoryName } from "../../i18n/categories";
 import { capture } from "../../lib/analytics";
 import { colors, radius, spacing } from "../../theme/colors";
-import { type } from "../../theme/typography";
+import { feedCard } from "../../theme/typography";
 
 const POLL_MS = 3000;
 const PROMPT_LINES = 5;
@@ -55,6 +57,7 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
   const [sharing, setSharing] = useState(false);
   const [pendingOptionId, setPendingOptionId] = useState<string | null>(null);
   const shareInflight = useRef(false);
+  const { captureShareCard, sharePoster } = useSharePoster();
   const answered = Boolean(local.myOptionId);
   const picking = Boolean(pendingOptionId);
   // Polls reveal immediately; quizzes keep pending until correct/wrong can paint together.
@@ -167,11 +170,23 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
             correctOptionId: snap.correctOptionId,
           },
         }));
+        capture("moment_quiz_answered", {
+          moment_id: item.id,
+          category: local.category?.slug ?? null,
+          is_correct: snap.correctOptionId ? optionId === snap.correctOptionId : null,
+          outcome: "answered",
+        });
         if (!snap.correctOptionId) return;
         setPendingOptionId(null);
         return;
       }
       setLocal((prev) => scoreLocalVote(prev, optionId));
+      capture("moment_quiz_answered", {
+        moment_id: item.id,
+        category: local.category?.slug ?? null,
+        is_correct: null,
+        outcome: "answered_optimistic",
+      });
       if (!outcome.ok) void respond(item.id, optionId);
       // Still wait for the correct option (silent poll clears pending).
       return;
@@ -197,6 +212,7 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
     try {
       const res = await setLike(item.id, next);
       updateEngagement(item.id, { likedByMe: res.liked, likes: res.likes });
+      capture("moment_like_changed", { moment_id: item.id, liked: res.liked });
     } catch {
       updateEngagement(item.id, before);
     } finally {
@@ -209,6 +225,43 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
     [item.id, updateEngagement],
   );
 
+  function momentShareSpec(): SharePosterSpec {
+    const promptText = displayCopy(local.prompt, language) || local.prompt;
+    const quiz = Boolean(isTriviaTag || isQuizTag || isQuiz);
+    const chip = isTriviaTag ? t("triviaTag") : isQuizTag || isQuiz ? t("quizTag") : t("pollTag");
+    const mine = local.options.find((o) => o.id === local.myOptionId);
+    const lede = showResults
+      ? displayCopy(mine?.label, language) || t("selected")
+      : quiz
+        ? t("pickQuizAnswer")
+        : t("pickPollAnswer");
+    const correctId = local.result?.correctOptionId;
+    return {
+      kind: "moment",
+      prompt: promptText,
+      promptImageUrl: local.promptImageUrl,
+      chip,
+      chipTone: quiz ? "quiz" : "poll",
+      lede,
+      answered: showResults,
+      footer: t("shareMoment"),
+      options: local.options.map((o) => {
+        const count = crowd.optionCounts[o.id] ?? 0;
+        const isCorrect = Boolean(correctId) && correctId === o.id;
+        const isMine = local.myOptionId === o.id;
+        return {
+          id: o.id,
+          label: displayCopy(o.label, language),
+          imageUrl: o.imageUrl,
+          percent: showResults && total > 0 ? Math.round((count / total) * 100) : undefined,
+          selected: showResults && isMine,
+          correct: showResults && quiz && isCorrect,
+          incorrect: showResults && quiz && isMine && !isCorrect,
+        };
+      }),
+    };
+  }
+
   async function handleShare() {
     if (shareInflight.current || sharing) return;
     capture("share_clicked", {
@@ -219,16 +272,30 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
     shareInflight.current = true;
     setSharing(true);
     setShareError("");
-    const message = momentShareBody(t("shareMoment"));
+    const prompt = displayCopy(local.prompt, language);
+    const message = momentShareCaption(prompt, t("shareMoment"));
+    const spec = momentShareSpec();
     try {
-      const card = await api<ShareCardResponse>(`/v1/moments/${item.id}/share-card`, { method: "POST" });
-      const localUri = await ensureLocalShareUri(card.assetUrl, `moment-${item.id}.png`);
-      // Always send caption + Play Store link with the card (never image-only).
-      await shareImageWithMessage({
-        uri: localUri,
-        message,
-        mimeType: "image/png",
-      });
+      let localUri: string | null = null;
+      try {
+        localUri = await captureShareCard(spec, `moment-${item.id}.png`);
+      } catch {
+        localUri = null;
+      }
+      if (!localUri && answered) {
+        const card = await api<ShareCardResponse>(`/v1/moments/${item.id}/share-card`, { method: "POST" });
+        localUri = await ensureLocalShareUri(card.assetUrl, `moment-${item.id}.png`);
+      }
+      if (localUri) {
+        // Always send caption + Play Store link with the card (never image-only).
+        await shareImageWithMessage({
+          uri: localUri,
+          message,
+          mimeType: "image/png",
+        });
+      } else {
+        await shareTextMessage(message);
+      }
       recordShare(item.id)
         .then((r) => updateEngagement(item.id, { shares: r.shares }))
         .catch(() => {});
@@ -375,24 +442,24 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
                 />
               ) : null}
               <Text
-                style={[type.gameQuestion, styles.prompt, promptStyle, { fontFamily: ui.display }]}
+                style={[feedCard.prompt, styles.prompt, promptStyle, { fontFamily: ui.display }]}
                 numberOfLines={PROMPT_LINES}
                 adjustsFontSizeToFit
-                minimumFontScale={0.85}
+                minimumFontScale={promptMinFontScale()}
               >
-                {prompt}
+                {prompt || " "}
               </Text>
               <View style={styles.status}>
                 {status ? (
                   <Text
-                    style={[styles.statusText, { color: STATUS_COLOR[status.tone], fontFamily: ui.body }]}
+                    style={[feedCard.lede, styles.statusText, { color: STATUS_COLOR[status.tone], fontFamily: ui.body }]}
                     numberOfLines={2}
                     accessibilityRole={status.tone === "error" ? "alert" : undefined}
                   >
                     {status.text}
                   </Text>
                 ) : (
-                  <Text style={[styles.lede, { fontFamily: ui.body }]} numberOfLines={2}>
+                  <Text style={[feedCard.lede, styles.lede, { fontFamily: ui.body }]} numberOfLines={2}>
                     {isQuiz ? t("pickQuizAnswer") : t("pickPollAnswer")}
                   </Text>
                 )}
@@ -427,7 +494,14 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
           liked={engagement.likedByMe}
           onToggleLike={() => void toggleLike()}
           comments={engagement.comments}
-          onComments={() => setCommentsOpen(true)}
+          onComments={() => {
+            capture("moment_comments_opened", {
+              moment_id: item.id,
+              comment_count: engagement.comments,
+              is_signed_in: isSignedIn,
+            });
+            setCommentsOpen(true);
+          }}
           shares={seededCount(item.id, "shares") + engagement.shares}
           onShare={() => void handleShare()}
           shareDisabled={sharing}
@@ -476,6 +550,7 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
           onSignIn={onSignIn}
           onTotalChange={onCommentTotal}
         />
+        {sharePoster}
         <FriendPickerModal
           visible={pickerOpen}
           friends={friends}
@@ -485,6 +560,11 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
           onSelect={(f) => {
             setPickerOpen(false);
             capture("friend_challenge_prompt_clicked", { source: "moment_action_rail", moment_id: item.id });
+            capture("friend_challenge_clicked", {
+              entry_point: "moment_action_rail",
+              is_signed_in: isSignedIn,
+              moment_id: item.id,
+            });
             onChallengeFriend?.(f.userId);
           }}
         />
@@ -561,7 +641,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   // Prefer shrinking the image / answer list over clipping the question text.
-  promptBlock: { flexShrink: 0, marginBottom: 24 },
+  promptBlock: { flexShrink: 0, marginBottom: 16 },
   promptImage: {
     width: "100%",
     height: 160,
@@ -572,19 +652,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.ink,
   },
   promptImageCompact: { height: 110 },
-  prompt: { color: colors.paper, textAlign: "center", marginBottom: 12, flexShrink: 0 },
+  prompt: { color: colors.paper, textAlign: "center", marginBottom: 8, flexShrink: 0 },
   lede: {
     color: colors.lilac,
     textAlign: "center",
-    fontSize: 16,
-    lineHeight: 24,
   },
-  status: { minHeight: 28, justifyContent: "center", flexShrink: 0 },
-  statusText: { textAlign: "center", fontSize: 16, lineHeight: 24 },
-  grid: { flexGrow: 1, flexShrink: 1, minHeight: 0, gap: 14, justifyContent: "center" },
+  status: { minHeight: 24, justifyContent: "center", flexShrink: 0 },
+  statusText: { textAlign: "center" },
+  grid: { flexGrow: 1, flexShrink: 1, minHeight: 0, gap: 12, justifyContent: "center" },
   gridRow: { flexDirection: "row", gap: spacing.sm, minHeight: 140, alignItems: "stretch" },
   gridSpacer: { flex: 1 },
-  list: { flexGrow: 0, flexShrink: 1, minHeight: 0, gap: 12 },
+  list: { flexGrow: 0, flexShrink: 1, minHeight: 0, gap: 10 },
   editorial: {
     flexDirection: "row",
     alignItems: "center",
@@ -615,6 +693,6 @@ const styles = StyleSheet.create({
     borderColor: "rgba(198,255,61,0.28)",
   },
   editorialCopy: { flex: 1, minWidth: 0, gap: 2 },
-  editorialTitle: { color: colors.paper, fontSize: 14, lineHeight: 18, fontWeight: "600" },
-  editorialSubtitle: { color: colors.lilac, fontSize: 12, lineHeight: 16, fontWeight: "500" },
+  editorialTitle: { color: colors.paper, ...feedCard.editorialTitle },
+  editorialSubtitle: { color: colors.lilac, ...feedCard.editorialSubtitle },
 });

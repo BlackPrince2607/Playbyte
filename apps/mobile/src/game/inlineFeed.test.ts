@@ -26,25 +26,27 @@ describe("isInlineFeedGame", () => {
       "word_search",
       "maze",
       "connect_dots",
+      "tap",
+      "tap_dont_tap",
+      "lane_dash",
     ]) {
       assert.equal(isInlineFeedGame(card({ engine })), true, engine);
       assert.ok(INLINE_FEED_ENGINES.has(engine));
     }
   });
 
-  it("excludes arcade engines", () => {
-    for (const engine of ["tap", "tap_dont_tap", "lane_dash"]) {
-      assert.equal(isInlineFeedGame(card({ engine })), false, engine);
-    }
-  });
-
   it("reads engine from config when top-level is missing", () => {
     assert.equal(isInlineFeedGame(card({ config: { engine: "memory" } })), true);
-    assert.equal(isInlineFeedGame(card({ config: { engine: "lane_dash" } })), false);
+    assert.equal(isInlineFeedGame(card({ config: { engine: "lane_dash" } })), true);
   });
 
   it("returns false without an engine", () => {
     assert.equal(isInlineFeedGame(card()), false);
     assert.equal(feedEngineId(card()), undefined);
+  });
+
+  it("treats retired feed keys as their replacement engine", () => {
+    assert.equal(isInlineFeedGame({ ...card(), key: "frenzy_tap" }), true);
+    assert.equal(feedEngineId({ ...card(), key: "frenzy_tap" }), "tap");
   });
 });

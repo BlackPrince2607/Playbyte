@@ -27,25 +27,37 @@ export function TapView(props: EngineViewProps<TapState, TapAction>) {
   return props.state.mode === "reaction" ? <ReactionField {...props} /> : <TargetField {...props} />;
 }
 
+function canAct(snapshot: EngineViewProps<TapState, TapAction>["snapshot"], allowReadyAnswer?: boolean) {
+  return snapshot.status === "playing" || (!!allowReadyAnswer && snapshot.status === "ready");
+}
+
+/** Opening frame: first target is already on the card while the clock is still paused. */
+function previewNow(state: TapState, clockNow: number) {
+  if (!state.targets.length) return clockNow;
+  return Math.max(clockNow, Math.min(...state.targets.map((t) => t.at)));
+}
+
 // ---------------------------------------------------------------------------------------------
 // Rush / moles
 // ---------------------------------------------------------------------------------------------
 
-function TargetField({ state, dispatch, snapshot, now }: EngineViewProps<TapState, TapAction>) {
+function TargetField({ state, dispatch, snapshot, now, allowReadyAnswer, previewFrozen }: EngineViewProps<TapState, TapAction>) {
   const [size, setSize] = useState<Size>({ w: 0, h: 0 });
-  const playing = snapshot.status === "playing";
-  const t = useClock(now, playing, 50);
+  const acting = canAct(snapshot, allowReadyAnswer);
+  const frozen = !!previewFrozen || (snapshot.status === "ready" && !!allowReadyAnswer);
+  const clockNow = useClock(now, acting && !frozen, 50);
+  const t = frozen ? previewNow(state, clockNow) : clockNow;
   const visible = size.w ? visibleTargets(state.targets, state.done, t) : [];
   const short = Math.min(size.w, size.h);
 
   const onLayout = (e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
   const onHit = useCallback(
     (tg: TapTarget) => {
-      if (!playing) return;
+      if (!acting) return;
       feedback(tg.kind === "decoy" ? "error" : "tap");
       dispatch({ type: "tap", id: tg.id });
     },
-    [playing, dispatch],
+    [acting, dispatch],
   );
 
   return (
@@ -55,7 +67,7 @@ function TargetField({ state, dispatch, snapshot, now }: EngineViewProps<TapStat
         style={styles.field}
         onLayout={onLayout}
         onPressIn={() => {
-          if (!playing) return;
+          if (!acting) return;
           dispatch({ type: "tap", id: null });
         }}
         accessibilityLabel="Playfield. Tap targets as they appear."
@@ -200,10 +212,10 @@ function RoundCard({ state }: { state: TapState }) {
 
 const CUE_MS = 350;
 
-function ReactionField({ state, dispatch, snapshot, now }: EngineViewProps<TapState, TapAction>) {
+function ReactionField({ state, dispatch, snapshot, now, allowReadyAnswer }: EngineViewProps<TapState, TapAction>) {
   const { language } = useLanguage();
-  const playing = snapshot.status === "playing";
-  const t = useClock(now, playing, 0);
+  const playing = canAct(snapshot, allowReadyAnswer);
+  const t = useClock(now, snapshot.status === "playing", 0);
   const go = state.goAt !== null && t >= state.goAt;
   const cue = !go && state.cueAt !== null && t >= state.cueAt && t < state.cueAt + CUE_MS;
 

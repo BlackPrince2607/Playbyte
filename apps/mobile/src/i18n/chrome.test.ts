@@ -19,5 +19,7 @@ describe("localizeChrome", () => {
     assert.equal(localizeChrome("Moves", "hi"), "चालें");
     assert.equal(localizeChrome("Steps", "hi"), "स्टेप्स");
     assert.equal(localizeChrome("Best route", "hi"), "बेस्ट रूट");
+    assert.equal(localizeChrome("Fake", "hi"), "फेक");
+    assert.equal(localizeChrome("Fact", "hi"), "फैक्ट");
   });
 });

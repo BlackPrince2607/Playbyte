@@ -94,6 +94,11 @@ export interface GameEngine<S, A, P = unknown> {
   reduce(state: S, action: A, ctx: ReduceContext): ReduceResult<S>;
   /** Time-driven updates (spawns, timeouts). Must be a no-op when nothing is due. */
   tick?(state: S, ctx: ReduceContext): ReduceResult<S>;
+  /**
+   * Shift a not-yet-played round onto `now` so a feed preview can sit frozen
+   * while the session clock keeps counting.
+   */
+  rebaseRound?(state: S, now: number): S;
   hints(state: S): Hint[];
   applyHint?(state: S, hintId: string, ctx: ReduceContext): ReduceResult<S>;
   status(state: S): EngineStatus;

@@ -192,6 +192,7 @@ export type FeedGame = {
   config?: Record<string, unknown>;
   engine?: string;
   variation?: string;
+  engagement?: MomentEngagement;
 };
 
 export type FeedItem = FeedMoment | FeedGame;

@@ -177,4 +177,18 @@ describe("tap rules", () => {
     const { runner } = start("rush");
     assert.deepEqual(runner.getSnapshot().state.cfg, TAP_SCORING);
   });
+
+  it("rebases a frozen rush preview so the opening target is hittable", () => {
+    const { runner, clock } = start("rush");
+    const before = runner.getSnapshot().state;
+    const target = before.targets[0];
+    clock.advance(2500);
+    runner.rebaseToNow();
+    const after = runner.getSnapshot().state;
+    const shifted = after.targets.find((t) => t.id === target.id);
+    assert.ok(shifted);
+    assert.equal(shifted!.at, clock.now());
+    assert.equal(runner.dispatch({ type: "tap", id: target.id }).accepted, true);
+    assert.ok(runner.getSnapshot().state.done.includes(target.id));
+  });
 });

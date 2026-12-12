@@ -14,7 +14,7 @@ import { prefersReducedMotion } from "../../game/ui/feedback";
 import { colors, radius, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 import type { BattleCategory } from "../battle/categories";
-import { formatCountdown, msUntilUtcReset } from "./countdown";
+import { dailyDayKey, formatCountdown, remainingUntilReset } from "./countdown";
 
 type Props = {
   category: BattleCategory;
@@ -42,14 +42,22 @@ export function DailyCategoryScreen({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-  const [remainMs, setRemainMs] = useState(msUntilUtcReset());
+  const [dayKey, setDayKey] = useState(dailyDayKey());
+  const [resetsAt, setResetsAt] = useState<string | null>(null);
+  const [remainMs, setRemainMs] = useState(() => remainingUntilReset());
 
   const keys = useMemo(() => [...category.gameKeys], [category.gameKeys]);
 
   useEffect(() => {
-    const id = setInterval(() => setRemainMs(msUntilUtcReset()), 1000);
+    const id = setInterval(() => {
+      setDayKey((prev) => {
+        const next = dailyDayKey();
+        return prev === next ? prev : next;
+      });
+      setRemainMs(remainingUntilReset(resetsAt));
+    }, 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [resetsAt]);
 
   useEffect(() => {
     let cancelled = false;
@@ -74,6 +82,8 @@ export function DailyCategoryScreen({
         }
         setTitles(map);
         setStatus(summary.games ?? {});
+        setResetsAt(summary.resetsAt ?? null);
+        setRemainMs(remainingUntilReset(summary.resetsAt));
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : t("dailyLoadFailed"));
       } finally {
@@ -87,7 +97,7 @@ export function DailyCategoryScreen({
     return () => {
       cancelled = true;
     };
-  }, [signedIn, keys, refreshNonce, t]);
+  }, [signedIn, keys, dayKey, refreshNonce, t]);
 
   if (!signedIn) {
     return (
@@ -125,13 +135,16 @@ export function DailyCategoryScreen({
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              setRemainMs(msUntilUtcReset());
+              setDayKey(dailyDayKey());
+              setRemainMs(remainingUntilReset(resetsAt));
               void (async () => {
                 try {
                   const summary = await api<DailyLeaderboardSummary>(
                     `/v1/leaderboards/daily?games=${encodeURIComponent(keys.join(","))}`,
                   );
                   setStatus(summary.games ?? {});
+                  setResetsAt(summary.resetsAt ?? null);
+                  setRemainMs(remainingUntilReset(summary.resetsAt));
                   setError("");
                 } catch (e) {
                   setError(e instanceof Error ? e.message : t("dailyLoadFailed"));

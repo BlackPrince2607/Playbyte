@@ -20,7 +20,16 @@ export type EngineViewProps<S, A> = {
   compact?: boolean;
   /** Feed card host: skip wallet-backed hint UI. */
   hideHints?: boolean;
+  /** Feed card host: keep options tappable while session is still `ready` (timer not started). */
+  allowReadyAnswer?: boolean;
+  /** Feed card host: hold the opening frame until the player commits the first input. */
+  previewFrozen?: boolean;
 };
+
+/** Feed cards stay playable in `ready` so the first tap can start the clock. */
+export function feedCanAct(status: string, allowReadyAnswer?: boolean): boolean {
+  return status === "playing" || (!!allowReadyAnswer && status === "ready");
+}
 
 export type EngineHowToProps = {
   onDone: () => void;

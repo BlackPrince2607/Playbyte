@@ -9,7 +9,7 @@ import { fonts, type } from "../../../../theme/typography";
 import { feedback, prefersReducedMotion } from "../../../ui/feedback";
 import { HintBar } from "../../../ui/kit";
 import { useShake } from "../../../ui/motion";
-import type { EngineViewProps } from "../../../ui/types";
+import { feedCanAct, type EngineViewProps } from "../../../ui/types";
 import { Cell, cellsOf, lineCells } from "../logic/grid";
 import type { WordSearchAction, WordSearchState } from "../logic/types";
 
@@ -75,6 +75,7 @@ export function WordSearchView({
   snapshot,
   compact,
   hideHints,
+  allowReadyAnswer,
 }: EngineViewProps<WordSearchState, WordSearchAction>) {
   const { t } = useLanguage();
   const n = state.grid.length;
@@ -97,7 +98,7 @@ export function WordSearchView({
     pendingRef.current = c;
     setPendingState(c);
   };
-  const playing = snapshot.status === "playing";
+  const playing = feedCanAct(snapshot.status, allowReadyAnswer);
 
   const missSeq = state.lastSelection && !state.lastSelection.ok ? state.attempts : 0;
   const shake = useShake(missSeq);

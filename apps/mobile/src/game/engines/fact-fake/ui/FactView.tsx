@@ -14,11 +14,11 @@ import Animated, {
 } from "react-native-reanimated";
 import { useLanguage } from "../../../../context/LanguageContext";
 import { localizeChrome } from "../../../../i18n/chrome";
-import { promptTextStyle } from "../../../../lib/promptSize";
+import { promptMinFontScale, promptTextStyle } from "../../../../lib/promptSize";
 import { colors, radius, spacing } from "../../../../theme/colors";
-import { fonts, type } from "../../../../theme/typography";
+import { feedCard, fonts, type } from "../../../../theme/typography";
 import { prefersReducedMotion } from "../../../ui/feedback";
-import type { EngineViewProps } from "../../../ui/types";
+import { feedCanAct, type EngineViewProps } from "../../../ui/types";
 import type { QuizAnswer, QuizAction, QuizQuestion, QuizState } from "../../quiz/logic/types";
 import { FACT_ID, FAKE_ID } from "../logic/engine";
 
@@ -32,6 +32,7 @@ type CardProps = {
 
 /** Swipe right for Fact, left for Fake. Buttons below do the same for players who prefer tapping. */
 function StatementCard({ q, answered, disabled, onAnswer, compact }: CardProps) {
+  const { fonts: ui } = useLanguage();
   const { width } = useWindowDimensions();
   const threshold = width * 0.22;
   const tx = useSharedValue(0);
@@ -84,12 +85,17 @@ function StatementCard({ q, answered, disabled, onAnswer, compact }: CardProps) 
         <Animated.Text style={[styles.tag, styles.tagFake, fakeTag]}>FAKE</Animated.Text>
         {emoji ? <Text style={[styles.emoji, compact && { fontSize: 40 }]}>{emoji}</Text> : null}
         <Text
-          style={[styles.statement, compact && styles.statementCompact, promptTextStyle(q.prompt, { max: compact ? 20 : 24 })]}
+          style={[
+            styles.statement,
+            compact && feedCard.promptCompact,
+            promptTextStyle(q.prompt, { compact }),
+            { fontFamily: ui.display },
+          ]}
           numberOfLines={compact ? 5 : 7}
           adjustsFontSizeToFit
-          minimumFontScale={0.7}
+          minimumFontScale={promptMinFontScale(Boolean(compact))}
         >
-          {q.prompt}
+          {q.prompt || " "}
         </Text>
         {answered ? (
           <Animated.View entering={prefersReducedMotion() ? undefined : FadeIn.duration(200)} style={[styles.stamp, { borderColor: truthIsFact ? colors.lime : colors.pink }]}>
@@ -103,13 +109,32 @@ function StatementCard({ q, answered, disabled, onAnswer, compact }: CardProps) 
   );
 }
 
-function VerdictButton({ id, label, color, disabled, picked, onPress }: { id: string; label: string; color: string; disabled: boolean; picked: boolean; onPress: (id: string) => void }) {
+function VerdictButton({
+  id,
+  mark,
+  label,
+  color,
+  disabled,
+  picked,
+  onPress,
+  fontFamily,
+}: {
+  id: string;
+  mark: string;
+  label: string;
+  color: string;
+  disabled: boolean;
+  picked: boolean;
+  onPress: (id: string) => void;
+  fontFamily: string;
+}) {
+  const ink = picked ? colors.ink : color;
   return (
     <Pressable
       onPress={() => onPress(id)}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={`${mark} ${label}`}
       accessibilityState={{ disabled, selected: picked }}
       style={({ pressed }) => [
         styles.button,
@@ -117,17 +142,20 @@ function VerdictButton({ id, label, color, disabled, picked, onPress }: { id: st
         pressed && !disabled && { transform: [{ scale: 0.97 }] },
       ]}
     >
-      <Text style={[type.button, { color: picked ? colors.ink : color }]}>{label}</Text>
+      <Text style={[styles.buttonMark, { color: ink }]}>{mark}</Text>
+      <Text style={[type.button, styles.buttonLabel, { color: ink, fontFamily }]} numberOfLines={1}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
 
-export function FactView({ state, dispatch, snapshot, compact }: EngineViewProps<QuizState, QuizAction>) {
-  const { language } = useLanguage();
+export function FactView({ state, dispatch, snapshot, compact, allowReadyAnswer }: EngineViewProps<QuizState, QuizAction>) {
+  const { language, fonts: ui } = useLanguage();
   const q = state.q;
   if (!q) return null;
   const answered = state.answer;
-  const disabled = !!answered || snapshot.status !== "playing";
+  const disabled = !!answered || !feedCanAct(snapshot.status, allowReadyAnswer);
   const answer = (optionId: string) => {
     if (disabled) return;
     dispatch({ type: "answer", optionId });
@@ -141,34 +169,40 @@ export function FactView({ state, dispatch, snapshot, compact }: EngineViewProps
 
   return (
     <View style={[styles.root, compact && styles.rootCompact]}>
-      <Text style={[type.bodySm, { color: colors.lilac, textAlign: "center" }]}>
+      <Text style={[type.bodySm, { color: colors.lilac, textAlign: "center", fontFamily: ui.body }]}>
         {answered ? " " : localizeChrome("Swipe right for Fact, left for Fake", language)}
       </Text>
       <StatementCard key={q.id} q={q} answered={answered} disabled={disabled} onAnswer={answer} compact={compact} />
       <View style={styles.buttons}>
         <VerdictButton
           id={FAKE_ID}
-          label={localizeChrome("✗ Fake", language)}
+          mark="✗"
+          label={localizeChrome("Fake", language)}
           color={colors.pink}
           disabled={disabled}
           picked={answered?.optionId === FAKE_ID}
           onPress={answer}
+          fontFamily={ui.bodyBold}
         />
         <VerdictButton
           id={FACT_ID}
-          label={localizeChrome("✓ Fact", language)}
+          mark="✓"
+          label={localizeChrome("Fact", language)}
           color={colors.lime}
           disabled={disabled}
           picked={answered?.optionId === FACT_ID}
           onPress={answer}
+          fontFamily={ui.bodyBold}
         />
       </View>
       {answered ? (
         <Animated.View entering={prefersReducedMotion() ? undefined : FadeIn.duration(220)} style={{ gap: spacing.xs }} accessibilityLiveRegion="polite">
-          <Text style={[type.bodyLg, { color: answered.correct ? colors.lime : colors.pink, textAlign: "center", fontFamily: fonts.bodyBold }]}>
+          <Text style={[type.bodyLg, { color: answered.correct ? colors.lime : colors.pink, textAlign: "center", fontFamily: ui.bodyBold }]}>
             {resultLine}
           </Text>
-          {q.explanation ? <Text style={[type.bodySm, { color: colors.paper, textAlign: "center" }]}>{q.explanation}</Text> : null}
+          {q.explanation ? (
+            <Text style={[type.bodySm, { color: colors.paper, textAlign: "center", fontFamily: ui.body }]}>{q.explanation}</Text>
+          ) : null}
         </Animated.View>
       ) : null}
     </View>
@@ -194,13 +228,24 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   emoji: { fontSize: 56 },
-  statement: { ...type.gameQuestion, fontSize: 24, lineHeight: 30, color: colors.paper, textAlign: "center" },
-  statementCompact: { fontSize: 20, lineHeight: 26 },
-  tag: { position: "absolute", top: spacing.md, fontFamily: fonts.display, fontSize: 22, borderWidth: 2, borderRadius: radius.sm, paddingHorizontal: 8 },
+  statement: { ...feedCard.prompt, color: colors.paper, textAlign: "center" },
+  tag: { position: "absolute", top: spacing.md, fontFamily: fonts.display, fontSize: feedCard.promptCompact.fontSize, borderWidth: 2, borderRadius: radius.sm, paddingHorizontal: 8 },
   tagFact: { left: spacing.md, color: colors.lime, borderColor: colors.lime, transform: [{ rotate: "-12deg" }] },
   tagFake: { right: spacing.md, color: colors.pink, borderColor: colors.pink, transform: [{ rotate: "12deg" }] },
   stamp: { borderWidth: 3, borderRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: 2, transform: [{ rotate: "-6deg" }] },
-  stampText: { fontFamily: fonts.display, fontSize: 26 },
+  stampText: { fontFamily: fonts.display, fontSize: feedCard.prompt.fontSize },
   buttons: { flexDirection: "row", gap: spacing.md },
-  button: { flex: 1, minHeight: 56, borderRadius: radius.pill, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  button: {
+    flex: 1,
+    minHeight: 56,
+    borderRadius: radius.pill,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: 6,
+    paddingHorizontal: spacing.md,
+  },
+  buttonMark: { fontFamily: fonts.bodyBold, fontSize: 16, lineHeight: 24 },
+  buttonLabel: { flexShrink: 1 },
 });

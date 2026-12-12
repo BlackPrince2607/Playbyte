@@ -200,6 +200,8 @@ export function SettingsScreen({
     setSaving(true);
     setSaveError("");
     setSaveSuccess("");
+    const changedName = name !== (me?.displayName ?? "");
+    const changedBio = (bio.trim() || null) !== (me?.bio ?? null);
     try {
       await api("/v1/me/profile", {
         method: "PATCH",
@@ -208,8 +210,22 @@ export function SettingsScreen({
       setSaveSuccess("Profile saved.");
       updateMe({ displayName: name });
       setEditingProfile(false);
+      capture("profile_updated", {
+        source: "vault",
+        change_type: "profile",
+        changed_name: changedName,
+        changed_bio: changedBio,
+        outcome: "success",
+      });
       await loadMe();
     } catch (e) {
+      capture("profile_updated", {
+        source: "vault",
+        change_type: "profile",
+        changed_name: changedName,
+        changed_bio: changedBio,
+        outcome: "failed",
+      });
       setSaveError(isApiError(e) ? e.userMessage : "Could not save.");
     } finally {
       setSaving(false);
@@ -226,8 +242,18 @@ export function SettingsScreen({
         method: "PATCH",
         body: JSON.stringify({ defaultVisibility: next }),
       });
+      capture("privacy_visibility_changed", {
+        previous_visibility: prev,
+        visibility: next,
+        outcome: "success",
+      });
     } catch (e) {
       setVisibility(prev);
+      capture("privacy_visibility_changed", {
+        previous_visibility: prev,
+        visibility: next,
+        outcome: "failed",
+      });
       setVisibilityError(isApiError(e) ? e.userMessage : "Could not update your privacy setting.");
     }
   }
@@ -243,11 +269,25 @@ export function SettingsScreen({
         method: "PATCH",
         body: JSON.stringify({ [key]: next }),
       });
+      capture("notification_preference_changed", {
+        source: "vault",
+        preference: key,
+        previous_enabled: prev,
+        enabled: next,
+        outcome: "success",
+      });
       if (next) void ensureFcmPushRegistration();
     } catch {
       const rolled = { ...prefs, [key]: prev };
       setPrefs(rolled);
       if (user?.id) void writePrefs(user.id, rolled);
+      capture("notification_preference_changed", {
+        source: "vault",
+        preference: key,
+        previous_enabled: prev,
+        enabled: next,
+        outcome: "failed",
+      });
     }
   }
 
@@ -267,8 +307,20 @@ export function SettingsScreen({
     setAvatarError("");
     try {
       const key = await pickAndUploadAvatar();
-      if (key) setAvatar(key);
+      if (key) {
+        setAvatar(key);
+        capture("profile_updated", {
+          source: "vault",
+          change_type: "avatar_change",
+          outcome: "success",
+        });
+      }
     } catch (e) {
+      capture("profile_updated", {
+        source: "vault",
+        change_type: "avatar_change",
+        outcome: "failed",
+      });
       setAvatarError(isApiError(e) ? e.userMessage : "Could not upload that photo. Try another one.");
     } finally {
       setAvatarBusy(false);
@@ -282,7 +334,17 @@ export function SettingsScreen({
     try {
       await removeAvatar();
       setAvatar(null);
+      capture("profile_updated", {
+        source: "vault",
+        change_type: "avatar_remove",
+        outcome: "success",
+      });
     } catch (e) {
+      capture("profile_updated", {
+        source: "vault",
+        change_type: "avatar_remove",
+        outcome: "failed",
+      });
       setAvatarError(isApiError(e) ? e.userMessage : "Could not remove your photo.");
     } finally {
       setAvatarBusy(false);
@@ -292,6 +354,7 @@ export function SettingsScreen({
   async function copyPlayerId() {
     if (!me?.id) return;
     await Clipboard.setStringAsync(formatFriendCode(friendCodeFor(me.id)));
+    capture("friend_code_copied", { source: "vault" });
     setIdCopied(true);
     if (copyTimer.current) clearTimeout(copyTimer.current);
     copyTimer.current = setTimeout(() => setIdCopied(false), 2000);
@@ -307,8 +370,10 @@ export function SettingsScreen({
       });
       setExportId(res.id);
       setDataStatus("We're preparing a copy of your data. Tap “Download my export” in a minute.");
+      capture("data_export_action", { action: "request", outcome: "success" });
     } catch (e) {
       setDataStatus(isApiError(e) ? e.userMessage : "Could not request your export.");
+      capture("data_export_action", { action: "request", outcome: "failed" });
     } finally {
       setDataBusy(false);
     }
@@ -322,14 +387,17 @@ export function SettingsScreen({
       if (res.status === "complete" && res.downloadUrl) {
         openLink(res.downloadUrl);
         setDataStatus("Your export opened in the browser. The link works for an hour.");
+        capture("data_export_action", { action: "download", outcome: "success" });
       } else if (res.status === "failed") {
         setExportId(null);
         setDataStatus("That export failed. Request it again.");
+        capture("data_export_action", { action: "download", outcome: "failed" });
       } else {
         setDataStatus("Still preparing your export. Check again shortly.");
       }
     } catch (e) {
       setDataStatus(isApiError(e) ? e.userMessage : "Could not check your export.");
+      capture("data_export_action", { action: "download", outcome: "failed" });
     } finally {
       setDataBusy(false);
     }
@@ -339,6 +407,8 @@ export function SettingsScreen({
     setDataBusy(true);
     try {
       await api("/v1/me/data-requests", { method: "POST", body: JSON.stringify({ type: "deletion" }) });
+      capture("account_deletion_requested", { source: "vault" });
+      capture("account_signed_out", { source: "account_deletion" });
       Alert.alert("Deletion requested", "Your account and data will be deleted shortly. You've been signed out.");
       await signOut();
     } catch (e) {
@@ -362,14 +432,27 @@ export function SettingsScreen({
   function confirmSignOut() {
     Alert.alert(t("logOutTitle"), t("logOutBody"), [
       { text: t("cancel"), style: "cancel" },
-      { text: t("logOut"), style: "destructive", onPress: () => void signOut() },
+      {
+        text: t("logOut"),
+        style: "destructive",
+        onPress: () => {
+          capture("account_signed_out", { source: "explicit_logout" });
+          void signOut();
+        },
+      },
     ]);
   }
 
   function reportProblem() {
+    capture("settings_link_clicked", { destination: "support_phone" });
     Linking.openURL(supportTel()).catch(() =>
       Alert.alert("Call us", `Call ${SUPPORT_PHONE} and tell us what went wrong.`),
     );
+  }
+
+  function trackOpenLink(destination: string, url: string) {
+    capture("settings_link_clicked", { destination });
+    openLink(url);
   }
 
   const prefRows = useMemo(
@@ -407,13 +490,19 @@ export function SettingsScreen({
         label={t("music")}
         icon="musical-notes-outline"
         value={sound.music}
-        onValueChange={(v) => setSoundPref("music", v)}
+        onValueChange={(v) => {
+          setSoundPref("music", v);
+          capture("audio_preference_changed", { preference: "music", enabled: v });
+        }}
       />
       <ToggleRow
         label={t("soundEffects")}
         icon="volume-high-outline"
         value={sound.sfx}
-        onValueChange={(v) => setSoundPref("sfx", v)}
+        onValueChange={(v) => {
+          setSoundPref("sfx", v);
+          capture("audio_preference_changed", { preference: "sfx", enabled: v });
+        }}
       />
     </SectionCard>
   );
@@ -421,7 +510,7 @@ export function SettingsScreen({
   const community = (
     <SectionCard title={t("community")}>
       <Pressable
-        onPress={() => openLink(WHATSAPP_GROUP_URL)}
+        onPress={() => trackOpenLink("whatsapp", WHATSAPP_GROUP_URL)}
         accessibilityRole="button"
         accessibilityLabel={t("joinWhatsAppGroup")}
         style={({ pressed }) => [styles.whatsappCard, pressed && { opacity: 0.88 }]}
@@ -448,16 +537,20 @@ export function SettingsScreen({
       <SettingsRow
         label={t("rateOnPlayStore")}
         icon="star-outline"
-        onPress={() => openLink(PLAY_STORE_URL)}
+        onPress={() => trackOpenLink("play_store", PLAY_STORE_URL)}
       />
       {LEGAL ? (
-        <SettingsRow label={t("privacyPolicy")} icon="document-text-outline" onPress={() => openLink(LEGAL.privacy)} />
+        <SettingsRow
+          label={t("privacyPolicy")}
+          icon="document-text-outline"
+          onPress={() => trackOpenLink("privacy_policy", LEGAL.privacy)}
+        />
       ) : null}
       {LEGAL ? (
         <SettingsRow
           label={t("howToDelete")}
           icon="help-circle-outline"
-          onPress={() => openLink(LEGAL.dataDeletion)}
+          onPress={() => trackOpenLink("deletion_help", LEGAL.dataDeletion)}
         />
       ) : null}
     </SectionCard>

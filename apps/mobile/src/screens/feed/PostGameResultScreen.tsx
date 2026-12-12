@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AvatarImage } from "../../components/AvatarImage";
 import { CoinIcon } from "../../components/CoinIcon";
@@ -317,6 +318,7 @@ export function PostGameResultScreen({
   const [streakRitualOpen, setStreakRitualOpen] = useState(false);
   const [ritualBusy, setRitualBusy] = useState(false);
   const [friendPrompt, setFriendPrompt] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [liveMatch, setLiveMatch] = useState<MatchResultSummary | null>(matchSummary ?? null);
   const shareInflight = useRef(false);
   /** Keeps the WhatsApp sheet from stacking on the same visit as the rate ask. */
@@ -326,14 +328,8 @@ export function PostGameResultScreen({
   const accuracyPct = showAccuracy ? Math.round((correct / attempts) * 100) : 0;
   const { t, language, fonts: ui } = useLanguage();
   const { isSignedIn, user } = useAuth();
-  const { wallet, friends, refreshFriends, me, streak } = useApp();
+  const { friends, refreshFriends, me, streak } = useApp();
   const beatenLabel = beaten.count.toLocaleString(language === "hi" ? "hi-IN" : "en-IN");
-  const hitGameCap =
-    isSignedIn &&
-    coinsEarned <= 0 &&
-    saveState === "saved" &&
-    !!wallet &&
-    wallet.gamesRewarded >= wallet.gamesRewardCap;
 
   useEffect(() => {
     setLiveMatch(matchSummary ?? null);
@@ -566,6 +562,10 @@ export function PostGameResultScreen({
   async function sendChallenge(friendUserId: string, friendName: string) {
     if (!gameKey) return;
     setBusyFriend(friendUserId);
+    capture("friend_challenge_send_started", {
+      entry_point: "game_result",
+      game_id: gameKey,
+    });
     try {
       await createChallenge({
         opponentUserId: friendUserId,
@@ -574,11 +574,17 @@ export function PostGameResultScreen({
         seed: playSeed,
         score,
         shareMethod: "in_app_friend",
+        entryPoint: "game_result",
       });
       capture("result_action_clicked", { action: "challenge" });
       setPickerOpen(false);
       Alert.alert(t("challengeFriend"), fill(t("challengeSent"), { name: friendName }));
     } catch (e) {
+      capture("friend_challenge_send_failed", {
+        entry_point: "game_result",
+        game_id: gameKey,
+        reason: isApiError(e) ? e.code : "unknown",
+      });
       Alert.alert(t("challengeFriend"), isApiError(e) ? e.userMessage : t("challengeSendFailed"));
     } finally {
       setBusyFriend(null);
@@ -587,6 +593,17 @@ export function PostGameResultScreen({
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.ink }}>
+      {enableShare && !isDuel ? (
+        <Pressable
+          onPress={() => void shareScore()}
+          disabled={sharing}
+          accessibilityRole="button"
+          accessibilityLabel={t("shareScoreInstead")}
+          style={[styles.shareFab, { top: insets.top + 8 }]}
+        >
+          <Ionicons name="share-outline" size={20} color={colors.paper} />
+        </Pressable>
+      ) : null}
       <ScrollView
         contentContainerStyle={[
           styles.wrap,
@@ -614,34 +631,35 @@ export function PostGameResultScreen({
           </>
         ) : (
           <>
-            <Text style={[type.hero, { color: colors.paper, textAlign: "center", fontFamily: ui.display }]}>
+            <Text style={[type.hero, { color: colors.paper, textAlign: "center", fontFamily: ui.display, fontSize: 40 }]}>
               {localizeChrome(headline, language)}
             </Text>
             <View style={styles.hero} accessible accessibilityLabel={`Score ${score}`}>
               <View style={styles.heroGlow} pointerEvents="none" />
-              <Text style={[type.micro, { color: colors.lilac, letterSpacing: 2 }]}>{t("pointsLabel")}</Text>
-              <Text style={[type.largeScore, { color: colors.lime }]}>{shownScore}</Text>
-              <View style={styles.scoreUnderline} />
+              <Text style={[type.micro, { color: colors.lilac, letterSpacing: 2, fontFamily: ui.bodyBold }]}>
+                {t("pointsLabel")}
+              </Text>
+              <View style={styles.scoreRow}>
+                <Ionicons name="leaf-outline" size={28} color={colors.lime} style={{ transform: [{ scaleX: -1 }] }} />
+                <Text style={[type.largeScore, { color: colors.paper }]}>{shownScore}</Text>
+                <Ionicons name="leaf-outline" size={28} color={colors.lime} />
+              </View>
               {coinsEarned > 0 ? (
-                <View style={styles.coinsEarned}>
-                  <CoinIcon size={18} />
-                  <Text style={[type.button, { color: colors.lime, fontFamily: ui.bodyBold }]}>
+                <View style={styles.coinChip}>
+                  <CoinIcon size={16} />
+                  <Text style={[type.bodySm, { color: colors.paper, fontFamily: ui.bodyBold }]}>
                     {fill(t("coinsEarnedLine"), { count: coinsEarned })}
                   </Text>
                 </View>
-              ) : hitGameCap ? (
-                <View style={styles.coinsEarned}>
-                  <CoinIcon size={18} />
-                  <Text style={[type.bodySm, { color: colors.lilac, fontFamily: ui.body }]}>{t("dailyGameCoinsDone")}</Text>
-                </View>
               ) : !isSignedIn && saveState === "saved" ? (
-                <Text style={[type.bodySm, { color: colors.lilac, fontFamily: ui.body, marginTop: spacing.sm, textAlign: "center" }]}>
+                <Text style={[type.bodySm, { color: colors.lilac, fontFamily: ui.body, textAlign: "center" }]}>
                   {t("signInAfterGame")}
                 </Text>
               ) : null}
               <View style={styles.percentPill}>
+                <Ionicons name="bar-chart" size={16} color={colors.ink} />
                 <Text
-                  style={[type.bodySm, { color: colors.ink, fontFamily: fonts.bodyBold, textAlign: "center" }]}
+                  style={[type.bodySm, { color: colors.ink, fontFamily: fonts.bodyBold, textAlign: "center", flexShrink: 1 }]}
                 >
                   {score <= 0
                     ? t("zeroScoreTryAgain")
@@ -677,7 +695,14 @@ export function PostGameResultScreen({
                 label={retryingSave ? t("saving") : t("trySavingNow")}
                 variant="secondary"
                 disabled={retryingSave}
-                onPress={onRetrySave}
+                onPress={() => {
+                  capture("result_action_clicked", {
+                    action: "retry_save",
+                    game_id: gameKey,
+                    save_state: saveState,
+                  });
+                  onRetrySave();
+                }}
                 icon="cloud-upload-outline"
               />
             ) : null}
@@ -714,6 +739,11 @@ export function PostGameResultScreen({
                   capture("friend_challenge_prompt_clicked", {
                     has_friends: friends.length > 0,
                   });
+                  capture("friend_challenge_clicked", {
+                    entry_point: "result_friend_prompt",
+                    is_signed_in: isSignedIn,
+                    game_id: gameKey,
+                  });
                   setFriendPrompt(false);
                   if (friends.length > 0) {
                     void refreshFriends();
@@ -729,74 +759,105 @@ export function PostGameResultScreen({
           {!isDuel && onPlayAgain ? (
             <PrimaryButton
               label={t("playAgain")}
+              variant="success"
               onPress={() => {
                 capture("result_action_clicked", { action: "replay" });
                 onPlayAgain();
               }}
               icon="refresh"
+              style={styles.playAgain}
             />
           ) : null}
 
-          {!isDuel && gameKey && onPlayOnline ? (
-            <PrimaryButton
-              label={t("playOnline")}
-              variant="secondary"
-              icon="globe-outline"
-              onPress={() => {
-                capture("result_action_clicked", { action: "play_online" });
-                onPlayOnline();
-              }}
-            />
-          ) : null}
-
-          {!isDuel && onNextGame ? (
-            <PrimaryButton
-              label={t("nextGame")}
-              variant="secondary"
-              onPress={() => {
-                capture("result_action_clicked", { action: "next game" });
-                onNextGame();
-              }}
-              trailingIcon="arrow-forward"
-            />
-          ) : null}
-
-          {enableShare ? (
-            <PrimaryButton
-              label={sharing ? t("openingShare") : shareError ? t("retryShare") : t("shareScoreInstead")}
-              variant="secondary"
-              icon="share-social-outline"
-              disabled={sharing}
-              busy={sharing}
-              onPress={() => void shareScore()}
-            />
-          ) : null}
-
-          {!isDuel && gameKey ? (
-            <PrimaryButton
-              label={t("challenge")}
-              variant="secondary"
-              icon="flash-outline"
-              onPress={() => {
-                void refreshFriends();
-                setPickerOpen(true);
-              }}
-            />
+          {!isDuel && (onNextGame || gameKey) ? (
+            <View style={styles.ctaRow}>
+              {onNextGame ? (
+                <PrimaryButton
+                  label={t("nextGame")}
+                  variant="secondary"
+                  onPress={() => {
+                    capture("result_action_clicked", { action: "next game" });
+                    onNextGame();
+                  }}
+                  trailingIcon="arrow-forward"
+                  style={styles.ctaHalf}
+                />
+              ) : null}
+              {gameKey ? (
+                <PrimaryButton
+                  label={t("challenge")}
+                  variant="secondary"
+                  icon="flash-outline"
+                  onPress={() => {
+                    capture("friend_challenge_clicked", {
+                      entry_point: "game_result",
+                      is_signed_in: isSignedIn,
+                      game_id: gameKey,
+                    });
+                    void refreshFriends();
+                    setPickerOpen(true);
+                  }}
+                  style={styles.ctaHalf}
+                />
+              ) : null}
+            </View>
           ) : null}
 
           {shareError ? (
             <Text style={[type.metadata, { color: colors.pinkSoft, textAlign: "center" }]}>{shareError}</Text>
           ) : null}
 
-          <PrimaryButton
-            label={t("backToFeed")}
-            variant="success"
-            icon="home-outline"
-            onPress={() => {
-              capture("result_action_clicked", { action: "feed" });
-              onBackToFeed();
-            }}
-          />
+          {!isDuel ? (
+            <Pressable
+              onPress={() => setMoreOpen((v) => !v)}
+              accessibilityRole="button"
+              style={styles.moreRow}
+            >
+              <View style={styles.moreLine} />
+              <Text style={[type.metadata, { color: colors.lilac, fontFamily: ui.bodyMedium }]}>
+                {t("moreOptions")}
+              </Text>
+              <Ionicons name={moreOpen ? "chevron-up" : "chevron-down"} size={16} color={colors.lilac} />
+              <View style={styles.moreLine} />
+            </Pressable>
+          ) : null}
+
+          {isDuel || moreOpen ? (
+            <>
+              {!isDuel && gameKey && onPlayOnline ? (
+                <PrimaryButton
+                  label={t("playOnline")}
+                  variant="secondary"
+                  icon="globe-outline"
+                  onPress={() => {
+                    capture("result_action_clicked", { action: "play_online" });
+                    onPlayOnline();
+                  }}
+                />
+              ) : null}
+
+              {enableShare ? (
+                <PrimaryButton
+                  label={sharing ? t("openingShare") : shareError ? t("retryShare") : t("shareScoreInstead")}
+                  variant="secondary"
+                  icon="share-social-outline"
+                  disabled={sharing}
+                  busy={sharing}
+                  onPress={() => void shareScore()}
+                />
+              ) : null}
+
+              <PrimaryButton
+                label={isDuel ? t("backToFeed") : t("backToFeed")}
+                variant={isDuel ? "success" : "secondary"}
+                icon="home-outline"
+                onPress={() => {
+                  capture("result_action_clicked", { action: "feed" });
+                  onBackToFeed();
+                }}
+              />
+            </>
+          ) : null}
         </View>
 
         {!isDuel && (showAccuracy || (rounds && rounds.length > 0)) ? (
@@ -898,6 +959,19 @@ const styles = StyleSheet.create({
     width: "100%",
     alignSelf: "center",
   },
+  shareFab: {
+    position: "absolute",
+    right: spacing.margin,
+    zIndex: 4,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(42,27,78,0.8)",
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
   eyebrow: {
     color: colors.lilac,
     letterSpacing: 2,
@@ -906,15 +980,32 @@ const styles = StyleSheet.create({
   hero: {
     width: "100%",
     alignItems: "center",
-    gap: spacing.xs,
-    marginTop: spacing.sm,
+    gap: spacing.sm,
+    marginTop: spacing.md,
     paddingVertical: spacing.xl,
     paddingHorizontal: spacing.md,
     backgroundColor: colors.card,
-    borderRadius: radius.lg,
+    borderRadius: 24,
     borderWidth: 1.5,
-    borderColor: "rgba(255, 77, 141, 0.35)",
+    borderColor: "rgba(255, 77, 141, 0.5)",
     overflow: "hidden",
+  },
+  scoreRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.md,
+  },
+  coinChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.cardAlt,
+    borderWidth: 1,
+    borderColor: colors.line,
   },
   heroGlow: {
     position: "absolute",
@@ -947,7 +1038,35 @@ const styles = StyleSheet.create({
     backgroundColor: colors.lime,
     borderRadius: radius.pill,
     paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingVertical: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  playAgain: {
+    borderRadius: radius.pill,
+    minHeight: 56,
+  },
+  ctaRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    width: "100%",
+  },
+  ctaHalf: {
+    flex: 1,
+    borderRadius: 14,
+  },
+  moreRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: spacing.sm,
+  },
+  moreLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: colors.line,
   },
   tiles: { flexDirection: "row", gap: spacing.sm, width: "100%", marginTop: spacing.md },
   tile: {

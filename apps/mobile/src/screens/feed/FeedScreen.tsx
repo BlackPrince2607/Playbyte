@@ -19,8 +19,7 @@ import { FEED_PREFETCH_AHEAD, feedKeys } from "../../lib/feedPages";
 import { prefetchMomentImages } from "../../lib/prefetchMomentImages";
 import { isSwipeHintPending, markSwipeHintSeen } from "../../lib/storage";
 import { colors, spacing } from "../../theme/colors";
-import { GameIntroPage } from "./GameIntroPage";
-import { GuessFeedPage, isInlineGuessGame } from "./GuessFeedPage";
+import { GuessFeedPage } from "./GuessFeedPage";
 import { MomentFeedPage } from "./MomentFeedPage";
 
 /** Native RefreshControl freezes a paging FlatList while `refreshing` — release it immediately after the pull. */
@@ -294,29 +293,19 @@ export function FeedScreen({
                 />
               );
             }
-            if (isInlineGuessGame(item) && onGuessComplete) {
-              return (
-                <GuessFeedPage
-                  item={item}
-                  height={pageH}
-                  isActive={isFeedTabActive && feedIndex === index}
-                  cardKey={keys[index] ?? `g:${item.key}`}
-                  feedRevision={feedRevision}
-                  onComplete={(play) => onGuessComplete(item, play)}
-                  onPlayingChange={setGuessLocked}
-                />
-              );
-            }
             return (
-              <GameIntroPage
+              <GuessFeedPage
                 item={item}
                 height={pageH}
                 isActive={isFeedTabActive && feedIndex === index}
-                onStart={() => onPlayGame(item)}
+                cardKey={keys[index] ?? `g:${item.key}`}
+                feedRevision={feedRevision}
+                onComplete={(play) => onGuessComplete?.(item, play)}
+                onPlayingChange={setGuessLocked}
+                onSignIn={onSignIn}
                 onChallengeStart={
                   onChallengeGame ? (challenge) => onChallengeGame(item, challenge) : undefined
                 }
-                onSignIn={onSignIn}
               />
             );
           }}

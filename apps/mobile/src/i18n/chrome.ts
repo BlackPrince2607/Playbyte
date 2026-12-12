@@ -47,6 +47,8 @@ const HI: Record<string, string> = {
   "Swipe right for Fact, left for Fake": "फैक्ट के लिए दाएँ, फेक के लिए बाएँ स्वाइप",
   "✗ Fake": "✗ फेक",
   "✓ Fact": "✓ फैक्ट",
+  Fake: "फेक",
+  Fact: "फैक्ट",
   "Lightning!": "बिजली!",
   "Quick!": "तेज़!",
   Nice: "नाइस",

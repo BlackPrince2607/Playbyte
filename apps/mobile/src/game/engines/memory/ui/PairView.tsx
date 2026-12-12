@@ -13,7 +13,7 @@ import { colors, radius, spacing } from "../../../../theme/colors";
 import { fonts, type } from "../../../../theme/typography";
 import { feedback, prefersReducedMotion } from "../../../ui/feedback";
 import { useShake } from "../../../ui/motion";
-import type { EngineViewProps } from "../../../ui/types";
+import { feedCanAct, type EngineViewProps } from "../../../ui/types";
 import type { MemoryAction, MemoryCard, MemoryState } from "../logic/engine";
 
 const COLS = 4;
@@ -93,10 +93,10 @@ function FlipCard({
   );
 }
 
-export function PairView({ state, dispatch, snapshot, compact }: EngineViewProps<MemoryState, MemoryAction>) {
+export function PairView({ state, dispatch, snapshot, compact, allowReadyAnswer }: EngineViewProps<MemoryState, MemoryAction>) {
   const { width } = useWindowDimensions();
   const [hostW, setHostW] = useState(0);
-  const playing = snapshot.status === "playing";
+  const playing = feedCanAct(snapshot.status, allowReadyAnswer);
   const wrongSeq = snapshot.lastOutcome && !snapshot.lastOutcome.correct ? snapshot.lastOutcome.seq : 0;
   const shake = useShake(wrongSeq);
   const gap = compact ? spacing.xs : spacing.sm;

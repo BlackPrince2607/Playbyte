@@ -11,6 +11,7 @@ class RankedItem:
     kind: str  # moment | mini_game
     id: str
     score: float
+    engine: str = ""
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,8 @@ class FeedCursor:
     poll_offset: int
     game_seed: int
     game_offset: int
+    # Next mix slot (0=trivia, 1=game, 2=poll). Older 6-part cursors restart at trivia.
+    phase: int = 0
 
     def encode(self) -> str:
         return ".".join(str(v) for v in astuple(self))
@@ -38,7 +41,11 @@ class FeedCursor:
             values = [int(v) for v in raw.split(".")]
         except ValueError:
             return None
-        if len(values) != 6 or min(values) < 0:
+        if len(values) not in (6, 7) or min(values) < 0:
+            return None
+        if len(values) == 6:
+            values.append(0)
+        if values[6] > 2:
             return None
         return cls(*values)
 
@@ -63,7 +70,8 @@ def fill_page(
     show at most once per page; when a stream runs out it reshuffles with a new seed. The cursor
     is None only when there is nothing left to show at all.
     """
-    q_seed, q_offset, p_seed, p_offset, g_seed, g_offset = astuple(cursor)
+    q_seed, q_offset, p_seed, p_offset, g_seed, g_offset, phase = astuple(cursor)
+    phase %= len(_MIX_CYCLE)
     quizzes = rank_quizzes(q_seed)
     polls = rank_polls(p_seed)
     games = rank_games(g_seed)
@@ -72,7 +80,6 @@ def fill_page(
     page: list[RankedItem] = []
     used: set[str] = set()
     games_shown = 0
-    phase = 0
     stalled = 0
 
     def next_from(
@@ -143,7 +150,7 @@ def fill_page(
 
     if not page:
         return page, None
-    return page, FeedCursor(q_seed, q_offset, p_seed, p_offset, g_seed, g_offset)
+    return page, FeedCursor(q_seed, q_offset, p_seed, p_offset, g_seed, g_offset, phase % len(_MIX_CYCLE))
 
 
 def rotate_games[T](games: list[T], engine_of: Callable[[T], str | None], rng: random.Random) -> list[T]:

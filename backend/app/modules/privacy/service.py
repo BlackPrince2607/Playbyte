@@ -14,7 +14,10 @@ from app.infrastructure.postgres.models import (
     Consent,
     DataRequest,
     Friendship,
+    GameComment,
+    GameLike,
     GamePlay,
+    GameShare,
     MomentComment,
     MomentLike,
     MomentShare,
@@ -66,8 +69,18 @@ async def build_export_payload(session: AsyncSession, user_id: UUID) -> dict:
             .order_by(MomentComment.created_at)
         )
     )
+    game_comments = list(
+        await session.scalars(
+            select(GameComment)
+            .where(GameComment.user_id == user_id, GameComment.status != "deleted")
+            .order_by(GameComment.created_at)
+        )
+    )
     likes = list(
         await session.scalars(select(MomentLike).where(MomentLike.user_id == user_id).order_by(MomentLike.created_at))
+    )
+    game_likes = list(
+        await session.scalars(select(GameLike).where(GameLike.user_id == user_id).order_by(GameLike.created_at))
     )
     return {
         "exportedAt": datetime.now(UTC).isoformat(),
@@ -112,8 +125,12 @@ async def build_export_payload(session: AsyncSession, user_id: UUID) -> dict:
         ],
         "comments": [
             {"momentId": str(c.moment_id), "body": c.body, "createdAt": c.created_at.isoformat()} for c in comments
+        ]
+        + [
+            {"gameKey": c.game_key, "body": c.body, "createdAt": c.created_at.isoformat()} for c in game_comments
         ],
-        "likes": [{"momentId": str(lk.moment_id), "createdAt": lk.created_at.isoformat()} for lk in likes],
+        "likes": [{"momentId": str(lk.moment_id), "createdAt": lk.created_at.isoformat()} for lk in likes]
+        + [{"gameKey": lk.game_key, "createdAt": lk.created_at.isoformat()} for lk in game_likes],
     }
 
 
@@ -180,6 +197,9 @@ async def complete_deletion(session: AsyncSession, user_id: UUID, request_id: UU
     await session.execute(delete(MomentComment).where(MomentComment.user_id == user_id))
     await session.execute(delete(MomentLike).where(MomentLike.user_id == user_id))
     await session.execute(delete(MomentShare).where(MomentShare.user_id == user_id))
+    await session.execute(delete(GameComment).where(GameComment.user_id == user_id))
+    await session.execute(delete(GameLike).where(GameLike.user_id == user_id))
+    await session.execute(delete(GameShare).where(GameShare.user_id == user_id))
     await session.execute(delete(GamePlay).where(GamePlay.user_id == user_id))
     if request_id:
         req = await session.get(DataRequest, request_id)

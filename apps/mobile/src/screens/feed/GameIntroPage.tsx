@@ -4,6 +4,7 @@ import { Alert, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { FeedGame, isApiError } from "../../api";
 import { FriendPickerModal } from "../../components/FriendPickerModal";
+import { GameFeedSocial } from "../../components/GameFeedSocial";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { TimerPill } from "../../components/MajaLogo";
 import { useApp } from "../../context/AppContext";
@@ -13,10 +14,11 @@ import { prefersReducedMotion } from "../../game/ui/feedback";
 import { prefetchGame } from "../../game/platform/prefetchGame";
 import { localizeGame } from "../../i18n/games";
 import { fill } from "../../i18n/strings";
+import { capture } from "../../lib/analytics";
 import { createChallenge } from "../../lib/challenges";
 import { lineHeightFor } from "../../lib/promptSize";
 import { colors, radius, spacing } from "../../theme/colors";
-import { type } from "../../theme/typography";
+import { feedCard, type } from "../../theme/typography";
 
 const TAG_EMOJI: Record<string, string> = {
   ARCADE: "🎮",
@@ -102,7 +104,7 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
   const tag = rawTag === "GAME" ? t("gameTag") : tagFrom(item);
   const artEmoji = TAG_EMOJI[rawTag] ?? "🎯";
   const secs = timerSec(item);
-  const titleSize = 28;
+  const titleSize = feedCard.promptMax;
 
   useEffect(() => {
     if (!isActive) return;
@@ -111,12 +113,26 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
 
   async function challengeFriend(userId: string, name: string) {
     setBusyFriend(userId);
+    capture("friend_challenge_send_started", {
+      entry_point: "feed_game_card",
+      game_id: raw.key,
+    });
     try {
-      const created = await createChallenge({ opponentUserId: userId, gameKey: raw.key });
+      const created = await createChallenge({
+        opponentUserId: userId,
+        gameKey: raw.key,
+        shareMethod: "feed_game_card",
+        entryPoint: "feed_game_card",
+      });
       setPickerOpen(false);
       Alert.alert(t("challengeFriend"), fill(t("challengeSent"), { name }));
       onChallengeStart?.({ id: created.id, seed: created.seed });
     } catch (e) {
+      capture("friend_challenge_send_failed", {
+        entry_point: "feed_game_card",
+        game_id: raw.key,
+        reason: isApiError(e) ? e.code : "unknown",
+      });
       Alert.alert(t("challengeFriend"), isApiError(e) ? e.userMessage : t("challengeSendFailed"));
     } finally {
       setBusyFriend(null);
@@ -143,14 +159,13 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
         </View>
         <Text
           style={[
-            type.gameQuestion,
+            feedCard.prompt,
             {
               color: colors.paper,
               marginTop: spacing.md,
               fontFamily: ui.display,
               fontSize: titleSize,
               lineHeight: lineHeightFor(item.title, titleSize),
-              letterSpacing: -0.4,
             },
           ]}
           numberOfLines={2}
@@ -160,7 +175,7 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
           {item.title}
         </Text>
         <Text
-          style={[type.bodyLg, { color: colors.lilac, marginTop: spacing.sm, fontFamily: ui.body, fontSize: 16 }]}
+          style={[feedCard.lede, { color: colors.lilac, marginTop: spacing.sm, fontFamily: ui.body }]}
           numberOfLines={2}
         >
           {item.blurb}
@@ -187,6 +202,11 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
             variant="secondary"
             icon="flash-outline"
             onPress={() => {
+              capture("friend_challenge_clicked", {
+                entry_point: "feed_game_card",
+                is_signed_in: Boolean(isSignedIn),
+                game_id: raw.key,
+              });
               void refreshFriends();
               setPickerOpen(true);
             }}
@@ -194,6 +214,11 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
           />
         ) : null}
       </Animated.View>
+      <GameFeedSocial
+        item={item}
+        onSignIn={onSignIn}
+        onChallengeStart={onChallengeStart}
+      />
       <View style={styles.editorial}>
         <View style={styles.editorialLeft}>
           <View style={styles.editorialBadge}>
@@ -306,6 +331,6 @@ const styles = StyleSheet.create({
   },
   editorialBadgeText: { color: colors.background, fontSize: 16, fontWeight: "700" },
   editorialCopy: { flex: 1, minWidth: 0, gap: 2 },
-  editorialTitle: { color: colors.paper, fontSize: 15, lineHeight: 18, fontWeight: "700" },
-  editorialSubtitle: { color: "rgba(255,255,255,0.6)", fontSize: 12, lineHeight: 16 },
+  editorialTitle: { color: colors.paper, ...feedCard.editorialTitle, fontWeight: "700" },
+  editorialSubtitle: { color: "rgba(255,255,255,0.6)", ...feedCard.editorialSubtitle },
 });

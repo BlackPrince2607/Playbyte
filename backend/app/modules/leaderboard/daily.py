@@ -1,9 +1,9 @@
-"""Per-game daily score leaderboards (UTC day), with bot seeding for cold start."""
+"""Per-game daily score leaderboards (Asia/Kolkata calendar day), with bot seeding for cold start."""
 
 from __future__ import annotations
 
 import random
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
@@ -13,31 +13,45 @@ from app.common.errors import AppError
 from app.infrastructure.postgres.models import GamePlay, MiniGame, Profile, User
 from app.modules.games.scoring import clamp_score, min_plausible_duration_ms
 from app.modules.leaderboard.service import rank_rows
+from app.modules.leaderboard.daily_categories import daily_game_keys
 from app.modules.matchmaking import bots as bot_ops
-from app.modules.matchmaking.categories import CATEGORY_POOLS
 
 SEED_TARGET = 24
 MAX_LIMIT = 100
 
+# One shared Daily Arena day for every player. Asia/Kolkata is UTC+05:30 with no DST,
+# so midnight is the same instant worldwide.
+DAILY_TZ = timezone(timedelta(hours=5, minutes=30))
+
+
+def _as_utc(now: datetime | None) -> datetime:
+    n = now or datetime.now(UTC)
+    if n.tzinfo is None:
+        return n.replace(tzinfo=UTC)
+    return n.astimezone(UTC)
+
+
+def daily_day_start(now: datetime | None = None) -> datetime:
+    """Start of the current Daily Arena day (midnight Asia/Kolkata), as UTC."""
+    local = _as_utc(now).astimezone(DAILY_TZ)
+    start_local = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    return start_local.astimezone(UTC)
+
+
+def daily_day_end(now: datetime | None = None) -> datetime:
+    """Next midnight Asia/Kolkata, as UTC."""
+    local = _as_utc(now).astimezone(DAILY_TZ)
+    start_local = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    return (start_local + timedelta(days=1)).astimezone(UTC)
+
 
 def utc_day_start(now: datetime | None = None) -> datetime:
-    n = now or datetime.now(UTC)
-    return n.replace(hour=0, minute=0, second=0, microsecond=0)
+    """Alias kept for callers; Daily Arena uses the shared midnight day."""
+    return daily_day_start(now)
 
 
 def utc_day_end(now: datetime | None = None) -> datetime:
-    return utc_day_start(now) + timedelta(days=1)
-
-
-def daily_game_keys() -> list[str]:
-    keys: list[str] = []
-    seen: set[str] = set()
-    for pool in CATEGORY_POOLS.values():
-        for key in pool:
-            if key not in seen:
-                seen.add(key)
-                keys.append(key)
-    return keys
+    return daily_day_end(now)
 
 
 def _daily_clause():
@@ -112,13 +126,13 @@ async def _ensure_bots_public(session: AsyncSession) -> None:
 
 
 async def ensure_daily_seeds(session: AsyncSession, game_key: str) -> int:
-    """Idempotent: ensure ~SEED_TARGET bot daily plays for today UTC."""
+    """Idempotent: ensure ~SEED_TARGET bot daily plays for the current Daily Arena day."""
     game = await session.get(MiniGame, game_key)
     if game is None or game.status != "enabled":
         return 0
 
     await _ensure_bots_public(session)
-    day_start = utc_day_start()
+    day_start = daily_day_start()
     existing = int(
         await session.scalar(
             select(func.count())
@@ -190,7 +204,7 @@ async def viewer_daily_play(
 ) -> GamePlay | None:
     if not viewer:
         return None
-    start = day_start or utc_day_start()
+    start = day_start or daily_day_start()
     return await session.scalar(
         select(GamePlay)
         .where(
@@ -260,8 +274,8 @@ async def daily_board(
     if seed:
         await ensure_daily_seeds(session, game_key)
 
-    day_start = utc_day_start()
-    resets_at = utc_day_end()
+    day_start = daily_day_start()
+    resets_at = daily_day_end()
     direction = getattr(game, "score_direction", None) or "higher_is_better"
     rank_by = _rank_by(game)
     ascending = rank_by == "duration" or direction == "lower_is_better"
@@ -320,8 +334,8 @@ async def daily_summary(session: AsyncSession, game_keys: list[str], viewer: UUI
     if not keys:
         keys = daily_game_keys()[:40]
 
-    day_start = utc_day_start()
-    resets_at = utc_day_end()
+    day_start = daily_day_start()
+    resets_at = daily_day_end()
 
     # Seed a handful of popular keys so the first board open isn't empty.
     for key in keys[:12]:

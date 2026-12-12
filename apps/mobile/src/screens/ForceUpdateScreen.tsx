@@ -1,9 +1,11 @@
+import Constants from "expo-constants";
 import { LinearGradient } from "expo-linear-gradient";
 import { useCallback, useEffect } from "react";
-import { BackHandler, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { BackHandler, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MajaLogo } from "../components/MajaLogo";
 import { useLanguage } from "../context/LanguageContext";
+import { capture, trackScreen } from "../lib/analytics";
 import { playStoreDeepLink, type ForceUpdateDecision } from "../lib/appConfig";
 import { PLAY_STORE_URL } from "../lib/links";
 import { colors, spacing, surface } from "../theme/colors";
@@ -18,11 +20,17 @@ export function ForceUpdateScreen({ decision }: Props) {
   const { t, fonts: ui } = useLanguage();
 
   useEffect(() => {
+    trackScreen("force_update");
     const sub = BackHandler.addEventListener("hardwareBackPress", () => true);
     return () => sub.remove();
   }, []);
 
   const openStore = useCallback(async () => {
+    capture("force_update_clicked", {
+      current_version: Constants.expoConfig?.version ?? null,
+      minimum_version: decision.minVersionCode || null,
+      platform: Platform.OS,
+    });
     const deep = playStoreDeepLink(decision.storeUrl);
     try {
       const can = await Linking.canOpenURL(deep);
@@ -38,7 +46,7 @@ export function ForceUpdateScreen({ decision }: Props) {
     } catch {
       /* ignore */
     }
-  }, [decision.storeUrl]);
+  }, [decision.storeUrl, decision.minVersionCode]);
 
   const body = decision.message?.trim() || t("forceUpdateBody");
 

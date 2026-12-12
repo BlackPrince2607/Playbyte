@@ -13,7 +13,7 @@ import Animated, {
 import { useLanguage } from "../../context/LanguageContext";
 import { localizeChrome } from "../../i18n/chrome";
 import { colors, radius, spacing } from "../../theme/colors";
-import { fonts, type } from "../../theme/typography";
+import { feedCard, fonts, type } from "../../theme/typography";
 import { hintCoinCost } from "../../lib/economy";
 import type { Hint } from "../core/types";
 import { feedback, prefersReducedMotion } from "./feedback";
@@ -38,6 +38,7 @@ export function OptionTile({
   /** Feed card: shorter tiles so the page fits without scrolling. */
   compact?: boolean;
 }) {
+  const { fonts: ui } = useLanguage();
   const scale = useSharedValue(1);
   const anim = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   const off = disabled || state === "eliminated";
@@ -65,7 +66,13 @@ export function OptionTile({
         ]}
       >
         <Text
-          style={[type.bodyLg, styles.tileLabel, (state === "correct" || state === "wrong") && { color: colors.ink }]}
+          style={[
+            feedCard.option,
+            compact && feedCard.optionCompact,
+            styles.tileLabel,
+            { fontFamily: ui.bodyBold },
+            (state === "correct" || state === "wrong") && { color: colors.ink },
+          ]}
           numberOfLines={2}
           adjustsFontSizeToFit
         >
@@ -290,7 +297,7 @@ const styles = StyleSheet.create({
   },
   correct: { backgroundColor: colors.lime, borderColor: colors.lime },
   wrong: { backgroundColor: colors.pink, borderColor: colors.pink },
-  tileLabel: { color: colors.paper, fontFamily: fonts.bodyBold, flex: 1 },
+  tileLabel: { color: colors.paper, flex: 1 },
   mark: { color: colors.ink, fontSize: 18, fontWeight: "700", marginLeft: spacing.sm },
   gridTile: {
     backgroundColor: colors.cardAlt,

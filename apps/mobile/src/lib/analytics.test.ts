@@ -23,10 +23,18 @@ describe("product analytics", () => {
     capture("user_activated", { game_id: "test" });
     capture("streak_claimed", { streak_count: 1 });
     capture("reminder_scheduled", { hour: 19 });
+    capture("battle_entry_clicked", { mode: "random", entry_point: "compete_home" });
+    capture("matchmaking_started", { entry_point: "compete", category_id: "mixed" });
+    capture("daily_arena_entered", { entry_point: "daily_home", is_signed_in: false });
+    capture("sign_in_requested", { entry_point: "compete" });
+    capture("friend_challenge_clicked", { entry_point: "friends_hub", is_signed_in: true });
+    capture("wallet_opened", { entry_point: "vault", reason: "balance_check" });
     identify("guest:test");
     resetAnalytics();
     trackScreen("feed");
     trackScreen("feed"); // dedupe
+    trackScreen("battle_home");
+    trackScreen("daily_home");
     trackAppOpened("cold");
     trackAppOpened("cold"); // once
     markOnboardingStart();

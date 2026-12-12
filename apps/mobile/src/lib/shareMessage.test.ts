@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { momentShareBody, scoreShareBody, withAppDownloadLink } from "./shareMessage";
+import { momentShareBody, momentShareCaption, scoreShareBody, withAppDownloadLink } from "./shareMessage";
 
 const LINK = "https://play.google.com/store/apps/details?id=app.maja.mobile";
 
@@ -32,5 +32,17 @@ describe("scoreShareBody / momentShareBody", () => {
     assert.ok(moment.endsWith(LINK));
     assert.equal(score.split("\n").length, 2);
     assert.equal(moment.split("\n").length, 2);
+  });
+
+  it("puts the poll question above the pitch and keeps the download link", () => {
+    const caption = momentShareCaption(
+      "Best late-night food?",
+      "I just played this on MAJA — what would you pick?",
+      LINK,
+    );
+    assert.equal(
+      caption,
+      `Best late-night food?\n\nI just played this on MAJA — what would you pick?\n${LINK}`,
+    );
   });
 });

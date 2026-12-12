@@ -24,6 +24,7 @@ import { AvatarImage } from "../../components/AvatarImage";
 import { CloseButton } from "../../components/CloseButton";
 import { useApp } from "../../context/AppContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { capture, trackScreen } from "../../lib/analytics";
 import {
   cancelMatchmakingTicket,
   enqueueMatchmaking,
@@ -42,6 +43,7 @@ type Props = {
   onCancel: () => void;
   onMatched: (match: OnlineMatch) => void;
   onProfile?: () => void;
+  entryPoint?: string;
 };
 
 type Phase = "searching" | "failed";
@@ -233,6 +235,7 @@ export function MatchmakingScreen({
   onCancel,
   onMatched,
   onProfile,
+  entryPoint = "compete",
 }: Props) {
   const insets = useSafeAreaInsets();
   const { t } = useLanguage();
@@ -243,12 +246,34 @@ export function MatchmakingScreen({
   const [mystery, setMystery] = useState<(typeof MYSTERY)[number]>("?");
   const [scanLabel, setScanLabel] = useState("Scanning ranked lobby…");
   const ticketId = useRef<string | null>(null);
+  const searchStartedAt = useRef(Date.now());
+  const matchedOnce = useRef(false);
+  const searchAttemptId = useRef(`mm_${Date.now().toString(36)}`);
   const onMatchedRef = useRef(onMatched);
   const onCancelRef = useRef(onCancel);
   const onNeedSignInRef = useRef(onNeedSignIn);
   onMatchedRef.current = onMatched;
   onCancelRef.current = onCancel;
   onNeedSignInRef.current = onNeedSignIn;
+
+  useEffect(() => {
+    trackScreen("battle_matchmaking");
+  }, []);
+
+  function emitMatched(match: OnlineMatch) {
+    if (matchedOnce.current) return;
+    matchedOnce.current = true;
+    capture("matchmaking_matched", {
+      entry_point: entryPoint,
+      category_id: category ?? null,
+      ticket_id: ticketId.current,
+      match_id: match.id,
+      search_attempt_id: searchAttemptId.current,
+      attempt_number: searchKey + 1,
+      elapsed_ms: Date.now() - searchStartedAt.current,
+    });
+    onMatchedRef.current(match);
+  }
 
   const ringA = useSharedValue(0);
   const ringB = useSharedValue(0);
@@ -311,6 +336,15 @@ export function MatchmakingScreen({
     let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
     setPhase("searching");
     setError("");
+    searchStartedAt.current = Date.now();
+    matchedOnce.current = false;
+    searchAttemptId.current = `mm_${Date.now().toString(36)}_${searchKey}`;
+    capture(searchKey > 0 ? "matchmaking_retried" : "matchmaking_started", {
+      entry_point: entryPoint,
+      category_id: category ?? null,
+      search_attempt_id: searchAttemptId.current,
+      attempt_number: searchKey + 1,
+    });
 
     async function begin() {
       try {
@@ -321,7 +355,7 @@ export function MatchmakingScreen({
         if (cancelled) return;
         ticketId.current = ticket.id;
         if (ticket.match) {
-          onMatchedRef.current(ticket.match);
+          emitMatched(ticket.match);
           return;
         }
         pollTimer = setInterval(() => {
@@ -334,6 +368,14 @@ export function MatchmakingScreen({
         if (cancelled) return;
         setPhase("failed");
         setError(isApiError(e) ? e.userMessage : t("matchSearchFailed"));
+        capture("matchmaking_failed", {
+          entry_point: entryPoint,
+          category_id: category ?? null,
+          search_attempt_id: searchAttemptId.current,
+          attempt_number: searchKey + 1,
+          reason: isApiError(e) ? e.code : "enqueue_error",
+          elapsed_ms: Date.now() - searchStartedAt.current,
+        });
       }
     }
 
@@ -344,12 +386,21 @@ export function MatchmakingScreen({
         if (ticket.match) {
           cleanup();
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          onMatchedRef.current(ticket.match);
+          emitMatched(ticket.match);
           return;
         }
         if (ticket.status === "expired" || ticket.status === "cancelled") {
           setPhase("failed");
           setError(t("noOpponent"));
+          capture("matchmaking_failed", {
+            entry_point: entryPoint,
+            category_id: category ?? null,
+            ticket_id: ticketId.current,
+            search_attempt_id: searchAttemptId.current,
+            attempt_number: searchKey + 1,
+            reason: ticket.status,
+            elapsed_ms: Date.now() - searchStartedAt.current,
+          });
           cleanup();
         }
       } catch {
@@ -367,11 +418,20 @@ export function MatchmakingScreen({
       cancelled = true;
       cleanup();
     };
-  }, [signedIn, category, searchKey, t]);
+  }, [signedIn, category, searchKey, t, entryPoint]);
 
   async function handleCancel() {
     void Haptics.selectionAsync();
     if (ticketId.current && phase === "searching") {
+      capture("matchmaking_cancelled", {
+        entry_point: entryPoint,
+        category_id: category ?? null,
+        ticket_id: ticketId.current,
+        search_attempt_id: searchAttemptId.current,
+        attempt_number: searchKey + 1,
+        cancel_method: "user",
+        elapsed_ms: Date.now() - searchStartedAt.current,
+      });
       try {
         await cancelMatchmakingTicket(ticketId.current);
       } catch {

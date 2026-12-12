@@ -18,6 +18,7 @@ import { MajaLogo } from "../../components/MajaLogo";
 import { ScreenLoading } from "../../components/ScreenLoading";
 import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { capture } from "../../lib/analytics";
 import { colors, radius, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 
@@ -139,11 +140,37 @@ export function LeaderboardScreen({ onBack, onSignIn }: Props) {
 
         <View style={styles.chips} accessibilityRole="tablist">
           {SCOPES.map((s) => (
-            <Chip key={s.id} label={s.label} on={scope === s.id} onPress={() => setScope(s.id)} />
+            <Chip
+              key={s.id}
+              label={s.label}
+              on={scope === s.id}
+              onPress={() => {
+                if (s.id === scope) return;
+                capture("leaderboard_filter_changed", {
+                  scope: s.id,
+                  period,
+                  changed_filter: "scope",
+                });
+                setScope(s.id);
+              }}
+            />
           ))}
           <View style={styles.divider} />
           {PERIODS.map((p) => (
-            <Chip key={p.id} label={p.label} on={period === p.id} onPress={() => setPeriod(p.id)} />
+            <Chip
+              key={p.id}
+              label={p.label}
+              on={period === p.id}
+              onPress={() => {
+                if (p.id === period) return;
+                capture("leaderboard_filter_changed", {
+                  scope,
+                  period: p.id,
+                  changed_filter: "period",
+                });
+                setPeriod(p.id);
+              }}
+            />
           ))}
         </View>
 

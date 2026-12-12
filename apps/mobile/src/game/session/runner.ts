@@ -165,6 +165,15 @@ export class SessionRunner<S, A, P> {
     this.refresh();
   }
 
+  /** Align a frozen feed preview with the current clock before the first action. */
+  rebaseToNow(): void {
+    const rebase = this.opts.engine.rebaseRound;
+    if (!rebase) return;
+    if (this.meta.status !== "ready" && this.meta.status !== "playing") return;
+    this.state = rebase(this.state, this.opts.clock.now());
+    this.refresh();
+  }
+
   dispatch(action: A): DispatchResult {
     if (this.meta.status !== "playing") return { accepted: false, reason: `not playing (${this.meta.status})` };
     return this.guard(() => {
@@ -407,7 +416,11 @@ export class SessionRunner<S, A, P> {
       lives: p.lives,
       deadline: p.deadline,
       level: this.meta.difficulty.level,
-      hints: this.meta.status === "playing" ? this.opts.engine.hints(this.state) : [],
+      // Expose hints in `ready` so feed cards can show clue/hint chrome before the soft timer starts.
+      hints:
+        this.meta.status === "playing" || this.meta.status === "ready"
+          ? this.opts.engine.hints(this.state)
+          : [],
       lastOutcome: this.lastOutcome,
       result: this.meta.result,
       error: this.error,

@@ -3,17 +3,13 @@ import { ScrollView, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useLanguage } from "../../../../context/LanguageContext";
 import { localizeChrome } from "../../../../i18n/chrome";
+import { promptMinFontScale, promptTextStyle } from "../../../../lib/promptSize";
 import { colors, spacing } from "../../../../theme/colors";
-import { type } from "../../../../theme/typography";
+import { feedCard, type } from "../../../../theme/typography";
 import { ClueCard, HintBar, OptionTile, TileState } from "../../../ui/kit";
 import { useShake } from "../../../ui/motion";
 import type { EngineViewProps } from "../../../ui/types";
 import type { QuizAction, QuizState } from "../logic/types";
-
-type Props = EngineViewProps<QuizState, QuizAction> & {
-  /** Feed preview: options stay tappable while the session is still `ready`. */
-  allowReadyAnswer?: boolean;
-};
 
 /** Shared view for the multiple-choice engine family (Guess, Emoji Guess, Odd One Out, Fact/Fake). */
 export function QuizView({
@@ -25,8 +21,8 @@ export function QuizView({
   allowReadyAnswer,
   hideHints,
   compact,
-}: Props) {
-  const { language } = useLanguage();
+}: EngineViewProps<QuizState, QuizAction>) {
+  const { language, fonts: ui } = useLanguage();
   const q = state.q;
   const wrongSeq = snapshot.lastOutcome && !snapshot.lastOutcome.correct ? snapshot.lastOutcome.seq : 0;
   const shake = useShake(wrongSeq);
@@ -43,15 +39,27 @@ export function QuizView({
     return "dim";
   };
 
+  const prompt = localizeChrome(q.prompt, language);
+  const crowded = q.options.length > 3 || q.clues.length > 1;
   const body = (
     <>
-      <Text style={[type.bodyLg, { color: colors.lilac, textAlign: "center" }]} accessibilityRole="header">
-        {localizeChrome(q.prompt, language)}
+      <Text
+        style={[
+          feedCard.prompt,
+          compact && feedCard.promptCompact,
+          promptTextStyle(prompt, { compact: Boolean(compact), crowded }),
+          { color: colors.paper, textAlign: "center", fontFamily: ui.display },
+        ]}
+        accessibilityRole="header"
+        numberOfLines={compact ? 3 : 4}
+        adjustsFontSizeToFit
+        minimumFontScale={promptMinFontScale(Boolean(compact))}
+      >
+        {prompt || " "}
       </Text>
       <Animated.View style={shake}>
         <ClueCard clues={q.clues} revealed={state.revealed} resolveAsset={resolveAsset} compact={compact} />
       </Animated.View>
-      {hideHints ? null : <HintBar hints={snapshot.hints} onHint={requestHint} />}
       <View>
         {q.options.map((o, i) => (
           <OptionTile
@@ -66,6 +74,7 @@ export function QuizView({
           />
         ))}
       </View>
+      {hideHints ? null : <HintBar hints={snapshot.hints} onHint={requestHint} />}
       {answered && answered.optionId === null ? (
         <Text style={[type.bodySm, { color: colors.pink, textAlign: "center" }]}>
           {localizeChrome("Time's up!", language)}

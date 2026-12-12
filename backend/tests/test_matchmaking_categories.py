@@ -14,7 +14,12 @@ def test_known_categories_cover_client_lobbies():
     assert set(cats.CATEGORY_POOLS) == expected
     assert cats.is_known_category("trivia")
     assert not cats.is_known_category("nope")
-    assert cats.pool_for("music") == ("emoji_song",)
+    assert cats.pool_for("music") == (
+        "emoji_song",
+        "fact_fake_filmy",
+        "emoji_bollywood",
+        "emoji_movie",
+    )
     assert cats.pool_for("mixed") == ()
 
 
@@ -27,10 +32,11 @@ def test_queue_bucket_prefers_concrete_game_then_category():
 @pytest.mark.asyncio
 async def test_resolve_game_key_rotates_category_pool(monkeypatch):
     ticket = SimpleNamespace(id=uuid4(), game_key=None, category="music")
+    music_pool = list(cats.pool_for("music"))
     enabled = ["emoji_song"]
 
     async def fake_enabled(_session, keys=None):
-        assert keys == ["emoji_song"]
+        assert keys == music_pool
         return enabled
 
     monkeypatch.setattr(mm, "_enabled_game_keys", fake_enabled)

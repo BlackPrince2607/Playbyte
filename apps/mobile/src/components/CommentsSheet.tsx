@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isApiError, type MomentComment } from "../api";
+import { capture } from "../lib/analytics";
 import { COMMENT_MAX, deleteComment, fetchComments, postComment, reportComment } from "../lib/social";
 import { timeAgo } from "../lib/timeAgo";
 import { useMountedRef } from "../lib/useMounted";
@@ -26,7 +27,9 @@ import { PrimaryButton } from "./PrimaryButton";
 import { ScreenLoading } from "./ScreenLoading";
 
 type Props = {
-  momentId: string;
+  momentId?: string;
+  /** Mini-game thread. When set, comments load from the game endpoints. */
+  gameKey?: string;
   visible: boolean;
   onClose: () => void;
   isSignedIn: boolean;
@@ -37,7 +40,7 @@ type Props = {
 const errorText = (e: unknown, fallback: string) =>
   isApiError(e) ? e.userMessage : e instanceof Error ? e.message : fallback;
 
-export function CommentsSheet({ momentId, visible, onClose, isSignedIn, onSignIn, onTotalChange }: Props) {
+export function CommentsSheet({ momentId = "", gameKey, visible, onClose, isSignedIn, onSignIn, onTotalChange }: Props) {
   const mounted = useMountedRef();
   const insets = useSafeAreaInsets();
   const [comments, setComments] = useState<MomentComment[]>([]);
@@ -85,7 +88,7 @@ export function CommentsSheet({ momentId, visible, onClose, isSignedIn, onSignIn
     setLoading(true);
     setLoadError("");
     try {
-      const page = await fetchComments(momentId);
+      const page = await fetchComments(momentId, null, gameKey);
       if (!mounted.current || gen !== generation.current) return;
       setComments(page.comments);
       setCursor(page.nextCursor);
@@ -95,7 +98,7 @@ export function CommentsSheet({ momentId, visible, onClose, isSignedIn, onSignIn
     } finally {
       if (mounted.current && gen === generation.current) setLoading(false);
     }
-  }, [momentId, mounted, applyTotal]);
+  }, [momentId, gameKey, mounted, applyTotal]);
 
   useEffect(() => {
     if (!visible) return;
@@ -108,7 +111,7 @@ export function CommentsSheet({ momentId, visible, onClose, isSignedIn, onSignIn
     const gen = generation.current;
     setLoadingMore(true);
     try {
-      const page = await fetchComments(momentId, cursor);
+      const page = await fetchComments(momentId, cursor, gameKey);
       if (!mounted.current || gen !== generation.current) return;
       setComments((prev) => {
         const seen = new Set(prev.map((c) => c.id));
@@ -128,11 +131,16 @@ export function CommentsSheet({ momentId, visible, onClose, isSignedIn, onSignIn
     setPosting(true);
     setPostError("");
     try {
-      const res = await postComment(momentId, body);
+      const res = await postComment(momentId, body, gameKey);
       if (!mounted.current) return;
       setComments((prev) => [res.comment, ...prev]);
       applyTotal(res.total);
       setDraft("");
+      capture("moment_comment_posted", {
+        moment_id: gameKey ? null : momentId,
+        game_id: gameKey ?? null,
+        comment_id: res.comment.id,
+      });
     } catch (e) {
       if (mounted.current) setPostError(errorText(e, "Could not post your comment."));
     } finally {
@@ -148,10 +156,15 @@ export function CommentsSheet({ momentId, visible, onClose, isSignedIn, onSignIn
         style: "destructive",
         onPress: async () => {
           try {
-            const res = await deleteComment(momentId, c.id);
+            const res = await deleteComment(momentId, c.id, gameKey);
             if (!mounted.current) return;
             setComments((prev) => prev.filter((x) => x.id !== c.id));
             applyTotal(res.total);
+            capture("moment_comment_deleted", {
+              moment_id: gameKey ? null : momentId,
+        game_id: gameKey ?? null,
+              comment_id: c.id,
+            });
           } catch (e) {
             Alert.alert("Could not delete", errorText(e, "Try again."));
           }
@@ -169,6 +182,11 @@ export function CommentsSheet({ momentId, visible, onClose, isSignedIn, onSignIn
         onPress: async () => {
           try {
             await reportComment(c.id);
+            capture("moment_comment_reported", {
+              moment_id: gameKey ? null : momentId,
+        game_id: gameKey ?? null,
+              comment_id: c.id,
+            });
             Alert.alert("Thanks", "We'll take a look.");
           } catch (e) {
             Alert.alert("Could not report", errorText(e, "Try again."));

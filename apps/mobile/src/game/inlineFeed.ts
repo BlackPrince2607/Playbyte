@@ -1,8 +1,9 @@
 import type { FeedGame } from "../api";
+import { LEGACY_REPLACEMENTS } from "./engines/replacements";
 
 /**
- * Quiz-like + board engines that play on the feed card (glass PLAY shell).
- * Arcade (`tap`, `tap_dont_tap`, `lane_dash`) stays intro → GameHost.
+ * Every registered game plays on the feed card. Arcade playfields stay frozen
+ * until the first tap so the feed can still be swiped.
  */
 export const INLINE_FEED_ENGINES = new Set([
   "guess",
@@ -17,15 +18,20 @@ export const INLINE_FEED_ENGINES = new Set([
   "word_search",
   "maze",
   "connect_dots",
+  "tap",
+  "tap_dont_tap",
+  "lane_dash",
 ]);
 
-export function feedEngineId(item: Pick<FeedGame, "engine" | "config">): string | undefined {
+export function feedEngineId(item: Pick<FeedGame, "engine" | "config" | "key">): string | undefined {
   if (typeof item.engine === "string" && item.engine) return item.engine;
   const fromConfig = item.config?.engine;
-  return typeof fromConfig === "string" && fromConfig ? fromConfig : undefined;
+  if (typeof fromConfig === "string" && fromConfig) return fromConfig;
+  const legacy = item.key ? LEGACY_REPLACEMENTS[item.key]?.engine : undefined;
+  return typeof legacy === "string" && legacy ? legacy : undefined;
 }
 
-export function isInlineFeedGame(item: Pick<FeedGame, "engine" | "config">): boolean {
+export function isInlineFeedGame(item: Pick<FeedGame, "engine" | "config" | "key">): boolean {
   const engine = feedEngineId(item);
   return !!engine && INLINE_FEED_ENGINES.has(engine);
 }

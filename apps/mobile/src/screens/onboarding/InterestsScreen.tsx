@@ -8,6 +8,7 @@ import { ScreenLoading } from "../../components/ScreenLoading";
 import { useLanguage } from "../../context/LanguageContext";
 import { categoryName } from "../../i18n/categories";
 import { fill } from "../../i18n/strings";
+import { capture } from "../../lib/analytics";
 import { lineHeightFor } from "../../lib/promptSize";
 import { colors, spacing, surface } from "../../theme/colors";
 import { type } from "../../theme/typography";
@@ -181,12 +182,28 @@ export function InterestsScreen({ onDone, onBack, mode = "onboarding" }: Props) 
           method: "PUT",
           body: JSON.stringify({ categoryIds: picked }),
         });
+        capture("interests_saved", {
+          mode: settings ? "settings" : "onboarding",
+          selected_count: picked.length,
+          outcome: "success",
+        });
       } catch (e) {
+        capture("interests_saved", {
+          mode: settings ? "settings" : "onboarding",
+          selected_count: picked.length,
+          outcome: "failed",
+        });
         setSaveError(isApiError(e) ? e.userMessage : t("couldNotSaveInterests"));
         return;
       } finally {
         setSaving(false);
       }
+    } else {
+      capture("interests_saved", {
+        mode: settings ? "settings" : "onboarding",
+        selected_count: picked.length,
+        outcome: "skipped_persist",
+      });
     }
     onDone(categories.filter((c) => picked.includes(c.id)));
   }

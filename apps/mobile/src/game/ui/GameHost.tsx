@@ -14,6 +14,7 @@ import { localizeGame } from "../../i18n/games";
 import { fill } from "../../i18n/strings";
 import { capture } from "../../lib/analytics";
 import { FREE_HINTS_PER_DAY, hintCoinCost } from "../../lib/economy";
+import { hasSeenEngineHowTo, markEngineHowToSeen } from "../../lib/howtoStorage";
 import { spendHint } from "../../lib/walletApi";
 import { colors, radius, spacing } from "../../theme/colors";
 import { type } from "../../theme/typography";
@@ -37,6 +38,7 @@ import { GameFrame, type DuelHud } from "./GameFrame";
 import { HintPriceContext } from "./kit";
 import { Confetti, Countdown, FlashOverlay } from "./motion";
 import { EngineModule } from "./types";
+import { useEngineTicks } from "./useEngineTicks";
 
 type Props = {
   card: GameCard;
@@ -282,9 +284,10 @@ function ActiveSession({
   const { wallet, applyWallet } = useApp();
   const snap = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
   const HowTo = mod.HowTo;
-  const needsHowTo = !!HowTo && !restored && snap.status === "ready";
-  const [howtoOpen, setHowtoOpen] = useState(needsHowTo);
-  const [counting, setCounting] = useState(snap.status === "ready" && !quickStart && !needsHowTo);
+  // Instructions belong at the start of a first play. Never reopen them after the round.
+  const [howtoOpen, setHowtoOpen] = useState(false);
+  const [howtoReady, setHowtoReady] = useState(!HowTo || restored);
+  const [counting, setCounting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(restored && snap.status === "paused");
   const [levelUp, setLevelUp] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
@@ -296,17 +299,45 @@ function ActiveSession({
   const View_ = mod.View;
   const now = useCallback(() => clock.now(), [clock]);
 
-  // Prefetched games skip the 3-2-1 and start on the first frame — after any how-to.
   useEffect(() => {
-    if (howtoOpen || !quickStart || snap.status !== "ready") return;
-    runner.start();
-  }, [howtoOpen, quickStart, snap.status, runner]);
+    if (!HowTo || restored || snap.status !== "ready") {
+      setHowtoOpen(false);
+      setHowtoReady(true);
+      return;
+    }
+    let cancelled = false;
+    setHowtoReady(false);
+    void hasSeenEngineHowTo(definition.engine).then((seen) => {
+      if (cancelled) return;
+      setHowtoOpen(!seen);
+      setHowtoReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [HowTo, restored, snap.status, definition.engine]);
+
+  useEffect(() => {
+    if (!howtoReady || howtoOpen || snap.status !== "ready") return;
+    if (quickStart) runner.start();
+    else setCounting(true);
+  }, [howtoReady, howtoOpen, quickStart, snap.status, runner]);
+
+  useEffect(() => {
+    if (!howtoOpen) return;
+    capture("game_instructions_opened", {
+      game_id: gameKey,
+      game_type: definition.engine,
+      source: "game_host",
+    });
+  }, [howtoOpen, gameKey, definition.engine]);
 
   const finishHowTo = useCallback(() => {
     setHowtoOpen(false);
+    void markEngineHowToSeen(definition.engine);
     if (quickStart) runner.start();
     else setCounting(true);
-  }, [quickStart, runner]);
+  }, [quickStart, runner, definition.engine]);
 
   const freeLeft = wallet?.freeHintsLeft ?? FREE_HINTS_PER_DAY;
 
@@ -326,11 +357,8 @@ function ActiveSession({
 
   // Only engines that declare tickMs (simulation / flip unlock). No deadline-driven auto-timeout.
   const tickMs = meta.tickMs ?? 0;
-  useEffect(() => {
-    if (snap.status !== "playing" || !tickMs) return;
-    const id = setInterval(() => runner.tick(), tickMs);
-    return () => clearInterval(id);
-  }, [snap.status, tickMs, runner]);
+  const tick = useCallback(() => runner.tick(), [runner]);
+  useEngineTicks(snap.status === "playing" && !!tickMs, tickMs, tick);
 
   // Round transitions: brief pause for feedback, then the next round.
   useEffect(() => {
@@ -476,6 +504,11 @@ function ActiveSession({
         });
 
         if (!isSignedIn) {
+          capture("wallet_opened", {
+            entry_point: "game_hint",
+            reason: "sign_in_required",
+            game_id: gameKey,
+          });
           setShopOpen(true);
           return;
         }
@@ -504,7 +537,14 @@ function ActiveSession({
         } catch (e) {
           const refused = isApiError(e) && (e.code === "insufficient_coins" || e.status === 422);
           if (refused) pendingHint.current = null;
-          if (isApiError(e) && e.code === "insufficient_coins") setShopOpen(true);
+          if (isApiError(e) && e.code === "insufficient_coins") {
+            capture("wallet_opened", {
+              entry_point: "game_hint",
+              reason: "insufficient_coins",
+              game_id: gameKey,
+            });
+            setShopOpen(true);
+          }
         }
       })();
     },

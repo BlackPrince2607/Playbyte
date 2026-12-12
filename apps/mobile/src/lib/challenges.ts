@@ -10,6 +10,7 @@ export async function createChallenge(input: {
   /** Optional score when challenging from a result screen. */
   score?: number;
   shareMethod?: string;
+  entryPoint?: string;
 }): Promise<ChallengeCreated> {
   const idem = `chal-${input.opponentUserId}-${input.gameKey}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const created = await api<ChallengeCreated>("/v1/challenges", {
@@ -24,9 +25,11 @@ export async function createChallenge(input: {
     }),
   });
   capture("challenge_shared", {
+    challenge_id: created.id,
     game_id: input.gameKey,
     score: input.score ?? null,
     share_method: input.shareMethod ?? "in_app_friend",
+    entry_point: input.entryPoint ?? null,
   });
   return created;
 }

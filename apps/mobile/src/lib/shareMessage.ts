@@ -25,3 +25,18 @@ export function scoreShareBody(brag: string, link: string = APP_SHARE_URL): stri
 export function momentShareBody(pitch: string, link: string = APP_SHARE_URL): string {
   return withAppDownloadLink(pitch, link);
 }
+
+/**
+ * Chat caption for a poll / quiz / game card: the question or title, the pitch,
+ * then the download link. The image is attached separately.
+ */
+export function momentShareCaption(
+  headline: string,
+  pitch: string,
+  link: string = APP_SHARE_URL,
+): string {
+  const head = headline.trim();
+  const body = pitch.trim();
+  if (head && body && !body.includes(head)) return withAppDownloadLink(`${head}\n\n${body}`, link);
+  return withAppDownloadLink(body || head, link);
+}

@@ -7,7 +7,7 @@ import { colors, radius, spacing } from "../../../../theme/colors";
 import { fonts, type } from "../../../../theme/typography";
 import { feedback, prefersReducedMotion } from "../../../ui/feedback";
 import { HintBar } from "../../../ui/kit";
-import type { EngineViewProps } from "../../../ui/types";
+import { feedCanAct, type EngineViewProps } from "../../../ui/types";
 import type { Difference } from "../logic/differences";
 import type { SpotAction, SpotState } from "../logic/engine";
 import type { SpotOverlay } from "../logic/pairs";
@@ -162,6 +162,7 @@ export function SpotView({
   resolveAsset,
   compact,
   hideHints,
+  allowReadyAnswer,
 }: EngineViewProps<SpotState, SpotAction>) {
   const { t } = useLanguage();
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -169,7 +170,7 @@ export function SpotView({
   const aspect = state.aspect || ASPECT;
   const stackGap = compact ? spacing.xs : spacing.sm;
   const width = Math.floor(Math.min(box.w, Math.max(0, box.h - stackGap) / (2 * aspect)));
-  const playing = snapshot.status === "playing";
+  const playing = feedCanAct(snapshot.status, allowReadyAnswer);
 
   const foundN = state.found.length;
   useEffect(() => {

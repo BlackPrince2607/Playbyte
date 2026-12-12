@@ -343,6 +343,19 @@ export function createTapEngine(spec: TapEngineSpec): GameEngine<TapState, TapAc
 
     hints: () => [],
 
+    rebaseRound(s, now) {
+      if (s.mode === "reaction" || s.roundOver) return s;
+      const previewNow = s.targets.length ? Math.min(...s.targets.map((t) => t.at)) : s.roundStart;
+      const delta = now - previewNow;
+      if (!delta) return s;
+      return {
+        ...s,
+        roundStart: s.roundStart + delta,
+        roundEnd: s.roundEnd + delta,
+        targets: s.targets.map((t) => ({ ...t, at: t.at + delta })),
+      };
+    },
+
     status: (s) => (!s.roundOver ? "playing" : finished(s) ? "gameOver" : "roundOver"),
 
     progress: (s) => ({

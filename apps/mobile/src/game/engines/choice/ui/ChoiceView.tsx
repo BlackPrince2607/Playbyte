@@ -1,14 +1,14 @@
 import React, { useEffect } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn, FadeInDown, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
-import { promptTextStyle } from "../../../../lib/promptSize";
+import { promptMinFontScale, promptTextStyle } from "../../../../lib/promptSize";
 import { seededCount } from "../../../../lib/seededEngagement";
 import { useLanguage } from "../../../../context/LanguageContext";
 import { fill } from "../../../../i18n/strings";
 import { colors, radius, spacing } from "../../../../theme/colors";
-import { fonts, type } from "../../../../theme/typography";
+import { feedCard, fonts, type } from "../../../../theme/typography";
 import { feedback, prefersReducedMotion } from "../../../ui/feedback";
-import type { EngineViewProps } from "../../../ui/types";
+import { feedCanAct, type EngineViewProps } from "../../../ui/types";
 import type { ChoiceAction, ChoiceOption, ChoiceSide, ChoiceState } from "../logic/engine";
 
 type CardProps = {
@@ -23,6 +23,7 @@ type CardProps = {
 };
 
 function SideCard({ option, pct, revealed, picked, majority, disabled, compact, onPress }: CardProps) {
+  const { fonts: ui } = useLanguage();
   const fill = useSharedValue(0);
   useEffect(() => {
     fill.value = revealed ? (prefersReducedMotion() ? pct : withTiming(pct, { duration: 650 })) : 0;
@@ -46,13 +47,13 @@ function SideCard({ option, pct, revealed, picked, majority, disabled, compact, 
     >
       <Animated.View style={[styles.fill, { backgroundColor: tint }, fillStyle]} />
       <Text style={[styles.emoji, compact && styles.emojiCompact]}>{option.emoji ?? "❔"}</Text>
-      <Text style={[styles.label, compact && styles.labelCompact]} numberOfLines={2}>
-        {option.label}
+      <Text style={[styles.label, compact && feedCard.optionCompact, { fontFamily: ui.bodyBold }]} numberOfLines={2}>
+        {option.label || " "}
       </Text>
       {revealed ? (
         <Animated.Text
           entering={prefersReducedMotion() ? undefined : FadeIn.duration(300)}
-          style={[styles.pct, compact && styles.pctCompact, { color: majority ? colors.lime : colors.paper }]}
+          style={[styles.pct, compact && feedCard.choicePctCompact, { color: majority ? colors.lime : colors.paper }]}
         >
           {pct}%
         </Animated.Text>
@@ -61,7 +62,7 @@ function SideCard({ option, pct, revealed, picked, majority, disabled, compact, 
   );
 }
 
-export function ChoiceView({ state, dispatch, snapshot, compact }: EngineViewProps<ChoiceState, ChoiceAction>) {
+export function ChoiceView({ state, dispatch, snapshot, compact, allowReadyAnswer }: EngineViewProps<ChoiceState, ChoiceAction>) {
   const { t, fonts: ui } = useLanguage();
   const q = state.q;
   const pick = state.pick;
@@ -71,7 +72,7 @@ export function ChoiceView({ state, dispatch, snapshot, compact }: EngineViewPro
   }, [pick, state.mode]);
   if (!q) return null;
 
-  const disabled = !!pick || snapshot.status !== "playing";
+  const disabled = !!pick || !feedCanAct(snapshot.status, allowReadyAnswer);
   const choose = (side: ChoiceSide) => {
     if (disabled) return;
     feedback("select");
@@ -100,13 +101,18 @@ export function ChoiceView({ state, dispatch, snapshot, compact }: EngineViewPro
           {predict ? t("whatDidMost") : t("pickSide")}
         </Text>
         <Text
-          style={[styles.prompt, compact && styles.promptCompact, promptTextStyle(q.prompt, { max: compact ? 20 : 26 })]}
+          style={[
+            styles.prompt,
+            compact && feedCard.promptCompact,
+            promptTextStyle(q.prompt, { compact }),
+            { fontFamily: ui.display },
+          ]}
           accessibilityRole="header"
           numberOfLines={compact ? 3 : 4}
           adjustsFontSizeToFit
-          minimumFontScale={0.85}
+          minimumFontScale={promptMinFontScale(Boolean(compact))}
         >
-          {q.prompt}
+          {q.prompt || " "}
         </Text>
         <View style={styles.row}>
           <SideCard
@@ -150,12 +156,11 @@ export function ChoiceView({ state, dispatch, snapshot, compact }: EngineViewPro
 const styles = StyleSheet.create({
   root: { flex: 1, paddingHorizontal: spacing.margin, paddingBottom: spacing.lg, gap: spacing.lg },
   rootCompact: { paddingHorizontal: 0, paddingBottom: spacing.sm, gap: spacing.sm },
-  prompt: { ...type.gameQuestion, fontSize: 26, lineHeight: 32, color: colors.paper, textAlign: "center" },
-  promptCompact: { fontSize: 20, lineHeight: 26 },
+  prompt: { ...feedCard.prompt, color: colors.paper, textAlign: "center" },
   row: { flexDirection: "row", alignItems: "stretch" },
   card: {
     flex: 1,
-    minHeight: 220,
+    minHeight: 200,
     borderRadius: radius.lg,
     borderWidth: 2,
     backgroundColor: colors.card,
@@ -166,17 +171,15 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   cardCompact: {
-    minHeight: 140,
+    minHeight: 128,
     padding: spacing.sm,
     gap: spacing.xs,
   },
   fill: { position: "absolute", left: 0, right: 0, bottom: 0 },
-  emoji: { fontSize: 64 },
-  emojiCompact: { fontSize: 40 },
-  label: { ...type.button, fontSize: 20, lineHeight: 26, color: colors.paper, textAlign: "center" },
-  labelCompact: { fontSize: 16, lineHeight: 20 },
-  pct: { fontFamily: fonts.display, fontSize: 32 },
-  pctCompact: { fontSize: 24 },
+  emoji: { fontSize: 56 },
+  emojiCompact: { fontSize: 36 },
+  label: { ...type.button, ...feedCard.option, color: colors.paper, textAlign: "center" },
+  pct: { fontFamily: fonts.display, ...feedCard.choicePct },
   vs: { width: 36, alignItems: "center", justifyContent: "center" },
-  vsText: { fontFamily: fonts.display, fontSize: 16, color: colors.pink },
+  vsText: { fontFamily: fonts.display, fontSize: feedCard.lede.fontSize, color: colors.pink },
 });

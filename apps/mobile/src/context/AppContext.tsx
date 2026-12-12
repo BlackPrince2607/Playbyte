@@ -13,6 +13,7 @@ import {
   clearGuestToken,
   CrowdSnapshot,
   FeedItem,
+  FeedGame,
   FeedMoment,
   Friend,
   FriendRequest,
@@ -28,6 +29,7 @@ import {
   appendFeedPage,
   continueFeedRefresh,
   FEED_PREFETCH_AHEAD,
+  alignFeedPage,
   prioritizeUnansweredFeed,
 } from "../lib/feedPages";
 import { readFeedSnapshot, writeFeedSnapshot } from "../lib/feedCache";
@@ -121,6 +123,7 @@ type AppState = {
   feedRevision: number;
   /** Latest like / share / comment counts per moment; falls back to the feed payload. */
   engagementFor: (moment: FeedMoment) => MomentEngagement;
+  engagementForGame: (game: FeedGame) => MomentEngagement;
   updateEngagement: (momentId: string, patch: Partial<MomentEngagement>) => void;
   wallet: WalletSnapshot | null;
   /** Latest coin credit for toast / wallet pulse; null when idle. */
@@ -486,8 +489,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const stitchFeedPage = useCallback((page: FeedItem[], cursor: string | null, localAnswers: Record<string, string>) => {
-    const hydrated = withLocalAnswers(page, localAnswers);
     const wasGamesOnly = !itemsRef.current.some((i) => i.type === "moment");
+    const hydrated = alignFeedPage(wasGamesOnly ? [] : itemsRef.current, withLocalAnswers(page, localAnswers));
     const continued = continueFeedRefresh(itemsRef.current, hydrated);
     if (!continued) return false;
     feedGeneration.current += 1;
@@ -636,7 +639,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           failures = 0;
           feedCursor.current = feed.cursor;
           const localAnswers = await getLocalResponses();
-          const page = withLocalAnswers(feed.items.filter(isShowable), localAnswers);
+          const page = alignFeedPage(list, withLocalAnswers(feed.items.filter(isShowable), localAnswers));
           list = appendFeedPage(list, page);
           setItems((prev) => appendFeedPage(prev, page));
           void writeFeedSnapshot({
@@ -864,13 +867,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [engagement],
   );
 
+  const engagementForGame = useCallback(
+    (g: FeedGame) => engagement[g.key] ?? g.engagement ?? EMPTY_ENGAGEMENT,
+    [engagement],
+  );
+
   const updateEngagement = useCallback(
     (momentId: string, patch: Partial<MomentEngagement>) => {
       setEngagement((prev) => {
-        const base =
-          prev[momentId] ??
-          items.find((i): i is FeedMoment => i.type === "moment" && i.id === momentId)?.engagement ??
-          EMPTY_ENGAGEMENT;
+        const fromFeed = items.find((i) => (i.type === "moment" ? i.id === momentId : i.key === momentId));
+        const base = prev[momentId] ?? fromFeed?.engagement ?? EMPTY_ENGAGEMENT;
         return { ...prev, [momentId]: { ...base, ...patch } };
       });
     },
@@ -927,6 +933,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       isFeedTabActive: tab === "feed",
       feedRevision,
       engagementFor,
+      engagementForGame,
       updateEngagement,
       wallet,
       coinCredit,
@@ -969,6 +976,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateMe,
       feedRevision,
       engagementFor,
+      engagementForGame,
       updateEngagement,
       wallet,
       coinCredit,

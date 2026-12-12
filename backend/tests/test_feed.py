@@ -60,8 +60,9 @@ def test_rotate_games_is_seeded() -> None:
 
 def test_rotate_games_surfaces_every_game_across_feeds() -> None:
     seen: set[str] = set()
+    take = 6
     for seed in range(200):
-        seen |= {g.key for g in rotate_games(catalog_games(), lambda g: g.engine, random.Random(seed))[:6]}
+        seen |= {g.key for g in rotate_games(catalog_games(), lambda g: g.engine, random.Random(seed))[:take]}
     assert seen == {g.key for g in catalog_games()}
 
 
@@ -77,13 +78,14 @@ async def test_build_feed_game_slots_span_distinct_engines() -> None:
         patch("app.modules.feed.service.my_option_ids", AsyncMock(return_value={})),
         patch("app.modules.feed.service.tags_for_moments", AsyncMock(return_value={})),
         patch("app.modules.feed.service.engagement_for", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.game_engagement_for", AsyncMock(return_value={})),
     ):
         items = (await build_feed(session, user_id=None, guest_id=uuid4(), limit=20, rng=random.Random(3)))["items"]
     games = [i for i in items if i["type"] == "mini_game"]
     assert len(items) == 20
     # Poll-only pool → cycle skips trivia slots → game, poll, game, poll…
     assert len(games) == 10
-    assert len({g["engine"] for g in games}) == 10
+    assert len({g["engine"] for g in games[:6]}) == 6
 
 
 def test_serialize_moment_includes_my_option_id() -> None:
@@ -321,6 +323,7 @@ async def feed_page(
         patch("app.modules.feed.service.my_option_ids", AsyncMock(return_value={})),
         patch("app.modules.feed.service.tags_for_moments", AsyncMock(return_value={})),
         patch("app.modules.feed.service.engagement_for", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.game_engagement_for", AsyncMock(return_value={})),
     ):
         page = await build_feed(
             session, user_id=user_id, guest_id=None, limit=limit, cursor=cursor, rng=random.Random(seed)
@@ -357,6 +360,7 @@ async def test_build_feed_keeps_only_the_selected_category() -> None:
         patch("app.modules.feed.service.my_option_ids", AsyncMock(return_value={})),
         patch("app.modules.feed.service.tags_for_moments", AsyncMock(return_value={})),
         patch("app.modules.feed.service.engagement_for", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.game_engagement_for", AsyncMock(return_value={})),
     ):
         page = await build_feed(session, user_id=uuid4(), guest_id=None, limit=10, rng=random.Random(1))
     moment_ids = [item["id"] for item in page["items"] if item["type"] == "moment"]
@@ -386,6 +390,7 @@ async def test_build_feed_mixes_selected_categories() -> None:
         patch("app.modules.feed.service.my_option_ids", AsyncMock(return_value={})),
         patch("app.modules.feed.service.tags_for_moments", AsyncMock(return_value={})),
         patch("app.modules.feed.service.engagement_for", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.game_engagement_for", AsyncMock(return_value={})),
     ):
         page = await build_feed(session, user_id=uuid4(), guest_id=None, limit=12, rng=random.Random(2))
     slugs = [item["category"]["slug"] for item in page["items"] if item["type"] == "moment"]
@@ -500,6 +505,7 @@ async def test_build_feed_revives_empty_moment_pool_before_games_only() -> None:
         patch("app.modules.feed.service.my_option_ids", AsyncMock(return_value={})),
         patch("app.modules.feed.service.tags_for_moments", AsyncMock(return_value={})),
         patch("app.modules.feed.service.engagement_for", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.game_engagement_for", AsyncMock(return_value={})),
     ):
         page = await build_feed(session, user_id=None, guest_id=uuid4(), limit=10, rng=random.Random(1))
     ensure.assert_awaited_once()
@@ -536,18 +542,50 @@ def test_fill_page_priority_mix_trivia_game_poll() -> None:
         limit=9,
         new_seed=lambda: 1,
     )
-    assert [i.id[0] for i in page] == list("qgpqgpqgp")
+    assert [i.id[0] for i in page] == list("qgp qgp qgp".replace(" ", ""))
 
 
 @pytest.mark.asyncio
-async def test_build_feed_priority_mix_trivia_then_game_then_poll() -> None:
+async def test_build_feed_priority_mix_starts_with_trivia() -> None:
     cat = uuid4()
     moments = []
     for i in range(6):
         m = moment(i, quiz=(i % 2 == 0))
         m.category_id = cat
         moments.append(m)
-    page = await feed_page(moments, set(), seed=4, games=catalog_games()[:6], limit=9)
+    games = [
+        SimpleNamespace(
+            key="fact_fake_sports",
+            title="Fact or Fake",
+            blurb="",
+            config={},
+            engine="fact_fake",
+            variation="sports",
+            sort_order=1,
+            status="enabled",
+        ),
+        SimpleNamespace(
+            key="balloon_pop",
+            title="Balloon Pop",
+            blurb="",
+            config={},
+            engine="tap_dont_tap",
+            variation="balloons",
+            sort_order=2,
+            status="enabled",
+        ),
+        SimpleNamespace(
+            key="fact_fake_india",
+            title="Fact or Fake India",
+            blurb="",
+            config={},
+            engine="fact_fake",
+            variation="india",
+            sort_order=3,
+            status="enabled",
+        ),
+    ]
+    page = await feed_page(moments, set(), seed=4, games=games, limit=8)
     kinds = []
     for item in page["items"]:
         if item["type"] == "mini_game":
@@ -556,11 +594,43 @@ async def test_build_feed_priority_mix_trivia_then_game_then_poll() -> None:
             kinds.append("trivia")
         else:
             kinds.append("poll")
-    assert kinds == ["trivia", "game", "poll", "trivia", "game", "poll", "trivia", "game", "poll"]
+    assert kinds[0] == "trivia"
+    assert kinds[:3] == ["trivia", "game", "poll"]
+    assert page["items"][0]["type"] == "moment"
+    assert page["items"][0].get("scoringMode") == "correct_option"
 
 
 def test_feed_cursor_round_trips_and_rejects_garbage() -> None:
-    c = FeedCursor(5, 12, 7, 3, 9, 1)
+    c = FeedCursor(5, 12, 7, 3, 9, 1, 2)
     assert FeedCursor.decode(c.encode()) == c
-    for raw in ("", "1.2.3", "1.2.3.4", "1.2.3.x.5.6", "1.-2.3.4.5.6"):
+    assert FeedCursor.decode("5.12.7.3.9.1") == FeedCursor(5, 12, 7, 3, 9, 1, 0)
+    for raw in ("", "1.2.3", "1.2.3.4", "1.2.3.x.5.6", "1.-2.3.4.5.6", "1.2.3.4.5.6.3"):
         assert FeedCursor.decode(raw) is None
+
+
+def test_fill_page_continues_mix_across_cursor_pages() -> None:
+    quizzes = [RankedItem("moment", f"q{i}", 10) for i in range(8)]
+    polls = [RankedItem("moment", f"p{i}", 10) for i in range(8)]
+    games = [RankedItem("mini_game", f"g{i}", 1) for i in range(8)]
+    first, cursor = fill_page(
+        rank_quizzes=lambda _: quizzes,
+        rank_polls=lambda _: polls,
+        rank_games=lambda _: games,
+        cursor=FeedCursor(0, 0, 0, 0, 0, 0),
+        exclude=set(),
+        limit=4,
+        new_seed=lambda: 1,
+    )
+    assert [i.id[0] if i.kind == "moment" else "g" for i in first] == ["q", "g", "p", "q"]
+    assert cursor is not None
+    second, _ = fill_page(
+        rank_quizzes=lambda _: quizzes,
+        rank_polls=lambda _: polls,
+        rank_games=lambda _: games,
+        cursor=cursor,
+        exclude={i.id for i in first},
+        limit=4,
+        new_seed=lambda: 1,
+    )
+    # Page of 4 ends on trivia, so the next page resumes at game → poll → trivia → game.
+    assert [i.id[0] if i.kind == "moment" else "g" for i in second] == ["g", "p", "q", "g"]

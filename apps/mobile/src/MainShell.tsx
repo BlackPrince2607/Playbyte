@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
   Alert,
   BackHandler,
@@ -38,7 +38,8 @@ import {
   type DailyFocusRequest,
 } from "./screens/daily/DailyCompeteFlow";
 import { DailyGameBoardScreen } from "./screens/daily/DailyGameBoardScreen";
-import { BATTLE_CATEGORIES } from "./screens/battle/categories";
+import { resolveDailyCategoryGame } from "./lib/dailyCategoryPick";
+import { BATTLE_CATEGORIES, DAILY_CATEGORIES } from "./screens/battle/categories";
 import { InterestsScreen } from "./screens/onboarding/InterestsScreen";
 import { LanguageScreen } from "./screens/onboarding/LanguageScreen";
 import { ProfileSetupScreen } from "./screens/onboarding/ProfileSetupScreen";
@@ -202,12 +203,13 @@ export function MainShell() {
   const [showStreak, setShowStreak] = useState(false);
   const [showWallet, setShowWallet] = useState(false);
   const [showSignIn, setShowSignIn] = useState(false);
+  const [signInEntryPoint, setSignInEntryPoint] = useState("unknown");
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   /** Compete friends hub → challenge flow: preselect this friend. */
   const [battleFriendId, setBattleFriendId] = useState<string | null>(null);
   /** Invite accepted → open Compete friends hub. */
   const [openCompeteFriends, setOpenCompeteFriends] = useState(false);
-  /** Active Daily Compete attempt (one lock per game per UTC day). */
+  /** Active Daily Compete attempt (one lock per game per Daily Arena day). */
   const [activeDaily, setActiveDaily] = useState(false);
   /** Bumped after a daily play so Daily Compete boards reload ranks. */
   const [dailyRefreshNonce, setDailyRefreshNonce] = useState(0);
@@ -335,10 +337,20 @@ export function MainShell() {
    * Onboarding completion is device-local, so a reinstall or sign-out would
    * otherwise show the full create-account flow again.
    */
+  const requestSignIn = useCallback((entryPoint: string) => {
+    setSignInEntryPoint(entryPoint);
+    capture("sign_in_requested", { entry_point: entryPoint });
+    setShowSignIn(true);
+  }, []);
+
   const continueAfterAuth = useCallback(async () => {
     try {
       const r = await api<{ categories: unknown[] }>("/v1/me/interests");
       if (r.categories?.length) {
+        capture("onboarding_auth_routed", {
+          next_step: "app",
+          reason: "interests_complete",
+        });
         if (!onboardingDone) await completeOnboarding();
         else void refreshFeed();
         return;
@@ -346,6 +358,10 @@ export function MainShell() {
     } catch {
       // Missing interests is worse than a redundant prompt.
     }
+    capture("onboarding_auth_routed", {
+      next_step: "profile",
+      reason: "needs_profile",
+    });
     if (onboardingDone) await resumeOnboarding("profile");
     else setOnboardingStep("profile");
   }, [onboardingDone, completeOnboarding, refreshFeed, resumeOnboarding, setOnboardingStep]);
@@ -353,13 +369,41 @@ export function MainShell() {
   const welcomeGoogle = useCallback(async () => {
     if (welcomeAuthBusy) return;
     setWelcomeAuthBusy(true);
+    const startedAt = Date.now();
+    const attemptId = `si_${Date.now().toString(36)}`;
+    capture("sign_in_started", {
+      provider: "google",
+      entry_point: "onboarding_welcome",
+      attempt_id: attemptId,
+    });
     try {
       await signInWithGoogle();
+      capture("sign_in_completed", {
+        provider: "google",
+        entry_point: "onboarding_welcome",
+        attempt_id: attemptId,
+        elapsed_ms: Date.now() - startedAt,
+      });
       await continueAfterAuth();
     } catch (e) {
       const message = e instanceof Error ? e.message : "Google Sign-In failed";
-      if (!message.toLowerCase().includes("cancelled")) {
+      if (message.toLowerCase().includes("cancelled")) {
+        capture("sign_in_cancelled", {
+          provider: "google",
+          entry_point: "onboarding_welcome",
+          attempt_id: attemptId,
+          elapsed_ms: Date.now() - startedAt,
+        });
+      } else {
+        capture("sign_in_failed", {
+          provider: "google",
+          entry_point: "onboarding_welcome",
+          attempt_id: attemptId,
+          elapsed_ms: Date.now() - startedAt,
+          error_code: "google_failed",
+        });
         setSignInError(message);
+        setSignInEntryPoint("onboarding_welcome");
         setShowSignIn(true);
       }
     } finally {
@@ -386,6 +430,16 @@ export function MainShell() {
         game_id: game.key,
         game_type: game.engine ?? game.key,
         source,
+        match_id: match?.id ?? null,
+        challenge_id: challenge?.id ?? null,
+        entry_point:
+          source === "online"
+            ? "compete"
+            : source === "challenge"
+              ? "challenge"
+              : source === "daily"
+                ? "daily"
+                : source,
         ...gamePlayProps(),
       });
       setPlaying(game);
@@ -419,9 +473,24 @@ export function MainShell() {
   }, []);
 
   const dismissResume = useCallback(() => {
+    if (resumable) {
+      capture("game_resume_dismissed", {
+        game_id: resumable.gameKey,
+        source: "resume_banner",
+      });
+    }
     setResumable(null);
     void sessionStore.clear().catch(() => {});
-  }, []);
+  }, [resumable]);
+
+  const openWallet = useCallback((entryPoint: string, reason = "balance_check") => {
+    capture("wallet_opened", {
+      entry_point: entryPoint,
+      reason,
+      is_signed_in: isSignedIn,
+    });
+    setShowWallet(true);
+  }, [isSignedIn]);
 
   const cancelGame = useCallback(() => {
     setPlaying(null);
@@ -515,7 +584,16 @@ export function MainShell() {
       setActiveDaily(false);
       setRestoring(undefined);
       setGameSubmitting(false);
-      if (tagged.daily) setDailyRefreshNonce((n) => n + 1);
+      if (tagged.daily) {
+        setDailyRefreshNonce((n) => n + 1);
+        capture("daily_score_saved", {
+          game_id: game.key,
+          save_state: outcome.saveState,
+          daily_rank: outcome.dailyRank ?? null,
+          score: tagged.score,
+        });
+        trackScreen("daily_result");
+      }
       noteEarn(outcome.balance, outcome.coinsEarned ?? 0, "game", {
         gameId: game.key,
         playId: tagged.sessionId,
@@ -752,6 +830,7 @@ export function MainShell() {
     return (
       <SignInScreen
         initialError={signInError}
+        entryPoint={signInEntryPoint}
         onClose={() => {
           setSignInError("");
           setShowSignIn(false);
@@ -873,15 +952,11 @@ export function MainShell() {
   if (gameResult?.play.daily) {
     const dailyTitle = localizeGame(gameResult.game, language).title;
     const dailyCategory =
-      BATTLE_CATEGORIES.find(
-        (c) =>
-          (c.id === "trivia" || c.id === "emoji" || c.id === "movies" || c.id === "music") &&
-          c.gameKeys.includes(gameResult.game.key),
-      ) ??
+      DAILY_CATEGORIES.find((c) => c.gameKeys.includes(gameResult.game.key)) ??
       BATTLE_CATEGORIES.find(
         (c) => c.id !== "mixed" && c.gameKeys.includes(gameResult.game.key),
       ) ??
-      BATTLE_CATEGORIES.find((c) => c.id === "trivia")!;
+      DAILY_CATEGORIES[0]!;
     const dismissDailyResult = (focus: DailyFocusRequest) => {
       setGameResult(null);
       setDailyFocusRequest(focus);
@@ -889,6 +964,9 @@ export function MainShell() {
       void refreshWallet();
       void maybeDay0Appointment();
     };
+    const dailyIndex = DAILY_CATEGORIES.findIndex((c) => c.id === dailyCategory.id);
+    const nextDailyCategory =
+      DAILY_CATEGORIES[(Math.max(dailyIndex, 0) + 1) % DAILY_CATEGORIES.length]!;
     return (
       <View style={{ flex: 1 }}>
         <DailyGameBoardScreen
@@ -896,9 +974,23 @@ export function MainShell() {
           gameTitle={dailyTitle}
           category={dailyCategory}
           signedIn={isSignedIn}
-          onSignIn={() => setShowSignIn(true)}
+          onSignIn={() => requestSignIn("daily_result")}
           resultMode
           refreshNonce={dailyRefreshNonce}
+          pendingResult={{
+            score: gameResult.score,
+            durationMs: gameResult.play.durationMs,
+            rank: gameResult.dailyRank,
+          }}
+          nextChallengeTitle={nextDailyCategory.label}
+          onPlayNext={() => {
+            void (async () => {
+              const game = await resolveDailyCategoryGame(nextDailyCategory);
+              if (!game) return;
+              setGameResult(null);
+              startGame(game, "daily");
+            })();
+          }}
           onBack={() =>
             dismissDailyResult({
               kind: "board",
@@ -961,13 +1053,28 @@ export function MainShell() {
           onRematch={
             gameResult.match
               ? async () => {
-                  const { rematch } = await import("./lib/matchmaking");
-                  const m = await rematch(gameResult.match!.id);
-                  startGame(gameResult.game, "online", null, {
-                    id: m.id,
-                    seed: m.seed,
-                    opponent: rivalFromMatch(m),
-                  });
+                  capture("result_action_clicked", { action: "rematch" });
+                  try {
+                    const { rematch } = await import("./lib/matchmaking");
+                    const m = await rematch(gameResult.match!.id);
+                    capture("battle_rematch_result", {
+                      previous_match_id: gameResult.match!.id,
+                      match_id: m.id,
+                      game_id: gameResult.game.key,
+                      outcome: "success",
+                    });
+                    startGame(gameResult.game, "online", null, {
+                      id: m.id,
+                      seed: m.seed,
+                      opponent: rivalFromMatch(m),
+                    });
+                  } catch {
+                    capture("battle_rematch_result", {
+                      previous_match_id: gameResult.match!.id,
+                      game_id: gameResult.game.key,
+                      outcome: "failed",
+                    });
+                  }
                 }
               : undefined
           }
@@ -983,7 +1090,7 @@ export function MainShell() {
             void refreshWallet();
             void maybeDay0Appointment();
           }}
-          onSignIn={() => setShowSignIn(true)}
+          onSignIn={() => requestSignIn("game_result")}
           enableShare
         />
         <LazyMatchmakingSheet
@@ -991,7 +1098,7 @@ export function MainShell() {
           gameKey={onlineSearchGame?.key ?? gameResult.game.key}
           gameTitle={localizeGame(onlineSearchGame ?? gameResult.game, language).title}
           signedIn={isSignedIn}
-          onNeedSignIn={() => setShowSignIn(true)}
+          onNeedSignIn={() => requestSignIn("matchmaking")}
           onClose={() => setOnlineSearchGame(null)}
           onMatched={(match) => {
             const game = onlineSearchGame ?? gameResult.game;
@@ -1014,7 +1121,7 @@ export function MainShell() {
         onBack={() => setShowLeaderboard(false)}
         onSignIn={() => {
           setShowLeaderboard(false);
-          setShowSignIn(true);
+          requestSignIn("leaderboard");
         }}
       />
     );
@@ -1026,7 +1133,7 @@ export function MainShell() {
         onBack={() => setShowNotif(false)}
         onSignIn={() => {
           setShowNotif(false);
-          setShowSignIn(true);
+          requestSignIn("notifications");
         }}
       />
     );
@@ -1051,7 +1158,7 @@ export function MainShell() {
         onBack={() => setShowRecap(false)}
         onSignIn={() => {
           setShowRecap(false);
-          setShowSignIn(true);
+          requestSignIn("weekly_recap");
         }}
       />
     );
@@ -1076,14 +1183,14 @@ export function MainShell() {
             onGuessComplete={(game, play) => void submitInlineGuess(game, play)}
             onOpenProfile={() => setTab("vault")}
             onOpenStreak={() => setShowStreak(true)}
-            onOpenWallet={() => setShowWallet(true)}
-            onSignIn={isSupabaseConfigured() ? () => setShowSignIn(true) : undefined}
+            onOpenWallet={() => openWallet("feed")}
+            onSignIn={isSupabaseConfigured() ? () => requestSignIn("feed") : undefined}
           />
         </View>
         <View style={[styles.tabPane, tab !== "compete" && styles.hidden]}>
           <BattleFlow
             signedIn={isSignedIn}
-            onNeedSignIn={() => setShowSignIn(true)}
+            onNeedSignIn={() => requestSignIn("compete")}
             onProfile={() => setTab("vault")}
             onOpenLeaderboard={() => setShowLeaderboard(true)}
             initialOpenFriends={openCompeteFriends}
@@ -1101,7 +1208,7 @@ export function MainShell() {
         <View style={[styles.tabPane, tab !== "daily" && styles.hidden]}>
           <DailyCompeteFlow
             signedIn={isSignedIn}
-            onSignIn={() => setShowSignIn(true)}
+            onSignIn={() => requestSignIn("daily")}
             onProfile={() => setTab("vault")}
             onPlayDaily={(game) => startGame(game, "daily")}
             refreshNonce={dailyRefreshNonce}
@@ -1113,9 +1220,9 @@ export function MainShell() {
             onOpenNotifications={() => setShowNotif(true)}
             onOpenInterests={() => setShowInterests(true)}
             onOpenRecap={() => setShowRecap(true)}
-            onSignIn={() => setShowSignIn(true)}
+            onSignIn={() => requestSignIn("vault")}
             onOpenStreak={() => setShowStreak(true)}
-            onOpenWallet={() => setShowWallet(true)}
+            onOpenWallet={() => openWallet("vault")}
           />
         </View>
       </View>
@@ -1141,7 +1248,7 @@ export function MainShell() {
           <Pressable
             style={{ flex: 1 }}
             disabled={invite.notice.kind !== "signin"}
-            onPress={() => setShowSignIn(true)}
+            onPress={() => requestSignIn("friend_invite")}
             accessibilityRole={invite.notice.kind === "signin" ? "button" : "alert"}
           >
             <Text style={[type.bodySm, { color: colors.paper }]}>{invite.notice.text}</Text>
@@ -1150,7 +1257,7 @@ export function MainShell() {
         </View>
       ) : null}
       {promptSave ? (
-        <Pressable style={styles.banner} onPress={() => setShowSignIn(true)}>
+        <Pressable style={styles.banner} onPress={() => requestSignIn("save_progress")}>
           <Text style={[type.bodySm, { color: colors.paper }]}>
             Save your progress — tap to sign in.
           </Text>
@@ -1174,7 +1281,7 @@ export function MainShell() {
           isSupabaseConfigured()
             ? () => {
                 setShowWallet(false);
-                setShowSignIn(true);
+                requestSignIn("wallet");
               }
             : undefined
         }

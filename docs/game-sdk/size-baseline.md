@@ -46,10 +46,10 @@ Enforced in CI by `pnpm --filter @maja/mobile size:check` against `apps/mobile/s
 
 | Metric | Budget | Rationale |
 |---|---|---|
-| JS bundle (Hermes) | 8.0 MiB | Rebased 2026-11-11 after Math Rush, challenges UI, and related SDK growth (measured 7.50 MB); further growth still needs a PR note |
-| Bundled assets | 3.0 MiB | Eight app fonts + Ionicons, music/SFX, wordmark, and compressed coin glyph |
+| JS bundle (Hermes) | 9.0 MiB | Rebased 2026-12-11 after daily compete / battle / feed polish (measured ~8.4 MB) |
+| Bundled assets | 6.0 MiB | Fonts + audio + UI glyphs + offline spot-pair JPGs |
 | Font files | 9 | Inter×3, Space Grotesk, JetBrains Mono, Noto Devanagari×3, Ionicons |
-| Bundled images | 300 KB | Tiny UI glyphs only; game content images are remote. `coin.png` resized to 192×192 (~48 KB) |
+| Bundled images | 3.5 MiB | UI glyphs plus spot-difference pair JPGs bundled for offline play |
 | Bundled audio | 600 KB | Four music loops (~410 KB) and seven sound effects (~40 KB), mono AAC from `scripts/generate-audio.mjs` |
 
 Per engine: aim for at most ~150 KB of JS. Bundled fallback content (all engines together) should stay

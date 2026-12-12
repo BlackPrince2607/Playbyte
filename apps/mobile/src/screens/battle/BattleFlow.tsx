@@ -4,6 +4,7 @@ import type { FeedGame, Friend, OnlineMatch } from "../../api";
 import { isApiError } from "../../api";
 import { useApp } from "../../context/AppContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { capture, trackScreen } from "../../lib/analytics";
 import { createChallenge } from "../../lib/challenges";
 import { canLaunchGame, pickCategoryGame, resolveFeedGame } from "../../lib/gameCatalog";
 import { getMatch } from "../../lib/matchmaking";
@@ -20,6 +21,27 @@ import { PickFriendScreen } from "./PickFriendScreen";
 
 type Step = "home" | "friends" | "pickFriend" | "choose" | "creating" | "matchmaking" | "found" | "history";
 type Mode = "random" | "friend";
+
+function battleScreenName(step: Step, mode: Mode): string | null {
+  switch (step) {
+    case "home":
+      return "battle_home";
+    case "friends":
+      return "battle_friends";
+    case "pickFriend":
+      return "battle_pick_friend";
+    case "choose":
+      return "battle_choose_game";
+    case "matchmaking":
+      return "battle_matchmaking";
+    case "found":
+      return mode === "friend" ? "battle_challenge_ready" : "battle_opponent_found";
+    case "history":
+      return "battle_history";
+    case "creating":
+      return null;
+  }
+}
 
 type Props = {
   signedIn: boolean;
@@ -106,6 +128,11 @@ export function BattleFlow({
     setCreateError("");
   }, []);
 
+  useEffect(() => {
+    const name = battleScreenName(step, mode);
+    if (name) trackScreen(name);
+  }, [step, mode]);
+
   const feedGames = useCallback(
     () => items.filter((i): i is FeedGame => i.type === "mini_game"),
     [items],
@@ -152,6 +179,10 @@ export function BattleFlow({
     }
     setMode("friend");
     setFriend(target);
+    capture("battle_friend_selected", {
+      entry_point: "friends_hub",
+      selection_method: "preselected",
+    });
     setStep("choose");
   }, [initialFriendId, friends, friendsLoading, signedIn, onNeedSignIn, onConsumedInitialFriend]);
 
@@ -174,6 +205,13 @@ export function BattleFlow({
         if (!game) {
           setLaunchGame(null);
           setLaunchError(t("gameNeedsNewer"));
+          capture("battle_launch_failed", {
+            mode: "random",
+            entry_point: "compete",
+            match_id: fresh.id,
+            game_id: fresh.gameKey,
+            reason: "game_unavailable",
+          });
           return;
         }
         setLaunchGame(game);
@@ -181,6 +219,12 @@ export function BattleFlow({
         if (!cancelled) {
           setLaunchGame(null);
           setLaunchError(t("couldntStartBody"));
+          capture("battle_launch_failed", {
+            mode: "random",
+            entry_point: "compete",
+            match_id: match.id,
+            reason: "resolve_error",
+          });
         }
       }
     })();
@@ -214,6 +258,13 @@ export function BattleFlow({
     }
     if (!game) {
       setLaunchError(t("gameNeedsNewer"));
+      capture("battle_launch_failed", {
+        mode: "random",
+        entry_point: "compete",
+        match_id: match.id,
+        game_id: match.gameKey,
+        reason: "game_unavailable",
+      });
       return;
     }
     onStartMatch(game, {
@@ -242,22 +293,38 @@ export function BattleFlow({
       setCategory(cat);
       setStep("creating");
       setCreateError("");
+      capture("friend_challenge_send_started", {
+        entry_point: "compete",
+        category_id: cat.id,
+      });
       try {
         const game = await pickCategoryGame(cat.gameKeys, { feed: feedGames() });
         if (!canLaunchGame(game)) {
           setCreateError(t("gameNeedsNewer"));
+          capture("friend_challenge_send_failed", {
+            entry_point: "compete",
+            category_id: cat.id,
+            reason: "game_unavailable",
+          });
           setStep("choose");
           return;
         }
         const created = await createChallenge({
           opponentUserId: opponent.userId,
           gameKey: game.key,
+          shareMethod: "compete_friend",
+          entryPoint: "compete",
         });
         setChallengeGame(game);
         setChallengeRef({ id: created.id, seed: created.seed });
         setStep("found");
       } catch (e) {
         setCreateError(isApiError(e) ? e.userMessage : t("challengeSendFailed"));
+        capture("friend_challenge_send_failed", {
+          entry_point: "compete",
+          category_id: cat.id,
+          reason: isApiError(e) ? e.code : "unknown",
+        });
         setStep("choose");
       }
     },
@@ -270,6 +337,12 @@ export function BattleFlow({
         onClose={() => setStep("home")}
         onProfile={onProfile}
         onPlayMatch={(game, m) => {
+          capture("battle_resume_clicked", {
+            entry_point: "battle_history",
+            duel_type: "online",
+            match_id: m.id,
+            game_id: game.key,
+          });
           onStartMatch(game, m);
           reset();
         }}
@@ -284,6 +357,10 @@ export function BattleFlow({
         onOpenLeaderboard={onOpenLeaderboard}
         onBack={reset}
         onChallengeFriend={(friendId) => {
+          capture("friend_challenge_clicked", {
+            entry_point: "compete_friends",
+            is_signed_in: signedIn,
+          });
           const target = friends.find((f) => f.userId === friendId) ?? null;
           if (!target) {
             setMode("friend");
@@ -292,13 +369,29 @@ export function BattleFlow({
           }
           setMode("friend");
           setFriend(target);
+          capture("battle_friend_selected", {
+            entry_point: "compete_friends",
+            selection_method: "picker",
+          });
           setStep("choose");
         }}
         onPlayChallenge={(game, challenge) => {
+          capture("battle_resume_clicked", {
+            entry_point: "compete_friends",
+            duel_type: "challenge",
+            challenge_id: challenge.id,
+            game_id: game.key,
+          });
           onStartChallenge(game, challenge);
           reset();
         }}
         onPlayOnlineMatch={(game, match) => {
+          capture("battle_resume_clicked", {
+            entry_point: "compete_friends",
+            duel_type: "online",
+            match_id: match.id,
+            game_id: game.key,
+          });
           onStartMatch(game, match);
           reset();
         }}
@@ -315,6 +408,10 @@ export function BattleFlow({
         onAddFriends={openFriends}
         onSelect={(f) => {
           setFriend(f);
+          capture("battle_friend_selected", {
+            entry_point: "compete",
+            selection_method: "picker",
+          });
           setStep("choose");
         }}
       />
@@ -342,6 +439,11 @@ export function BattleFlow({
         error={createError || undefined}
         onContinue={(cat) => {
           setCreateError("");
+          capture("battle_category_selected", {
+            category_id: cat.id,
+            mode,
+            entry_point: "compete",
+          });
           if (mode === "friend" && friend) {
             void startFriendChallenge(cat, friend);
             return;
@@ -387,8 +489,26 @@ export function BattleFlow({
     return (
       <OpponentFoundScreen
         match={match}
-        onClose={reset}
-        onReady={() => void handleReadyMatch()}
+        onClose={() => {
+          capture("battle_launch_abandoned", {
+            mode: "random",
+            entry_point: "compete",
+            match_id: match.id,
+            game_id: match.gameKey,
+          });
+          reset();
+        }}
+        onReady={() => {
+          if (launchError) {
+            capture("battle_launch_retried", {
+              mode: "random",
+              entry_point: "compete",
+              match_id: match.id,
+              game_id: match.gameKey,
+            });
+          }
+          void handleReadyMatch();
+        }}
         onProfile={onProfile}
         launchError={launchError || undefined}
         gameReady={Boolean(launchGame && canLaunchGame(launchGame))}
@@ -408,7 +528,15 @@ export function BattleFlow({
           countdownSeconds: 3,
           badgeLabel: "Challenge Ready",
         }}
-        onClose={reset}
+        onClose={() => {
+          capture("battle_launch_abandoned", {
+            mode: "friend",
+            entry_point: "compete",
+            challenge_id: challengeRef.id,
+            game_id: challengeGame.key,
+          });
+          reset();
+        }}
         onReady={handleReadyChallenge}
         onProfile={onProfile}
       />
@@ -418,6 +546,12 @@ export function BattleFlow({
   return (
     <BattleHomeScreen
       onPlayRandom={() => {
+        capture("battle_entry_clicked", {
+          mode: "random",
+          entry_point: "compete_home",
+          is_signed_in: signedIn,
+          requires_sign_in: !signedIn,
+        });
         if (!signedIn) {
           onNeedSignIn();
           return;
@@ -427,6 +561,16 @@ export function BattleFlow({
         setStep("choose");
       }}
       onChallengeFriend={() => {
+        capture("battle_entry_clicked", {
+          mode: "friend",
+          entry_point: "compete_home",
+          is_signed_in: signedIn,
+          requires_sign_in: !signedIn,
+        });
+        capture("friend_challenge_clicked", {
+          entry_point: "compete_home",
+          is_signed_in: signedIn,
+        });
         if (!signedIn) {
           onNeedSignIn();
           return;
@@ -437,6 +581,10 @@ export function BattleFlow({
       }}
       onFriends={openFriends}
       onHistory={() => {
+        capture("battle_history_clicked", {
+          entry_point: "compete_home",
+          is_signed_in: signedIn,
+        });
         if (!signedIn) {
           onNeedSignIn();
           return;

@@ -19,11 +19,9 @@ import { prefersReducedMotion } from "../../game/ui/feedback";
 import { colors, radius, spacing, surface } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 import { dailyKeysForCategories, pickDailyGameKeyForCategory } from "../../lib/dailyCategoryPick";
+import { fetchDailySummary } from "../../lib/dailySummaryCache";
 import { DAILY_CATEGORIES, type BattleCategory } from "../battle/categories";
-import { formatCountdown, msUntilUtcReset } from "./countdown";
-
-const PREVIEW_CATS = DAILY_CATEGORIES.slice(0, 4);
-const FEATURED_KEY = pickDailyGameKeyForCategory(DAILY_CATEGORIES[0]!) ?? "emoji_bollywood";
+import { dailyDayKey, formatCountdown, remainingUntilReset } from "./countdown";
 
 type Props = {
   signedIn: boolean;
@@ -84,12 +82,14 @@ export function DailyCompeteScreen({
   const [summary, setSummary] = useState<DailyLeaderboardSummary | null>(null);
   const [podium, setPodium] = useState<DailyLeaderboardEntry[]>([]);
   const [refreshing, setRefreshing] = useState(false);
-  const [remainMs, setRemainMs] = useState(msUntilUtcReset());
+  const [dayKey, setDayKey] = useState(dailyDayKey());
+  const [remainMs, setRemainMs] = useState(() => remainingUntilReset());
 
-  const allKeys = useMemo(() => dailyKeysForCategories(DAILY_CATEGORIES), []);
+  const allKeys = useMemo(() => dailyKeysForCategories(DAILY_CATEGORIES, dayKey), [dayKey]);
+  const featuredKey = pickDailyGameKeyForCategory(DAILY_CATEGORIES[0]!, dayKey) ?? "fact_fake";
   const hot = useMemo(() => {
     const games = summary?.games ?? {};
-    let bestKey = FEATURED_KEY;
+    let bestKey = featuredKey;
     let bestPlayers = 0;
     for (const [key, st] of Object.entries(games)) {
       const n = st.players ?? 0;
@@ -99,31 +99,37 @@ export function DailyCompeteScreen({
       }
     }
     const label =
-      DAILY_CATEGORIES.find((c) => pickDailyGameKeyForCategory(c) === bestKey)?.label ??
+      DAILY_CATEGORIES.find((c) => pickDailyGameKeyForCategory(c, dayKey) === bestKey)?.label ??
       DAILY_CATEGORIES.find((c) => c.gameKeys.includes(bestKey))?.label ??
       "Trivia";
     return { key: bestKey, players: bestPlayers, label };
-  }, [summary]);
+  }, [summary, featuredKey, dayKey]);
 
   useEffect(() => {
-    const id = setInterval(() => setRemainMs(msUntilUtcReset()), 1000);
+    const id = setInterval(() => {
+      setDayKey((prev) => {
+        const next = dailyDayKey();
+        return prev === next ? prev : next;
+      });
+      setRemainMs(remainingUntilReset(summary?.resetsAt));
+    }, 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [summary?.resetsAt]);
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
       if (!signedIn) return;
       try {
-        const q = allKeys.length ? `?games=${encodeURIComponent(allKeys.join(","))}` : "";
         const [sum, board] = await Promise.all([
-          api<DailyLeaderboardSummary>(`/v1/leaderboards/daily${q}`),
-          api<DailyLeaderboard>(`/v1/leaderboards/daily/${encodeURIComponent(FEATURED_KEY)}?limit=3`).catch(
+          fetchDailySummary(allKeys),
+          api<DailyLeaderboard>(`/v1/leaderboards/daily/${encodeURIComponent(featuredKey)}?limit=3`).catch(
             () => null,
           ),
         ]);
         if (cancelled) return;
         setSummary(sum);
+        setRemainMs(remainingUntilReset(sum.resetsAt));
         setPodium(board?.entries?.slice(0, 3) ?? []);
       } catch {
         /* keep prior */
@@ -135,7 +141,7 @@ export function DailyCompeteScreen({
     return () => {
       cancelled = true;
     };
-  }, [signedIn, allKeys, refreshNonce]);
+  }, [signedIn, allKeys, featuredKey, refreshNonce]);
 
   if (!signedIn) {
     return (
@@ -165,14 +171,14 @@ export function DailyCompeteScreen({
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              setRemainMs(msUntilUtcReset());
+              setDayKey(dailyDayKey());
+              setRemainMs(remainingUntilReset(summary?.resetsAt));
               void (async () => {
                 try {
-                  const q = allKeys.length ? `?games=${encodeURIComponent(allKeys.join(","))}` : "";
                   const [sum, board] = await Promise.all([
-                    api<DailyLeaderboardSummary>(`/v1/leaderboards/daily${q}`),
+                    fetchDailySummary(allKeys),
                     api<DailyLeaderboard>(
-                      `/v1/leaderboards/daily/${encodeURIComponent(FEATURED_KEY)}?limit=3`,
+                      `/v1/leaderboards/daily/${encodeURIComponent(featuredKey)}?limit=3`,
                     ).catch(() => null),
                   ]);
                   setSummary(sum);
@@ -231,8 +237,12 @@ export function DailyCompeteScreen({
           </View>
         </Animated.View>
 
-        <View style={styles.catRow}>
-          {PREVIEW_CATS.map((cat, index) => (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.catRow}
+        >
+          {DAILY_CATEGORIES.map((cat, index) => (
             <Animated.View
               key={cat.id}
               entering={reduced ? undefined : FadeInDown.delay(120 + index * 40).duration(240)}
@@ -255,7 +265,7 @@ export function DailyCompeteScreen({
               </Pressable>
             </Animated.View>
           ))}
-        </View>
+        </ScrollView>
 
         <Text style={styles.socialProof}>
           {hot.players > 0
@@ -416,10 +426,11 @@ const styles = StyleSheet.create({
   },
   catRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    width: "100%",
+    alignItems: "flex-start",
+    gap: 10,
     marginTop: spacing.md,
     paddingHorizontal: 4,
+    paddingRight: spacing.margin,
   },
   catOrb: { alignItems: "center", width: 72, gap: 6 },
   catOrbInner: {

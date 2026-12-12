@@ -4,7 +4,7 @@ import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from "react-nati
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { fonts } from "../../../../theme/typography";
 import { feedback, prefersReducedMotion } from "../../../ui/feedback";
-import type { EngineViewProps } from "../../../ui/types";
+import { feedCanAct, type EngineViewProps } from "../../../ui/types";
 import { DIR_DELTA, DIR_GLYPH, DIR_NAME, type Dir, isFree } from "../logic/board";
 import type { ArrowAction, ArrowState } from "../logic/engine";
 
@@ -94,9 +94,10 @@ function FlyingArrow({ fly, onDone }: { fly: Fly; onDone: () => void }) {
   );
 }
 
-export function ArrowView({ state, dispatch, snapshot, now, compact }: EngineViewProps<ArrowState, ArrowAction>) {
-  const playing = snapshot.status === "playing" && !state.roundOver;
-  const elapsed = useStopwatch(state.roundStart, state.penaltyMs, state.finishMs, now, !playing);
+export function ArrowView({ state, dispatch, snapshot, now, compact, allowReadyAnswer }: EngineViewProps<ArrowState, ArrowAction>) {
+  const playing = feedCanAct(snapshot.status, allowReadyAnswer) && !state.roundOver;
+  const clockRunning = snapshot.status === "playing" && !state.roundOver;
+  const elapsed = useStopwatch(state.roundStart, state.penaltyMs, state.finishMs, now, !clockRunning);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [bestMs, setBestMs] = useState<number | null>(null);
   const [fly, setFly] = useState<Fly | null>(null);

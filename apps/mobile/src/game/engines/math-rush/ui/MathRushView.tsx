@@ -16,7 +16,7 @@ import { fonts, type } from "../../../../theme/typography";
 import { HintBar, TileState } from "../../../ui/kit";
 import { feedback, prefersReducedMotion } from "../../../ui/feedback";
 import { useShake } from "../../../ui/motion";
-import type { EngineViewProps } from "../../../ui/types";
+import { feedCanAct, type EngineViewProps } from "../../../ui/types";
 import type { QuizAction, QuizState } from "../../quiz/logic/types";
 import { VERIFY_YES } from "../logic/problems";
 
@@ -77,6 +77,7 @@ export function MathRushView({
   snapshot,
   compact,
   hideHints,
+  allowReadyAnswer,
 }: EngineViewProps<QuizState, QuizAction>) {
   const { language } = useLanguage();
   const { width } = useWindowDimensions();
@@ -153,7 +154,7 @@ export function MathRushView({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={o.label}
-                  disabled={!!answered || snapshot.status !== "playing"}
+                  disabled={!!answered || !feedCanAct(snapshot.status, allowReadyAnswer)}
                   onPress={() => {
                     feedback("tap");
                     dispatch({ type: "answer", optionId: o.id });
@@ -186,7 +187,7 @@ export function MathRushView({
               size={size}
               label={o.label}
               state={tileState(o.id)}
-              disabled={!!answered || snapshot.status !== "playing"}
+              disabled={!!answered || !feedCanAct(snapshot.status, allowReadyAnswer)}
               onPress={() => dispatch({ type: "answer", optionId: o.id })}
             />
           ))}

@@ -51,9 +51,10 @@ export const LANE_DIMENSIONS: (DimensionSpec & { key: keyof LaneDashParams })[] 
 
 export const DEFAULT_LIVES = 3;
 export const INVULN_MS = 800;
-export const HIT_Y = 0.82;
-export const PASS_Y = 0.95;
-export const DISTANCE_SCORE_PER = 12;
+/** Obstacle y where it overlaps the player. y=1 is the player line. */
+export const HIT_Y = 0.88;
+export const PASS_Y = 1.02;
+export const DODGE_POINTS = 10;
 export const NEAR_MISS_POINTS = 18;
 export const SURVIVAL_BONUS = 80;
 export const CRASH_PENALTY = 15;
@@ -75,7 +76,6 @@ const difficulty: DifficultyModel<LaneDashParams> = {
 
 function close(s: LaneDashState, survived: boolean): ReduceResult<LaneDashState> {
   const survival = survived ? applyPct(SURVIVAL_BONUS, difficultyMultiplier(s.level)) : 0;
-  const distPts = Math.floor(s.distance * DISTANCE_SCORE_PER);
   return {
     state: {
       ...s,
@@ -84,7 +84,7 @@ function close(s: LaneDashState, survived: boolean): ReduceResult<LaneDashState>
       score: s.score + survival,
       correct: s.correct + (survived ? 1 : 0),
       attempts: s.attempts + 1,
-      breakdown: addBreakdown(s.breakdown, { distance: distPts, survival, nearMiss: s.nearMisses * NEAR_MISS_POINTS }),
+      breakdown: addBreakdown(s.breakdown, { survival }),
     },
     outcome: {
       correct: survived,
@@ -100,10 +100,11 @@ function stepWorld(s: LaneDashState, now: number, params: { density: number; bas
   if (s.roundOver) return { state: s };
   if (now >= s.roundEnd) return close(s, s.lives > 0);
 
-  const dt = Math.max(0, Math.min(0.1, (now - s.lastTick) / 1000));
+  const dt = Math.max(0, Math.min(0.12, (now - s.lastTick) / 1000));
   const elapsed = Math.max(0, now - s.roundStart);
   const ramp = 1 + Math.min(0.7, elapsed / s.roundLimitMs);
   const speedScale = params.baseSpeed * ramp;
+  const mult = difficultyMultiplier(s.level);
 
   const activated = activateDue(s.plans, s.spawned, now, s.nextId);
   let obstacles = [...s.obstacles, ...activated.obstacles];
@@ -123,27 +124,30 @@ function stepWorld(s: LaneDashState, now: number, params: { density: number; bas
     const y = o.y + o.speed * speedScale * dt;
     let scored = o.scored;
     let nearMissed = o.nearMissed;
+    let ghosted = !!o.ghosted;
+    // Swept overlap so a late tick cannot skip the player line.
+    const overlapping = o.y < PASS_Y && y >= HIT_Y;
 
-    // Collision zone
-    if (y >= HIT_Y && y < PASS_Y && o.lane === s.playerLane && now >= invulnUntil) {
-      lives = Math.max(0, lives - 1);
-      crashes += 1;
-      streak = 0;
-      score = Math.max(0, score - CRASH_PENALTY);
-      invulnUntil = now + INVULN_MS;
-      flashUntil = now + 280;
-      b.crash = (b.crash ?? 0) - CRASH_PENALTY;
-      events.push({ name: "lane_crash", props: { lane: o.lane, lives } });
-      // Consume obstacle on crash
-      continue;
+    if (overlapping && o.lane === s.playerLane) {
+      if (now >= invulnUntil) {
+        lives = Math.max(0, lives - 1);
+        crashes += 1;
+        streak = 0;
+        score = Math.max(0, score - CRASH_PENALTY);
+        invulnUntil = now + INVULN_MS;
+        flashUntil = now + 280;
+        b.crash = (b.crash ?? 0) - CRASH_PENALTY;
+        events.push({ name: "lane_crash", props: { lane: o.lane, lives } });
+        continue;
+      }
+      ghosted = true;
     }
 
-    // Near-miss: passes player line in adjacent lane
     if (!nearMissed && y >= HIT_Y && Math.abs(o.lane - s.playerLane) === 1) {
       nearMissed = true;
       nearMisses += 1;
       streak += 1;
-      const pts = NEAR_MISS_POINTS + Math.min(12, streak * 2);
+      const pts = applyPct(NEAR_MISS_POINTS + Math.min(12, streak * 2), mult);
       score += pts;
       nearMissFlashUntil = now + 320;
       b.nearMiss = (b.nearMiss ?? 0) + pts;
@@ -151,21 +155,19 @@ function stepWorld(s: LaneDashState, now: number, params: { density: number; bas
     }
 
     if (y >= PASS_Y) {
-      if (!scored) {
+      if (!scored && !ghosted) {
         scored = true;
-        // Quiet survival tick — distance covers most of the score
+        const pts = applyPct(DODGE_POINTS, mult);
+        score += pts;
+        b.dodge = (b.dodge ?? 0) + pts;
+        events.push({ name: "lane_dodge", props: { lane: o.lane } });
       }
       continue;
     }
-    nextObs.push({ ...o, y, scored, nearMissed });
+    nextObs.push({ ...o, y, scored, nearMissed, ghosted });
   }
 
   const distance = s.distance + speedScale * dt * 2.2;
-  const distDelta = Math.floor(distance * DISTANCE_SCORE_PER) - Math.floor(s.distance * DISTANCE_SCORE_PER);
-  if (distDelta > 0) {
-    score += distDelta;
-    b.distance = (b.distance ?? 0) + distDelta;
-  }
 
   let next: LaneDashState = {
     ...s,
@@ -208,9 +210,10 @@ export const laneDashEngine: GameEngine<LaneDashState, LaneDashAction, LaneDashP
 
   maxScore(def) {
     const limit = def.timeLimitSec ? def.timeLimitSec * 1000 : 42_000;
-    const dist = Math.ceil((limit / 1000) * 1.4 * DISTANCE_SCORE_PER);
-    const near = 40 * (NEAR_MISS_POINTS + 12);
-    return Math.max(def.maxScore ?? 0, dist + near + SURVIVAL_BONUS);
+    const bars = Math.ceil(limit / 280) + 8;
+    const dodge = bars * (DODGE_POINTS + 6);
+    const near = bars * (NEAR_MISS_POINTS + 12);
+    return Math.max(def.maxScore ?? 0, dodge + near + SURVIVAL_BONUS + 40);
   },
 
   init(ctx) {
@@ -298,6 +301,23 @@ export const laneDashEngine: GameEngine<LaneDashState, LaneDashAction, LaneDashP
   },
 
   hints: () => [],
+
+  rebaseRound(s, now) {
+    if (s.roundOver) return s;
+    const delta = now - s.roundStart;
+    if (!delta) return s;
+    return {
+      ...s,
+      roundStart: s.roundStart + delta,
+      roundEnd: s.roundEnd + delta,
+      lastTick: s.lastTick + delta,
+      invulnUntil: s.invulnUntil ? s.invulnUntil + delta : 0,
+      flashUntil: s.flashUntil ? s.flashUntil + delta : 0,
+      nearMissFlashUntil: s.nearMissFlashUntil ? s.nearMissFlashUntil + delta : 0,
+      plans: s.plans.map((p) => ({ ...p, at: p.at + delta })),
+      obstacles: s.obstacles.map((o) => o),
+    };
+  },
 
   status(s) {
     if (s.roundOver) return "gameOver";

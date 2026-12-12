@@ -7,6 +7,7 @@ import { GuestGate } from "../../components/GuestGate";
 import { ScreenLoading } from "../../components/ScreenLoading";
 import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { capture } from "../../lib/analytics";
 import { peekPrefs, readPrefs, writePrefs } from "../../lib/profileCache";
 import { isStreakReminderEnabled, setStreakReminderEnabled } from "../../lib/retentionStorage";
 import { ensureFcmPushRegistration } from "../../lib/pushTokens";
@@ -87,15 +88,39 @@ export function NotificationsScreen({ onBack, onSignIn }: Props) {
           setStreakReminderOn(false);
           await setStreakReminderEnabled(false);
           setStreakError(t("reminderPermissionDenied"));
+          capture("streak_reminder_preference_changed", {
+            enabled: true,
+            outcome: "denied",
+            source: "notifications",
+            is_signed_in: isSignedIn,
+          });
         } else {
           void ensureFcmPushRegistration();
+          capture("streak_reminder_preference_changed", {
+            enabled: true,
+            outcome: "success",
+            source: "notifications",
+            is_signed_in: isSignedIn,
+          });
         }
       } else {
         await disableStreakReminder();
+        capture("streak_reminder_preference_changed", {
+          enabled: false,
+          outcome: "success",
+          source: "notifications",
+          is_signed_in: isSignedIn,
+        });
       }
     } catch {
       setStreakReminderOn(!next);
       setStreakError(t("reminderPermissionDenied"));
+      capture("streak_reminder_preference_changed", {
+        enabled: next,
+        outcome: "failed",
+        source: "notifications",
+        is_signed_in: isSignedIn,
+      });
     } finally {
       setStreakBusy(false);
     }
@@ -114,9 +139,23 @@ export function NotificationsScreen({ onBack, onSignIn }: Props) {
         method: "PATCH",
         body: JSON.stringify({ [key]: next }),
       });
+      capture("notification_preference_changed", {
+        source: "notifications",
+        preference: key,
+        previous_enabled: prev,
+        enabled: next,
+        outcome: "success",
+      });
       if (next) void ensureFcmPushRegistration();
     } catch (e) {
       setPrefs((current) => (current ? { ...current, [key]: prev } : current));
+      capture("notification_preference_changed", {
+        source: "notifications",
+        preference: key,
+        previous_enabled: prev,
+        enabled: next,
+        outcome: "failed",
+      });
       if (user?.id) void writePrefs(user.id, { ...prefs, [key]: prev });
       setSaveError(isApiError(e) ? e.userMessage : "Could not save preference.");
     } finally {

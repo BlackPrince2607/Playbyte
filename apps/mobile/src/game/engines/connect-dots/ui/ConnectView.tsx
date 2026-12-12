@@ -8,7 +8,7 @@ import { colors, radius, spacing } from "../../../../theme/colors";
 import { fonts, type } from "../../../../theme/typography";
 import { feedback } from "../../../ui/feedback";
 import { HintBar } from "../../../ui/kit";
-import type { EngineViewProps } from "../../../ui/types";
+import { feedCanAct, type EngineViewProps } from "../../../ui/types";
 import { adjacent } from "../logic/board";
 import { ConnectAction, ConnectState, filledCells, isConnected } from "../logic/engine";
 
@@ -31,12 +31,13 @@ export function ConnectView({
   requestHint,
   compact,
   hideHints,
+  allowReadyAnswer,
 }: EngineViewProps<ConnectState, ConnectAction>) {
   const { language } = useLanguage();
   const [board, setBoard] = useState(0);
   const size = state.size;
   const cell = size ? board / size : 0;
-  const playing = snapshot.status === "playing" && !state.roundOver;
+  const playing = feedCanAct(snapshot.status, allowReadyAnswer) && !state.roundOver;
   const drag = useRef<{ color: number; path: number[] }>({ color: -1, path: [] });
 
   const cellAt = (x: number, y: number) => {

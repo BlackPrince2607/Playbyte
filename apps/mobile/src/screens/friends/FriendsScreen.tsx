@@ -43,6 +43,7 @@ import {
   matchHistorySubtitle,
   matchIsFinished,
 } from "../../lib/battleHistory";
+import { capture } from "../../lib/analytics";
 import { resolveFeedGame } from "../../lib/gameCatalog";
 import { listMyMatches } from "../../lib/matchmaking";
 import { withSeededCrowd } from "../../lib/seededEngagement";
@@ -248,15 +249,23 @@ export function FriendsScreen({
     }
   }
 
-  async function runAction(key: string, action: () => Promise<unknown>, success: string, fallback: string) {
+  async function runAction(
+    key: string,
+    action: () => Promise<unknown>,
+    success: string,
+    fallback: string,
+    onResult?: (outcome: "success" | "failed", errorCode?: string) => void,
+  ) {
     setBusy(key);
     setNotice(null);
     try {
       await action();
       setNotice({ kind: "success", text: success });
+      onResult?.("success");
       await reloadAll();
     } catch (e) {
       setNotice({ kind: "error", text: isApiError(e) ? e.userMessage : fallback });
+      onResult?.("failed", isApiError(e) ? e.code : "unknown");
     } finally {
       setBusy(null);
     }
@@ -299,11 +308,23 @@ export function FriendsScreen({
 
   async function onAcceptChallenge(c: Challenge) {
     setBusy(`chal-accept:${c.id}`);
+    capture("friend_challenge_response_clicked", {
+      action: "accept",
+      challenge_id: c.id,
+      game_id: c.gameKey,
+      outcome: "started",
+    });
     try {
       const res = await acceptChallenge(c.id);
       await loadChallenges();
       const game = await gameCardFor(c);
       const other = c.role === "challenger" ? c.opponent : c.challenger;
+      capture("friend_challenge_response_clicked", {
+        action: "accept",
+        challenge_id: c.id,
+        game_id: c.gameKey,
+        outcome: "accepted",
+      });
       onPlayChallenge?.(game, {
         id: c.id,
         seed: res.seed,
@@ -313,6 +334,13 @@ export function FriendsScreen({
         },
       });
     } catch (e) {
+      capture("friend_challenge_response_clicked", {
+        action: "accept",
+        challenge_id: c.id,
+        game_id: c.gameKey,
+        outcome: "failed",
+        reason: isApiError(e) ? e.code : "unknown",
+      });
       setNotice({ kind: "error", text: isApiError(e) ? e.userMessage : t("challengeSendFailed") });
     } finally {
       setBusy(null);
@@ -323,8 +351,21 @@ export function FriendsScreen({
     setBusy(`chal-decline:${c.id}`);
     try {
       await declineChallenge(c.id);
+      capture("friend_challenge_response_clicked", {
+        action: "decline",
+        challenge_id: c.id,
+        game_id: c.gameKey,
+        outcome: "declined",
+      });
       await loadChallenges();
     } catch (e) {
+      capture("friend_challenge_response_clicked", {
+        action: "decline",
+        challenge_id: c.id,
+        game_id: c.gameKey,
+        outcome: "failed",
+        reason: isApiError(e) ? e.code : "unknown",
+      });
       setNotice({ kind: "error", text: isApiError(e) ? e.userMessage : t("challengeSendFailed") });
     } finally {
       setBusy(null);
@@ -332,6 +373,12 @@ export function FriendsScreen({
   }
 
   function onPlayOpenChallenge(c: Challenge) {
+    capture("battle_resume_clicked", {
+      entry_point: "friends_hub",
+      duel_type: "challenge",
+      challenge_id: c.id,
+      game_id: c.gameKey,
+    });
     const other = c.role === "challenger" ? c.opponent : c.challenger;
     void gameCardFor(c).then((game) =>
       onPlayChallenge?.(game, {
@@ -351,6 +398,13 @@ export function FriendsScreen({
       () => api(`/v1/friends/requests/${id}/accept`, { method: "POST" }),
       `You're now friends with ${name}.`,
       "Could not accept the request.",
+      (outcome, errorCode) =>
+        capture("friend_request_responded", {
+          request_id: id,
+          action: "accept",
+          outcome,
+          error_code: errorCode ?? null,
+        }),
     );
   }
 
@@ -360,6 +414,13 @@ export function FriendsScreen({
       () => api(`/v1/friends/requests/${id}`, { method: "DELETE" }),
       `Declined ${name}'s request.`,
       "Could not decline the request.",
+      (outcome, errorCode) =>
+        capture("friend_request_responded", {
+          request_id: id,
+          action: "decline",
+          outcome,
+          error_code: errorCode ?? null,
+        }),
     );
   }
 
@@ -369,6 +430,12 @@ export function FriendsScreen({
       () => api(`/v1/friends/requests/${id}`, { method: "DELETE" }),
       `Cancelled your request to ${name}.`,
       "Could not cancel the request.",
+      (outcome, errorCode) =>
+        capture("friend_request_cancelled", {
+          request_id: id,
+          outcome,
+          error_code: errorCode ?? null,
+        }),
     );
   }
 
@@ -384,6 +451,11 @@ export function FriendsScreen({
             () => api(`/v1/friends/${userId}`, { method: "DELETE" }),
             `Removed ${name} from your friends.`,
             "Could not remove this friend.",
+            (outcome, errorCode) =>
+              capture("friend_removed", {
+                outcome,
+                error_code: errorCode ?? null,
+              }),
           ),
       },
     ]);
@@ -392,9 +464,11 @@ export function FriendsScreen({
   async function pasteCode() {
     const code = parseFriendCode(await Clipboard.getStringAsync());
     if (code) {
+      capture("friend_code_pasted", { outcome: "valid", source: "friends" });
       setAddInput(formatFriendCode(code));
       setNotice(null);
     } else {
+      capture("friend_code_pasted", { outcome: "invalid", source: "friends" });
       setNotice({ kind: "error", text: "There's no friend code on your clipboard." });
     }
   }
@@ -402,20 +476,36 @@ export function FriendsScreen({
   async function addFriend() {
     if (!parsedCode) {
       setNotice({ kind: "error", text: "Enter your friend's 8-character code, like 7WN9-R6RD." });
+      capture("friend_add_result", {
+        method: "code",
+        entry_point: "friends",
+        outcome: "invalid_code",
+      });
       return;
     }
     if (parsedCode === myCode) {
       setNotice({ kind: "error", text: "That's your own friend code. Share it with friends instead." });
+      capture("friend_add_result", {
+        method: "code",
+        entry_point: "friends",
+        outcome: "own_code",
+      });
       return;
     }
     const friend = friends.find((f) => friendCodeFor(f.userId) === parsedCode);
     if (friend) {
       setNotice({ kind: "success", text: `You're already friends with ${friend.displayName}.` });
+      capture("friend_add_result", {
+        method: "code",
+        entry_point: "friends",
+        outcome: "already",
+      });
       return;
     }
 
     setSending(true);
     setNotice(null);
+    capture("friend_add_submitted", { method: "code", entry_point: "friends" });
     try {
       const res = await api<{ status: "added" | "already"; friend: { displayName: string } }>("/v1/friends/add", {
         method: "POST",
@@ -429,9 +519,20 @@ export function FriendsScreen({
             ? `You're already friends with ${res.friend.displayName}.`
             : `You're now friends with ${res.friend.displayName}!`,
       });
+      capture("friend_add_result", {
+        method: "code",
+        entry_point: "friends",
+        outcome: res.status === "already" ? "already" : "added",
+      });
       await reloadAll();
     } catch (e) {
       setNotice({ kind: "error", text: isApiError(e) ? e.userMessage : t("couldNotAddFriend") });
+      capture("friend_add_result", {
+        method: "code",
+        entry_point: "friends",
+        outcome: "failed",
+        error_code: isApiError(e) ? e.code : "unknown",
+      });
     } finally {
       setSending(false);
     }
@@ -632,7 +733,13 @@ export function FriendsScreen({
                 <Pressable
                   key={m.id}
                   style={({ pressed }) => [styles.liveCard, pressed && { opacity: 0.85 }]}
-                  onPress={() => jumpToMoment(m.id)}
+                  onPress={() => {
+                    capture("friend_moment_opened", {
+                      moment_id: m.id,
+                      source: "friends_hub",
+                    });
+                    jumpToMoment(m.id);
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel={`Join ${friendName} on ${m.prompt}`}
                 >
@@ -790,7 +897,13 @@ export function FriendsScreen({
                   <IconButton
                     icon="flash-outline"
                     label={fill(t("challengeNamed"), { name: f.displayName })}
-                    onPress={() => onChallengeFriend(f.userId)}
+                    onPress={() => {
+                      capture("friend_challenge_clicked", {
+                        entry_point: "friends_hub",
+                        is_signed_in: true,
+                      });
+                      onChallengeFriend(f.userId);
+                    }}
                     disabled={busy !== null}
                   />
                 ) : null}
@@ -841,7 +954,14 @@ export function FriendsScreen({
                 >
                   {canSee ? (
                     <Pressable
-                      onPress={() =>
+                      onPress={() => {
+                        capture("battle_result_opened", {
+                          entry_point: "friends_hub",
+                          duel_type: "challenge",
+                          challenge_id: c.id,
+                          game_id: c.gameKey,
+                          status: c.status,
+                        });
                         setViewingResult({
                           kind: "challenge",
                           gameTitle: c.gameTitle,
@@ -850,8 +970,8 @@ export function FriendsScreen({
                           opponentName: other.displayName,
                           opponentAvatarKey: other.avatarKey ?? null,
                           status: c.status,
-                        })
-                      }
+                        });
+                      }}
                       style={({ pressed }) => [styles.resultChip, pressed && { opacity: 0.8 }]}
                       accessibilityRole="button"
                       accessibilityLabel={t("seeChallengeResult")}
@@ -882,7 +1002,14 @@ export function FriendsScreen({
                 >
                   {canSee ? (
                     <Pressable
-                      onPress={() =>
+                      onPress={() => {
+                        capture("battle_result_opened", {
+                          entry_point: "friends_hub",
+                          duel_type: "online",
+                          match_id: m.id,
+                          game_id: m.gameKey,
+                          status: effectiveMatchStatus(m),
+                        });
                         setViewingResult({
                           kind: "match",
                           gameTitle: m.gameTitle,
@@ -891,8 +1018,8 @@ export function FriendsScreen({
                           opponentName: m.opponent?.displayName ?? t("opponent"),
                           opponentAvatarKey: m.opponent?.avatarKey ?? null,
                           status: effectiveMatchStatus(m),
-                        })
-                      }
+                        });
+                      }}
                       style={({ pressed }) => [styles.resultChip, pressed && { opacity: 0.8 }]}
                       accessibilityRole="button"
                       accessibilityLabel={t("seeChallengeResult")}
@@ -996,6 +1123,7 @@ function MyCodeRow({ playerId }: { playerId: string }) {
 
   async function copy() {
     await Clipboard.setStringAsync(code);
+    capture("friend_code_copied", { source: "friends" });
     setCopied(true);
     if (resetTimer.current) clearTimeout(resetTimer.current);
     resetTimer.current = setTimeout(() => setCopied(false), 2000);
