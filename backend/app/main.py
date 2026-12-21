@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.api.invite import router as invite_router
+from app.api.legal import router as legal_router
 from app.api.v1 import api_router
 from app.common.errors import AppError, app_error_handler, unhandled_error_handler
 from app.common.security import validate_production_settings
@@ -73,6 +74,7 @@ def create_app() -> FastAPI:
 
     app.include_router(api_router)
     app.include_router(invite_router)
+    app.include_router(legal_router)
 
     if settings.app_env != "production":
         from fastapi.staticfiles import StaticFiles

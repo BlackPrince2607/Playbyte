@@ -4,16 +4,25 @@ import { describe, it } from "node:test";
 import { legalLinks, supportMailto, supportTel } from "./links";
 
 describe("links", () => {
-  it("builds legal page URLs from the admin site", () => {
+  it("builds legal page URLs from an override site", () => {
     assert.deepEqual(legalLinks("https://admin.maja.app/"), {
       privacy: "https://admin.maja.app/privacy",
       dataDeletion: "https://admin.maja.app/data-deletion",
     });
   });
 
-  it("hides legal links when the site isn't configured", () => {
-    assert.equal(legalLinks(undefined), null);
-    assert.equal(legalLinks("  "), null);
+  it("uses the production API legal pages when no site is configured", () => {
+    assert.deepEqual(legalLinks(undefined), {
+      privacy: "https://majaa-production.up.railway.app/privacy",
+      dataDeletion: "https://majaa-production.up.railway.app/data-deletion",
+    });
+    assert.deepEqual(legalLinks("  "), {
+      privacy: "https://majaa-production.up.railway.app/privacy",
+      dataDeletion: "https://majaa-production.up.railway.app/data-deletion",
+    });
+  });
+
+  it("hides legal links when the override isn't a URL", () => {
     assert.equal(legalLinks("admin.maja.app"), null);
   });
 

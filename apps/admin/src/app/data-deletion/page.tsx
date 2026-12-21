@@ -4,26 +4,32 @@ import { LegalPage, List, Section } from "@/components/LegalPage";
 import { PRIVACY_EMAIL } from "@/lib/legal";
 
 export const metadata: Metadata = {
-  title: "Delete your data · MAJA",
-  description: "How to delete your MAJA account data, in the app or by email.",
+  title: "Delete your account · MAJA",
+  description: "How to delete your MAJA account and its data, in the app or by email.",
 };
 
 export default function DataDeletionPage() {
   return (
-    <LegalPage title="Delete your MAJA data">
+    <LegalPage title="Delete your MAJA account">
       <p>
-        You can ask us to delete your MAJA account data at any time, either from inside the app or by email. Both
-        options are free.
+        You can ask us to delete your MAJA account and its data at any time, either from inside the app or by email.
+        Both options are free.
       </p>
 
-      <Section title="Option 1: delete in the app">
+      <Section title="Option 1: delete your account in the app">
         <ol className="list-decimal space-y-2 pl-5 marker:text-pink">
           <li>Open MAJA and make sure you are signed in to the account you want to delete.</li>
           <li>
-            Tap the <strong>Vault</strong> tab.
+            Tap the <strong>Vault</strong> tab at the bottom of the screen.
           </li>
           <li>
-            In the <strong>Privacy</strong> section, tap <strong>Delete my data</strong>.
+            Scroll to the <strong>Your data</strong> section.
+          </li>
+          <li>
+            Tap <strong>Delete account</strong>.
+          </li>
+          <li>
+            Tap <strong>Delete</strong> to confirm.
           </li>
         </ol>
         <p>

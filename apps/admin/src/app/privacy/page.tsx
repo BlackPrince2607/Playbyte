@@ -164,10 +164,10 @@ export default function PrivacyPage() {
           items={[
             "Edit your display name, bio and visibility in the app at any time.",
             <>
-              Request a copy of your data in the app under <strong>Vault → Privacy → Export my data</strong>.
+              Request a copy of your data in the app under <strong>Vault → Your data → Export my data</strong>.
             </>,
             <>
-              Delete your data in the app under <strong>Vault → Privacy → Delete my data</strong>, or by email (see{" "}
+              Delete your account in the app under <strong>Vault → Your data → Delete account</strong>, or by email (see{" "}
               <Link href="/data-deletion" className="text-pink underline">
                 how to delete your data
               </Link>

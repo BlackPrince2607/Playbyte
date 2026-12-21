@@ -18,10 +18,14 @@ export const APP_SHARE_URL = process.env.EXPO_PUBLIC_APP_SHARE_URL?.trim() || PL
 
 export type LegalLinks = { privacy: string; dataDeletion: string } | null;
 
-/** The privacy and data-deletion pages live on the admin site; null hides the links until it's deployed. */
+/** Public legal pages are served by the production API. admin.maja.app does not host them. */
+export const DEFAULT_LEGAL_BASE_URL = "https://majaa-production.up.railway.app";
+
+/** The privacy and account-deletion pages. An invalid override hides the links. */
 export function legalLinks(base: string | undefined = process.env.EXPO_PUBLIC_LEGAL_BASE_URL): LegalLinks {
-  const root = base?.trim().replace(/\/+$/, "");
-  if (!root || !/^https?:\/\//.test(root)) return null;
+  const configured = base?.trim().replace(/\/+$/, "");
+  if (configured && !/^https?:\/\//.test(configured)) return null;
+  const root = configured || DEFAULT_LEGAL_BASE_URL;
   return { privacy: `${root}/privacy`, dataDeletion: `${root}/data-deletion` };
 }
 
