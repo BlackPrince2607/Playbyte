@@ -204,6 +204,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     previous: number;
   } | null>(null);
   const [wallet, setWallet] = useState<WalletSnapshot | null>(null);
+  const walletRef = useRef<WalletSnapshot | null>(null);
+  walletRef.current = wallet;
   const [coinCredit, setCoinCredit] = useState<CoinCredit | null>(null);
   const creditSeq = useRef(0);
   /** Dedupe toasts / daily progress bumps when a game or poll submit is retried. */
@@ -273,11 +275,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const applyWallet = useCallback(
     (next: WalletSnapshot, earned = 0, reason: CoinCreditReason = "reward") => {
+      const previous = walletRef.current?.balance;
+      walletRef.current = next;
       setWallet(next);
       setStreak(next.streak);
       if (earned > 0) {
         showCoinCredit(earned, reason);
         capture("coin_earned", { amount: earned, reason, game_id: null });
+      } else if (typeof previous === "number" && typeof next.balance === "number" && next.balance < previous) {
+        // Hint, freeze, and streak-repair payments lower the balance. Show the deduction.
+        creditSeq.current += 1;
+        setCoinCredit({
+          amount: previous - next.balance,
+          reason: "spent",
+          id: creditSeq.current,
+          balance: next.balance,
+        });
       }
     },
     [showCoinCredit],

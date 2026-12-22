@@ -38,13 +38,15 @@ export type WalletSnapshot = {
   freezeUsed?: boolean;
 };
 
-export type CoinCreditReason = "game" | "moment" | "streak" | "purchase" | "reward";
+export type CoinCreditReason = "game" | "moment" | "streak" | "purchase" | "reward" | "spent";
 
-/** One on-screen credit event (toast + wallet pulse). `id` forces re-animation. */
+/** One on-screen credit or spend event (toast + wallet pulse). `id` forces re-animation. */
 export type CoinCredit = {
   amount: number;
   reason: CoinCreditReason;
   id: number;
+  /** Balance left after a spend, shown on the deduction toast. */
+  balance?: number;
 };
 
 /** Coin cost of a hint. Null when this hint is not sold. */

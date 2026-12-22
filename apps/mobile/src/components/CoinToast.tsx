@@ -22,6 +22,7 @@ const REASON_KEY: Record<CoinCredit["reason"], StringKey> = {
   streak: "coinCreditStreak",
   purchase: "coinCreditPurchase",
   reward: "coinCreditReward",
+  spent: "coinSpentHint",
 };
 
 /** Floating credit chip shown whenever the wallet balance goes up. */
@@ -71,16 +72,28 @@ export function CoinToast({ credit }: { credit: CoinCredit | null }) {
 
   if (!credit || credit.amount <= 0) return null;
 
+  const spent = credit.reason === "spent";
+
   return (
     <View pointerEvents="none" style={[styles.wrap, { top: insets.top + 52 }]}>
-      <Animated.View style={[styles.toast, style]} accessibilityLiveRegion="polite">
+      <Animated.View
+        style={[styles.toast, spent && styles.spentToast, style]}
+        accessibilityLiveRegion="polite"
+      >
         <CoinIcon size={20} />
         <View style={styles.copy}>
-          <Text style={[type.button, { color: colors.ink, fontFamily: ui.bodyBold }]}>
-            {fill(t("coinToast"), { count: credit.amount })}
+          <Text style={[type.button, { color: spent ? colors.paper : colors.ink, fontFamily: ui.bodyBold }]}>
+            {fill(t(spent ? "coinSpentToast" : "coinToast"), { count: credit.amount })}
           </Text>
-          <Text style={[type.micro, { color: colors.ink, opacity: 0.75, fontFamily: ui.bodyMedium }]}>
-            {t(REASON_KEY[credit.reason])}
+          <Text
+            style={[
+              type.micro,
+              { color: spent ? colors.paper : colors.ink, opacity: 0.75, fontFamily: ui.bodyMedium },
+            ]}
+          >
+            {spent
+              ? fill(t("coinSpentHint"), { count: credit.balance ?? 0 })
+              : t(REASON_KEY[credit.reason])}
           </Text>
         </View>
       </Animated.View>
@@ -110,6 +123,9 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
+  },
+  spentToast: {
+    backgroundColor: colors.pink,
   },
   copy: { gap: 1 },
 });

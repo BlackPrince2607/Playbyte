@@ -94,7 +94,8 @@ export function WalletSheet({ visible, onClose, onSignIn }: Props) {
   const { isSignedIn } = useAuth();
   const { wallet, refreshWallet, coinCredit } = useApp();
   const { t, fonts: ui } = useLanguage();
-  const credited = visible && coinCredit && coinCredit.amount > 0 ? coinCredit : null;
+  const credited =
+    visible && coinCredit && coinCredit.amount > 0 && coinCredit.reason !== "spent" ? coinCredit : null;
 
   useEffect(() => {
     if (!visible || !isSignedIn) return;
