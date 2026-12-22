@@ -25,6 +25,7 @@ import { useLanguage } from "./context/LanguageContext";
 import { localizeGame } from "./i18n/games";
 import { nextGame } from "./game/discovery";
 import { startGameAnalytics } from "./game/platform/analytics";
+import { startQuestionHistoryRecording } from "./game/platform/questionHistory";
 import { randomSeed } from "./game/core/rng";
 import { sessionStore, submitQueue } from "./game/platform/services";
 import { savePlay as submitAndDescribe, type SaveOutcome } from "./game/session/submitQueue";
@@ -336,6 +337,7 @@ export function MainShell() {
   useEffect(() => {
     if (!ready || !onboardingDone) return;
     startGameAnalytics();
+    startQuestionHistoryRecording();
     void submitQueue
       .flush()
       .then((sent) => {

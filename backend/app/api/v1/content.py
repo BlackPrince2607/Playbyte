@@ -96,9 +96,7 @@ async def get_exposures(
                 GameEvent.name.in_(
                     (
                         "quiz_answer",
-                        "quiz_timeout",
                         "choice_pick",
-                        "choice_timeout",
                         "spot_found",
                         "ws_found",
                         "connect_pair",

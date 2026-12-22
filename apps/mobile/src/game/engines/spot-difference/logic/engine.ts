@@ -144,7 +144,8 @@ export function createSpotEngine(meta: EngineMeta, defaultRounds = 3): GameEngin
       const extraPool = samplePreferFresh(extraPairs, avoid, rng, Math.max(0, POOL_CAP - themePool.length), true);
       // Theme scenes first, then the rest of the pack so Play Again is not stuck on 4 pictures.
       const pool = [...themePool, ...extraPool];
-      const total = Math.min(rounds(ctx.def), Math.max(1, pool.length));
+      const seenAtStart = new Set(seedUsedFromRecent(pool.map((p) => p.id), ctx.avoidIds ?? [], rounds(ctx.def)));
+      const total = Math.min(rounds(ctx.def), pool.filter((pair) => !seenAtStart.has(pair.id)).length);
       return {
         v: 2,
         variation: ctx.def.variation,
@@ -189,14 +190,17 @@ export function createSpotEngine(meta: EngineMeta, defaultRounds = 3): GameEngin
       if (!s.pool.length) throw new Error("spot_difference: no photo pairs in pool");
       const themeHint = `.${s.variation}.`;
       const unusedTheme = s.pool.filter((p) => !s.used.includes(p.id) && p.id.includes(themeHint));
-      const pickFrom = unusedTheme.length ? unusedTheme : s.pool;
+      const unused = s.pool.filter((p) => !s.used.includes(p.id));
+      const pickFrom = unusedTheme.length ? unusedTheme : unused;
       const picked = pickItem(
         pickFrom.map((p) => ({ id: p.id, answer: p.title, difficulty: p.difficulty, clues: [] })),
         new Set(s.used),
         level,
         rng,
+        false,
       );
-      const pair = picked ? s.pool.find((p) => p.id === picked.id)! : rng.pick(s.pool);
+      if (!picked) throw new Error(s.pool.length ? "content_exhausted" : "spot_difference: no photo pairs in pool");
+      const pair = s.pool.find((p) => p.id === picked.id)!;
       // Every baked pixel change must be tappable. Subsetting authored diffs left
       // visible-but-unscorable marks (taps looked “wrong” on real differences).
       const diffs = pair.diffs;
@@ -213,7 +217,7 @@ export function createSpotEngine(meta: EngineMeta, defaultRounds = 3): GameEngin
         overlays,
         found: [],
         revealed: [],
-        used: [...s.used.filter((id) => id !== pair.id), pair.id].slice(-Math.max(1, s.pool.length - 1)),
+        used: [...s.used.filter((id) => id !== pair.id), pair.id],
         roundStart: now,
         roundEnd: now + limit,
         roundLimitMs: limit,
@@ -280,7 +284,7 @@ export function createSpotEngine(meta: EngineMeta, defaultRounds = 3): GameEngin
       return {
         state: next,
         outcome: { correct: true, responseMs: now - s.lastFindAt, points: b.total, hintUsed: hinted > 0 },
-        events: [{ name: "spot_found", props: { kind: hit.kind } }],
+        events: [{ name: "spot_found", props: { kind: hit.kind, ...(s.pairId ? { itemId: s.pairId } : {}) } }],
       };
     },
 

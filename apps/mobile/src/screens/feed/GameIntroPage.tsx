@@ -15,6 +15,7 @@ import { prefetchGame } from "../../game/platform/prefetchGame";
 import { localizeGame } from "../../i18n/games";
 import { fill } from "../../i18n/strings";
 import { capture } from "../../lib/analytics";
+import { gameCategoryIcon } from "../../lib/categoryIcons";
 import { createChallenge } from "../../lib/challenges";
 import { lineHeightFor } from "../../lib/promptSize";
 import { colors, feedSpec, radius, spacing } from "../../theme/colors";
@@ -220,7 +221,7 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
       <View style={styles.editorial}>
         <View style={styles.editorialLeft}>
           <View style={styles.editorialBadge}>
-            <Text style={styles.editorialBadgeText}>{item.title.slice(0, 1).toUpperCase()}</Text>
+            <Text style={styles.editorialBadgeText}>{gameCategoryIcon(raw)}</Text>
           </View>
           <View style={styles.editorialCopy}>
             <Text style={[styles.editorialTitle, { fontFamily: ui.display }]} numberOfLines={1}>
@@ -318,7 +319,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: colors.lime,
   },
-  editorialBadgeText: { color: feedSpec.screen, fontSize: 16, fontWeight: "700" },
+  editorialBadgeText: { fontSize: 20, lineHeight: 24 },
   editorialCopy: { flex: 1, minWidth: 0, gap: 2 },
   editorialTitle: { color: feedSpec.text, ...feedCard.editorialTitle },
   editorialSubtitle: { color: feedSpec.muted, ...feedCard.editorialSubtitle },

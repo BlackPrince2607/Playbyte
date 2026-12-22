@@ -194,7 +194,7 @@ function FloatingPoints({ hit, size }: { hit: NonNullable<TapState["lastHit"]>; 
 function RoundCard({ state }: { state: TapState }) {
   const tries = state.roundHits + state.roundMisses + state.roundEscaped;
   const acc = tries ? Math.round((state.roundHits / tries) * 100) : 0;
-  const last = state.round >= state.total || state.lives === 0;
+  const last = state.round >= state.total || (state.lives === 0 && !state.rule);
   return (
     <Animated.View entering={FadeIn} style={styles.roundCard} pointerEvents="none" accessibilityLiveRegion="polite">
       <Text style={[type.gameQuestion, { color: colors.paper, textAlign: "center" }]}>Round {state.round} done</Text>

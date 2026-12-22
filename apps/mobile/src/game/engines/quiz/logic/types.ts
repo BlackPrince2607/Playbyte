@@ -78,6 +78,8 @@ export type QuizState = {
   pool: PoolItem[];
   used: string[];
   q: QuizQuestion | null;
+  /** True when every question in this content pool is already in the answered history. */
+  exhausted?: boolean;
   revealed: number;
   eliminated: string[];
   roundHints: number;

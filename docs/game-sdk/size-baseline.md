@@ -47,9 +47,9 @@ Enforced in CI by `pnpm --filter @maja/mobile size:check` against `apps/mobile/s
 | Metric | Budget | Rationale |
 |---|---|---|
 | JS bundle (Hermes) | 9.0 MiB | Rebased 2026-12-11 after daily compete / battle / feed polish (measured ~8.4 MB) |
-| Bundled assets | 6.0 MiB | Fonts + audio + UI glyphs + offline spot-pair JPGs |
-| Font files | 9 | Inter×3, Space Grotesk, JetBrains Mono, Noto Devanagari×3, Ionicons |
-| Bundled images | 3.5 MiB | UI glyphs plus spot-difference pair JPGs bundled for offline play |
+| Bundled assets | 7.5 MiB | Fonts + audio + UI glyphs + offline spot-pair JPGs. Rebased 2026-12-22 after additional spot-pair images (measured ~7.1 MB) |
+| Font files | 12 | Inter×3, Space Grotesk×3, JetBrains Mono, Noto Devanagari×4, Ionicons |
+| Bundled images | 4.5 MiB | UI glyphs plus spot-difference pair JPGs bundled for offline play. Rebased 2026-12-22 (measured ~4.1 MB) |
 | Bundled audio | 600 KB | Four music loops (~410 KB) and seven sound effects (~40 KB), mono AAC from `scripts/generate-audio.mjs` |
 
 Per engine: aim for at most ~150 KB of JS. Bundled fallback content (all engines together) should stay

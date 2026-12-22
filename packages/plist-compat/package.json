@@ -1,0 +1,11 @@
+{
+  "name": "plist",
+  "version": "5.0.1",
+  "description": "CommonJS entry for patched plist 5.0.1, compatible with simple-plist.",
+  "license": "MIT",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "dependencies": {
+    "plist-upstream": "npm:plist@5.0.1"
+  }
+}

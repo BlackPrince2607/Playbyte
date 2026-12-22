@@ -31,8 +31,8 @@ import { registerEngines } from "../engines/manifest";
 import { LEGACY_REPLACEMENTS } from "../engines/replacements";
 import { loadContent, resolveAsset } from "../platform/content";
 import { awaitEnginePrefetch, isEngineWarm, markEngineWarm } from "../platform/prefetchGame";
-import { usedIdsFromState } from "../content/recent";
-import { gameBus, levelStore, newSessionId, recentIdsStore, sessionStore } from "../platform/services";
+import { loadQuestionHistory } from "../platform/questionHistory";
+import { gameBus, levelStore, newSessionId, sessionStore } from "../platform/services";
 import { SessionRunner } from "../session/runner";
 import { CompletedPlay, GameSession } from "../session/types";
 import { feedback } from "./feedback";
@@ -43,13 +43,7 @@ import { EngineModule } from "./types";
 import { useEngineTicks } from "./useEngineTicks";
 
 async function loadSharedAvoidIds(engine: string, variation: string): Promise<string[]> {
-  const local = await recentIdsStore.get(engine, variation).catch(() => [] as string[]);
-  try {
-    const shared = await api<{ itemIds?: string[] }>("/v1/content/exposures");
-    return [...new Set([...local, ...(shared.itemIds ?? [])])];
-  } catch {
-    return local;
-  }
+  return loadQuestionHistory(engine, variation);
 }
 
 type Props = {
@@ -232,7 +226,7 @@ function SdkSession({ gameKey, title, definition, restore, seed, sharedSeed, due
       if (restore) void sessionStore.clear();
       setBoot({
         phase: "error",
-        message: msg === "content_unavailable" ? "content" : "start",
+        message: msg === "content_exhausted" ? "exhausted" : msg === "content_unavailable" ? "content" : "start",
       });
     });
     return () => {
@@ -247,9 +241,15 @@ function SdkSession({ gameKey, title, definition, restore, seed, sharedSeed, due
   if (boot.phase === "error") {
     return (
       <ErrorState
-        title={t("couldntStart")}
-        message={boot.message === "content" ? t("contentUnavailable") : t("couldntStartBody")}
-        onRetry={() => setAttempt((n) => n + 1)}
+        title={boot.message === "exhausted" ? t("caughtUpTitle") : t("couldntStart")}
+        message={
+          boot.message === "exhausted"
+            ? "You've answered every question in this game. It will return when new questions are available."
+            : boot.message === "content"
+              ? t("contentUnavailable")
+              : t("couldntStartBody")
+        }
+        onRetry={boot.message === "exhausted" ? undefined : () => setAttempt((n) => n + 1)}
         secondaryLabel={t("backToFeed")}
         onSecondary={onExit}
       />
@@ -411,14 +411,8 @@ function ActiveSession({
       feedback("complete");
       void sessionStore.clear().catch(() => {});
       void levelStore.set(definition.engine, definition.variation, snap.level).catch(() => {});
-      const seen = usedIdsFromState(snap.state);
-      if (seen.length) {
-        void recentIdsStore.record(definition.engine, definition.variation, seen).catch(() => {});
-        void api("/v1/content/exposures", {
-          method: "POST",
-          body: JSON.stringify({ itemIds: seen, gameKey, status: "COMPLETED" }),
-        }).catch(() => {});
-      }
+      // Answered questions are recorded from answer events as they happen.
+      // Questions that were only displayed stay available.
     }
     const r = snap.result;
     const play: CompletedPlay = {

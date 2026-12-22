@@ -104,7 +104,8 @@ export function createWordSearchEngine(meta: EngineMeta): GameEngine<WordSearchS
       // Retain seen themes so an exhausted history can still start a round.
       const pool = samplePreferFresh(mapped, ctx.avoidIds ?? [], rng, 60, true);
       const v = vOf(ctx.def.variation);
-      const total = Math.min(rounds(ctx.def), Math.max(1, pool.length));
+      const seenAtStart = new Set(seedUsedFromRecent(pool.map((t) => t.id), ctx.avoidIds ?? [], rounds(ctx.def)));
+      const total = Math.min(rounds(ctx.def), pool.filter((theme) => !seenAtStart.has(theme.id)).length);
       return {
         v: 1,
         variation: ctx.def.variation,
@@ -141,9 +142,9 @@ export function createWordSearchEngine(meta: EngineMeta): GameEngine<WordSearchS
       const size = Math.max(5, params.size + v.sizeDelta);
       const count = Math.max(3, params.wordCount + v.wordDelta);
       const asPool = s.pool.map((t) => ({ id: t.id, answer: t.theme, difficulty: t.difficulty, clues: [] }));
-      const pick = pickItem(asPool, new Set(s.used), params.targetDifficulty, rng);
-      const theme = s.pool.find((t) => t.id === pick?.id) ?? s.pool[0];
-      if (!theme) throw new Error("word_search: no themes");
+      const pick = pickItem(asPool, new Set(s.used), params.targetDifficulty, rng, false);
+      const theme = s.pool.find((t) => t.id === pick?.id);
+      if (!theme) throw new Error(s.pool.length ? "content_exhausted" : "word_search: no themes");
       const words = rng.sample(theme.words.filter((w) => w.length <= size), count + 2);
       const { grid, placed } = generateGrid(rng, words, size, params.dirCount, count);
       const limit = Math.round(params.timeLimitMs * v.timeScale);
@@ -151,7 +152,8 @@ export function createWordSearchEngine(meta: EngineMeta): GameEngine<WordSearchS
         ...s,
         round: s.round + 1,
         theme: theme.theme,
-        used: [...s.used, theme.id].slice(-Math.max(1, s.pool.length - 1)),
+        themeId: theme.id,
+        used: [...new Set([...s.used, theme.id])],
         grid,
         words: placed,
         found: [],
@@ -219,7 +221,7 @@ export function createWordSearchEngine(meta: EngineMeta): GameEngine<WordSearchS
       return {
         state: next,
         outcome: { correct: true, responseMs: now - s.lastFindAt, points, hintUsed: hinted > 0 },
-        events: [{ name: "ws_found", props: { word: match.word } }],
+        events: [{ name: "ws_found", props: { word: match.word, ...(s.themeId ? { itemId: s.themeId } : {}) } }],
       };
     },
 

@@ -27,6 +27,7 @@ export type WordSearchState = {
   pool: ThemeEntry[];
   used: string[];
   theme: string;
+  themeId?: string;
   grid: string[];
   words: Placement[];
   found: FoundWord[];

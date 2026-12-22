@@ -195,7 +195,9 @@ export function createChoiceEngine(spec: ChoiceEngineSpec): GameEngine<ChoiceSta
       if (v.mode === "predict") pairs = pairs.map((p) => ({ ...p, difficulty: splitDifficulty(p.split) }));
       // Retain seen pairs so an exhausted history can still start a round.
       const pool = samplePreferFresh(pairs, ctx.avoidIds ?? [], rng, poolCap, true);
-      const total = Math.min(rounds(ctx.def), Math.max(1, pool.length));
+      const usedAtStart = seedUsedFromRecent(pool.map((p) => p.id), ctx.avoidIds ?? [], rounds(ctx.def));
+      const unseen = pool.filter((pair) => !usedAtStart.includes(pair.id)).length;
+      const total = Math.min(rounds(ctx.def), unseen);
       return {
         v: 1,
         variation: ctx.def.variation,
@@ -208,7 +210,7 @@ export function createChoiceEngine(spec: ChoiceEngineSpec): GameEngine<ChoiceSta
         attempts: 0,
         lives: v.mode === "predict" ? ctx.def.lives ?? null : null,
         pool,
-        used: seedUsedFromRecent(pool.map((p) => p.id), ctx.avoidIds ?? [], total),
+        used: usedAtStart,
         q: null,
         pick: null,
         roundStart: ctx.now,
@@ -228,8 +230,9 @@ export function createChoiceEngine(spec: ChoiceEngineSpec): GameEngine<ChoiceSta
         new Set(s.used),
         params.targetDifficulty,
         rng,
+        false,
       );
-      if (!picked) throw new Error(`${spec.meta.id}: no pairs to show`);
+      if (!picked) throw new Error("content_exhausted");
       const base = byId.get(picked.id)!;
       // Randomise left/right so the crowd favourite is not always on one side.
       const q = rng.chance(0.5) ? base : { ...base, a: base.b, b: base.a, split: 100 - base.split, swapped: true };
@@ -238,7 +241,7 @@ export function createChoiceEngine(spec: ChoiceEngineSpec): GameEngine<ChoiceSta
         ...s,
         round: s.round + 1,
         q,
-        used: [...s.used.filter((id) => id !== q.id), q.id].slice(-Math.max(1, s.pool.length - 1)),
+        used: [...s.used.filter((id) => id !== q.id), q.id],
         pick: null,
         roundStart: now,
         timeLimitMs,

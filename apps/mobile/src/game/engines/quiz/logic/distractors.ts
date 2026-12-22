@@ -76,9 +76,15 @@ export function pickDistractors(answer: PoolItem, pool: PoolItem[], count: numbe
 }
 
 /** Picks an unused item near the target difficulty (small random window for variety). */
-export function pickItem(pool: PoolItem[], used: ReadonlySet<string>, target: number, rng: Rng): PoolItem | null {
+export function pickItem(
+  pool: PoolItem[],
+  used: ReadonlySet<string>,
+  target: number,
+  rng: Rng,
+  allowReuse = true,
+): PoolItem | null {
   const fresh = pool.filter((p) => !used.has(p.id));
-  const candidates = fresh.length ? fresh : pool;
+  const candidates = fresh.length ? fresh : allowReuse ? pool : [];
   if (!candidates.length) return null;
   const ranked = candidates
     .map((p) => ({ p, d: Math.abs(p.difficulty - target) + rng.next() * 0.15 }))

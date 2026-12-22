@@ -115,7 +115,7 @@ describe("emoji guess", () => {
     assert.ok(s.q && s.q.options.every((o) => s.pool.some((p) => p.id === o.id)));
   });
 
-  it("starts Cricket in Emoji after most or all of its questions have been seen", () => {
+  it("uses unseen Cricket in Emoji questions and stops when every question has been answered", () => {
     const content = packBundle("emoji_cricket");
     const ids = content.items.map((item) => item.id);
     for (const seen of [10, 11, ids.length]) {
@@ -130,11 +130,15 @@ describe("emoji guess", () => {
         avoidIds: ids.slice(0, seen),
       });
       const state = runner.getSnapshot().state;
+      if (seen === ids.length) {
+        assert.equal(state.q, null);
+        assert.equal(state.exhausted, true);
+        assert.notEqual(runner.getSnapshot().status, "completed");
+        continue;
+      }
       assert.ok(state.q, `seen ${seen}`);
       assert.ok((state.q?.options.length ?? 0) >= 2, `seen ${seen} options`);
-      if (seen < ids.length) {
-        assert.equal(ids.slice(0, seen).includes(state.q!.id), false, `seen ${seen} should prefer an unseen question`);
-      }
+      assert.equal(ids.slice(0, seen).includes(state.q!.id), false, `seen ${seen} should prefer an unseen question`);
     }
   });
 

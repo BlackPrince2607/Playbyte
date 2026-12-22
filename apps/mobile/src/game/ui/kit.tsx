@@ -15,9 +15,11 @@ import Animated, {
 import { useLanguage } from "../../context/LanguageContext";
 import { localizeChrome } from "../../i18n/chrome";
 import { FEED_CHROME } from "../../lib/feedLayout";
+import { fitDimension } from "../../lib/quizFit";
 import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { feedCard, fonts, type } from "../../theme/typography";
 import { hintCoinCost } from "../../lib/economy";
+import { emojiGraphemes } from "../content/questionEvents";
 import type { Hint } from "../core/types";
 import { feedback, prefersReducedMotion } from "./feedback";
 
@@ -30,6 +32,7 @@ export function OptionTile({
   disabled,
   onPress,
   compact,
+  fitScale = 1,
 }: {
   label: string;
   emoji?: string;
@@ -39,6 +42,8 @@ export function OptionTile({
   index?: number;
   /** Feed card: shorter tiles so the page fits without scrolling. */
   compact?: boolean;
+  /** Feed quiz: 1 keeps the designed tile; lower values tighten it for short screens. */
+  fitScale?: number;
 }) {
   const { fonts: ui } = useLanguage();
   const scale = useSharedValue(1);
@@ -65,6 +70,13 @@ export function OptionTile({
           styles.tile,
           compact && styles.tileCompact,
           compact && styles.tileFeed,
+          compact && fitScale < 1
+            ? {
+                minHeight: fitDimension(FEED_CHROME.optionMinHeight, 42, fitScale),
+                paddingVertical: fitDimension(FEED_CHROME.optionPadV, 7, fitScale),
+                marginBottom: fitDimension(FEED_CHROME.optionGap, 5, fitScale),
+              }
+            : null,
           state === "correct" && styles.correct,
           state === "wrong" && styles.wrong,
           pressed && !off && (compact ? styles.tileFeedActive : { borderColor: colors.lime }),
@@ -250,12 +262,15 @@ export function ClueCard({
   revealed,
   resolveAsset,
   compact,
+  fitScale = 1,
 }: {
   clues: ClueView[];
   revealed: number;
   resolveAsset: (u: string) => string;
   /** Feed card: shorter clue block so options fit without scrolling. */
   compact?: boolean;
+  /** Feed quiz: lower values shrink the clue block so it fits short screens. */
+  fitScale?: number;
 }) {
   const visible = clues.slice(0, Math.max(1, revealed));
   const hero = visible.find((c) => c.kind !== "text");
@@ -274,6 +289,7 @@ export function ClueCard({
             ? 72
             : 52
       : 0;
+  const fittedEmoji = compact && fitScale < 1 ? Math.round(emojiSize * Math.max(0.62, fitScale)) : emojiSize;
   const pulse = useSharedValue(1);
   useEffect(() => {
     if (!compact || prefersReducedMotion()) {
@@ -292,13 +308,52 @@ export function ClueCard({
   const pulseStyle = useAnimatedStyle(() => ({ transform: [{ scale: pulse.value }] }));
 
   return (
-    <Animated.View style={[styles.clueCard, compact && styles.clueCardCompact, compact && pulseStyle]}>
+    <Animated.View
+      style={[
+        styles.clueCard,
+        compact && styles.clueCardCompact,
+        compact && fitScale < 1
+          ? {
+              paddingVertical: fitDimension(20, 8, fitScale),
+              minHeight: fitDimension(96, 64, fitScale),
+            }
+          : null,
+        compact && pulseStyle,
+      ]}
+    >
       {hero?.kind === "emoji" ? (
-        <Text style={{ fontSize: emojiSize, lineHeight: emojiSize * 1.2, textAlign: "center" }} accessibilityLabel="Emoji clue">
-          {hero.value}
-        </Text>
+        <View
+          style={styles.emojiRow}
+          accessible
+          accessibilityLabel="Emoji clue"
+          accessibilityValue={{ text: hero.value }}
+        >
+          {emojiGraphemes(hero.value).map((glyph, index) => (
+            <Text
+              key={`${index}-${glyph}`}
+              allowFontScaling={false}
+              style={{
+                fontSize: fittedEmoji,
+                lineHeight: fittedEmoji * 1.35,
+                textAlign: "center",
+                includeFontPadding: true,
+                paddingHorizontal: 2,
+              }}
+            >
+              {glyph}
+            </Text>
+          ))}
+        </View>
       ) : hero?.kind === "image" ? (
-        <Image source={{ uri: resolveAsset(hero.value) }} style={styles.clueImage} resizeMode="contain" accessibilityLabel={hero.alt ?? "Image clue"} />
+        <Image
+          source={{ uri: resolveAsset(hero.value) }}
+          style={[
+            styles.clueImage,
+            compact && fitScale < 1 ? { maxHeight: fitDimension(180, 96, fitScale) } : null,
+          ]}
+          resizeMode="contain"
+          accessibilityLabel={hero.alt ?? "Image clue"}
+        />
       ) : null}
       {texts.map((c, i) => (
         <Animated.View key={`${i}-${c.value}`} entering={prefersReducedMotion() ? undefined : FadeInDown.duration(260)} style={styles.clueLine}>
@@ -404,5 +459,13 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   clueImage: { width: "100%", aspectRatio: 16 / 10, borderRadius: radius.md },
+  emojiRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    flexWrap: "nowrap",
+    overflow: "visible",
+    alignSelf: "stretch",
+  },
   clueLine: { paddingVertical: 2 },
 });

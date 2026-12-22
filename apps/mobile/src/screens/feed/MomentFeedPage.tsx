@@ -1,4 +1,3 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,6 +25,7 @@ import { useMountedRef } from "../../lib/useMounted";
 import { useLanguage } from "../../context/LanguageContext";
 import { categoryName } from "../../i18n/categories";
 import { capture } from "../../lib/analytics";
+import { categoryIcon } from "../../lib/categoryIcons";
 import { FEED_CHROME, feedContentTop } from "../../lib/feedLayout";
 import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { feedCard } from "../../theme/typography";
@@ -514,11 +514,11 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
         <View style={styles.editorial}>
           <View style={styles.editorialLeft}>
             <View style={[styles.editorialBadge, (isTriviaTag || isQuizTag) && styles.editorialBadgeQuiz]}>
-              <Ionicons
-                name={isTriviaTag || isQuizTag ? "help-circle-outline" : "stats-chart-outline"}
-                size={20}
-                color={feedSpec.screen}
-              />
+              <Text style={styles.editorialBadgeText}>
+                {local.category
+                  ? categoryIcon(local.category.slug, local.category.name)
+                  : categoryIcon(isTriviaTag ? "trivia" : isQuizTag ? "quiz" : tagSlug ?? "poll")}
+              </Text>
             </View>
             <View style={styles.editorialCopy}>
               <Text style={[styles.editorialTitle, { fontFamily: ui.display }]} numberOfLines={1}>
@@ -659,6 +659,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: feedSpec.lime,
   },
+  editorialBadgeText: { fontSize: 20, lineHeight: 24 },
   editorialBadgeQuiz: {
     backgroundColor: feedSpec.lime,
   },

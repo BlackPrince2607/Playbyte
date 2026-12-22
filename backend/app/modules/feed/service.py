@@ -1,10 +1,10 @@
 import random
 import re
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import and_, case, func, literal, or_, select
+from sqlalchemy import Table, and_, case, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -35,6 +35,11 @@ from app.modules.content.freshness import (
     same_concept,
 )
 from app.modules.crowd.volume import volume_state
+from app.modules.feed.eligibility import (
+    game_identity,
+    game_last_interactions,
+    select_eligible_games,
+)
 from app.modules.feed.exposure import concept_history, exposed_moments
 from app.modules.feed.ranking import (
     FeedCursor,
@@ -128,7 +133,7 @@ async def interest_slugs(session: AsyncSession, user_id: UUID | None, guest_id: 
 
 
 def _wants_hindi(lang: str | None) -> bool:
-    return bool(lang) and lang.lower().startswith("hi")
+    return lang is not None and lang.lower().startswith("hi")
 
 
 def _moment_is_fresh(m: Moment, now: datetime) -> bool:
@@ -294,7 +299,7 @@ async def _write_moment_views(
         return 0
     # The impression request and the response request commonly reach the API together.
     # Match the partial unique indexes from migration 0018, and ignore IDs from stale caches.
-    table = MomentView.__table__
+    table = cast(Table, MomentView.__table__)
     col = table.c
     actor_column = col.user_id if user_id else col.guest_session_id
     now = datetime.now(UTC)
@@ -311,7 +316,7 @@ async def _write_moment_views(
         .order_by(Moment.id),
     )
     # SKIPPED is the follow-up to the same impression, not a second impression.
-    updates = {
+    updates: dict[str, Any] = {
         "first_seen_at": case((col.interaction_status == "FETCHED", stamp),
                               else_=func.coalesce(col.first_seen_at, col.seen_at)),
         "last_seen_at": func.greatest(col.last_seen_at, stamp),
@@ -769,6 +774,17 @@ async def build_feed(
             select(MiniGame).where(MiniGame.status == "enabled").order_by(MiniGame.sort_order, MiniGame.key)
         )
     )
+    # Mini-game cards use the same per-user history check as moment cards. Interactions
+    # from before this scroll decide eligibility, so later pages keep their positions.
+    game_history = await game_last_interactions(session, user_id, guest_id, before=session_start)
+    # Question exhaustion is decided on the device against the inventory the game
+    # actually loads, including bundled questions that are absent from the database.
+    games = select_eligible_games(
+        games,
+        game_history,
+        session_start,
+        other_content_available=bool(moments),
+    )
     if loaded:
         snapshots_all = {
             getattr(snap, "moment_id", None): snap
@@ -846,8 +862,8 @@ async def build_feed(
     return {"items": items, "cursor": next_cursor.encode() if next_cursor else None}
 
 
-def serialize_game(g: MiniGame) -> dict:
-    out = {
+def serialize_game(g: MiniGame) -> dict[str, Any]:
+    out: dict[str, Any] = {
         "type": "mini_game",
         "key": g.key,
         "title": g.title,
@@ -857,6 +873,11 @@ def serialize_game(g: MiniGame) -> dict:
     if getattr(g, "engine", None):
         out["engine"] = g.engine
         out["variation"] = g.variation
+    identity = game_identity(g)
+    out["genre"] = identity.genre
+    out["deliveryFormat"] = identity.delivery_format
+    out["contentId"] = identity.content_id
+    out["eligible"] = True
     return out
 
 

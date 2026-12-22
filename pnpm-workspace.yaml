@@ -21,3 +21,7 @@ overrides:
   "ws@>=8.0.0 <8.23.0": "8.23.0"
   "ws@>=7.0.0 <7.5.14": "7.5.14"
   "image-size@>=1.2.0 <=2.0.2": "2.0.3"
+  # Patched releases keep the CommonJS or Zod 3 API that current dependents load.
+  "zod@<4.6.6": "file:packages/zod-compat"
+  "decode-uri-component@<=0.5.0": "file:packages/decode-uri-component-compat"
+  "plist@<5.0.1": "file:packages/plist-compat"

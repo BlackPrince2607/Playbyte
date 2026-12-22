@@ -101,7 +101,10 @@ export function createTapEngine(spec: TapEngineSpec): GameEngine<TapState, TapAc
     def.timeLimitSec ? Math.round(Math.min(120, Math.max(5, def.timeLimitSec)) * 1000) : (vspec(def.variation).roundMs ?? 12_000);
   const paramsFor = (variation: string, p: TapParams) => vspec(variation).params?.(p) ?? p;
 
-  const finished = (s: TapState) => s.roundOver && (s.round >= s.total || s.lives === 0);
+  // Tap / Don't Tap advertises every round (1/3). Losing lives, including fruit that
+  // disappears untapped, must not end that session before the last round.
+  const livesEndSession = (s: TapState) => s.lives === 0 && !s.rule;
+  const finished = (s: TapState) => s.roundOver && (s.round >= s.total || livesEndSession(s));
 
   /** Misses count as slow responses for the speed-aware difficulty controller. */
   const slowMs = (s: TapState) => s.targets[0]?.ttl ?? 1000;
@@ -156,7 +159,7 @@ export function createTapEngine(spec: TapEngineSpec): GameEngine<TapState, TapAc
       breakdown: addBreakdown(s.breakdown, { mistakes: -penalty }),
     };
     return {
-      state: next.lives === 0 ? closeRound(next) : next,
+      state: livesEndSession(next) ? closeRound(next) : next,
       outcome: { correct: false, responseMs: slowMs(s), mistakes: 1 },
     };
   }
@@ -330,7 +333,11 @@ export function createTapEngine(spec: TapEngineSpec): GameEngine<TapState, TapAc
         const escaped = expired.filter((t) => t.kind !== "decoy").length;
         const avoided = expired.length - escaped;
         let lives = s.lives;
-        for (let i = 0; i < escaped && lives !== null; i++) lives = Math.max(0, lives - 1);
+        // A fruit or balloon that leaves the screen is a missed point. In Tap / Don't Tap
+        // it does not spend a life, so an untapped opening cannot end the game in a few seconds.
+        if (!s.rule) {
+          for (let i = 0; i < escaped && lives !== null; i++) lives = Math.max(0, lives - 1);
+        }
         next = {
           ...s,
           done: [...s.done, ...expired.map((t) => t.id)],
@@ -343,7 +350,7 @@ export function createTapEngine(spec: TapEngineSpec): GameEngine<TapState, TapAc
         };
         if (escaped) outcome = { correct: false, responseMs: slowMs(s), mistakes: escaped };
       }
-      if (now >= s.roundEnd || next.lives === 0) next = closeRound(next);
+      if (now >= s.roundEnd || livesEndSession(next)) next = closeRound(next);
       return { state: next, outcome };
     },
 

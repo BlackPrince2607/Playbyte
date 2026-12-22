@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, LayoutChangeEvent, RefreshControl, View, ViewToken } from "react-native";
+import { FlatList, LayoutChangeEvent, RefreshControl, View, ViewToken } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, FeedGame, FeedItem } from "../../api";
 import { DailyFeaturedBanner } from "../../components/DailyFeaturedBanner";
@@ -453,14 +453,6 @@ export function FeedScreen({
               onPlayGame(game);
             }}
           />
-        </View>
-      ) : null}
-      {feedRefreshing && !pulling && isFeedTabActive ? (
-        <View
-          pointerEvents="none"
-          style={{ position: "absolute", top: insets.top, right: spacing.margin, zIndex: 41 }}
-        >
-          <ActivityIndicator size="small" color={colors.lime} accessibilityLabel={t("loadingFeed")} accessibilityRole="progressbar" />
         </View>
       ) : null}
     </View>

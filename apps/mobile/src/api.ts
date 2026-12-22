@@ -202,6 +202,13 @@ export type FeedGame = {
   engine?: string;
   variation?: string;
   engagement?: MomentEngagement;
+  /** Content genre, independent of the mini_game delivery format. */
+  genre?: string;
+  deliveryFormat?: "mini_game";
+  /** Stable identity of this game card. */
+  contentId?: string;
+  /** False when the server's history check excludes this card for the viewer. */
+  eligible?: boolean;
 };
 
 export type FeedItem = FeedMoment | FeedGame | FeedBreak;

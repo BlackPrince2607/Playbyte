@@ -174,8 +174,14 @@ export function createQuizEngine(spec: QuizEngineSpec): GameEngine<QuizState, Qu
         // packs (Cricket in Emoji has 12) unable to build a question.
         pool = samplePreferFresh(mapped, ctx.avoidIds ?? [], rng, poolCap, true);
       }
-      const total = s.procedural ? rounds(ctx.def) : Math.min(rounds(ctx.def), Math.max(1, pool.length));
-      const used = s.procedural ? [] : seedUsedFromRecent(pool.map((p) => p.id), ctx.avoidIds ?? [], total);
+      const used = s.procedural ? [] : seedUsedFromRecent(pool.map((p) => p.id), ctx.avoidIds ?? [], rounds(ctx.def));
+      const unseen = pool.filter((item) => !used.includes(item.id)).length;
+      // Content questions stop at the unseen items. Procedural questions can repeat by design.
+      const total = s.procedural
+        ? rounds(ctx.def)
+        : unseen > 0
+          ? Math.min(rounds(ctx.def), unseen)
+          : 0;
       return {
         v: 1,
         variation: ctx.def.variation,
@@ -215,12 +221,15 @@ export function createQuizEngine(spec: QuizEngineSpec): GameEngine<QuizState, Qu
         const build = strategy.build ?? defaultBuild(strategy.prompt);
         const tried = new Set(used);
         for (let attempt = 0; attempt < Math.max(12, s.pool.length) && !q; attempt++) {
-          const item = pickItem(s.pool, tried, params.targetDifficulty, rng);
+          const item = pickItem(s.pool, tried, params.targetDifficulty, rng, false);
           if (!item) break;
           tried.add(item.id);
           q = build({ item, pool: s.pool, params, rng, round });
-          if (q) used = [...used.filter((id) => id !== item.id), item.id].slice(-Math.max(1, s.pool.length - 1));
+          if (q) used = [...used.filter((id) => id !== item.id), item.id];
         }
+      }
+      if (!q && !strategy.procedural) {
+        return { ...s, q: null, exhausted: true, answer: s.answer };
       }
       if (!q) throw new Error(`${spec.meta.id}: could not build a question`);
       const timeLimitMs = s.fixedLimitMs ?? params.timeLimitMs;
@@ -276,7 +285,11 @@ export function createQuizEngine(spec: QuizEngineSpec): GameEngine<QuizState, Qu
       return { state: s };
     },
 
-    status: (s) => (s.answer === null ? "playing" : finished(s) ? "gameOver" : "roundOver"),
+    status: (s) => {
+      // Exhaustion is a stopping state. It does not complete the session or award completion rewards.
+      if (s.exhausted) return "playing";
+      return s.answer === null ? "playing" : finished(s) ? "gameOver" : "roundOver";
+    },
 
     progress: (s) => ({
       round: s.round,

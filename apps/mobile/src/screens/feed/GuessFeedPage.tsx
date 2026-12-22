@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, FeedGame, isApiError } from "../../api";
@@ -15,7 +15,8 @@ import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
 import type { ContentBundle } from "../../game/content/types";
 import { missingContent } from "../../game/content/query";
-import { usedIdsFromState } from "../../game/content/recent";
+import { loadQuestionHistory, syncPendingQuestionHistory } from "../../game/platform/questionHistory";
+import { clearInlineSession, loadInlineSession, saveInlineSession } from "../../game/platform/inlineSession";
 import { createClock, type SessionClock } from "../../game/core/clock";
 import type { GameDefinition } from "../../game/core/definition";
 import { resolveGame } from "../../game/core/resolve";
@@ -26,7 +27,7 @@ import { LEGACY_REPLACEMENTS } from "../../game/engines/replacements";
 import { isInlineFeedGame } from "../../game/inlineFeed";
 import { loadContent, resolveAsset } from "../../game/platform/content";
 import { awaitEnginePrefetch, isEngineWarm, markEngineWarm, prefetchGame } from "../../game/platform/prefetchGame";
-import { gameBus, levelStore, newSessionId, recentIdsStore } from "../../game/platform/services";
+import { gameBus, levelStore, newSessionId } from "../../game/platform/services";
 import { SessionRunner } from "../../game/session/runner";
 import type { CompletedPlay } from "../../game/session/types";
 import { feedback } from "../../game/ui/feedback";
@@ -38,6 +39,7 @@ import { localizeChrome } from "../../i18n/chrome";
 import { localizeGame } from "../../i18n/games";
 import { fill } from "../../i18n/strings";
 import { capture, gamePlayProps } from "../../lib/analytics";
+import { gameCategoryIcon } from "../../lib/categoryIcons";
 import { hintCoinCost } from "../../lib/economy";
 import { FEED_CHROME, feedContentTop } from "../../lib/feedLayout";
 import { feedHintChipLabel } from "../../lib/feedHelp";
@@ -84,6 +86,7 @@ type ReadyBoot = {
   sessionKey: number;
   feedRevision: number;
   cardKey: string;
+  closed?: boolean;
 };
 
 type Boot =
@@ -169,12 +172,9 @@ export function GuessFeedPage({
         return;
       }
       if (now === "playing" || now === "roundOver" || now === "paused") {
-        capture("game_abandoned", {
-          game_id: raw.key,
-          elapsed_seconds: Math.round(latest.runner.durationMs / 1000),
-        });
-        latest.runner.abandon();
-        setBoot({ phase: "idle" });
+        // Swiping away pauses the session and keeps its progress for the next visit.
+        if (now === "playing" || now === "roundOver") latest.runner.pause();
+        void saveInlineSession(raw.key, cardKey, latest.runner.serialize(), false);
       }
     }, live ? 1800 : 450);
     return () => clearTimeout(timer);
@@ -225,7 +225,8 @@ export function GuessFeedPage({
       markEngineWarm(definition.engine, definition.variation);
       const startLevel = await levelStore.get(definition.engine, definition.variation).catch(() => undefined);
       // Same recent-ids avoidance as GameHost so in-feed Play Again / restarts skip the last set.
-      const avoidIds = await recentIdsStore.get(definition.engine, definition.variation).catch(() => [] as string[]);
+      const avoidIds = await loadQuestionHistory(definition.engine, definition.variation);
+      const saved = sessionKey > 0 ? null : await loadInlineSession(raw.key, cardKey);
       if (cancelled) return;
 
       const clock = createClock({ paused: true });
@@ -243,10 +244,12 @@ export function GuessFeedPage({
         startLevel,
         targetResponseMs: mod.targetResponseMs,
         avoidIds,
+        restore: saved && saved.session.engineId === definition.engine ? saved.session : undefined,
       });
 
       setBoot({
         phase: "ready",
+        closed: Boolean(saved?.closed && saved.session.engineId === definition.engine),
         mod,
         runner,
         clock,
@@ -261,7 +264,12 @@ export function GuessFeedPage({
       if (__DEV__) console.warn(`[inline-feed] ${raw.key} failed`, e);
       setBoot({
         phase: "error",
-        message: e instanceof Error && e.message === "content" ? "content" : "start",
+        message:
+          e instanceof Error && e.message === "content_exhausted"
+            ? "exhausted"
+            : e instanceof Error && e.message === "content"
+              ? "content"
+              : "start",
       });
     });
 
@@ -289,12 +297,20 @@ export function GuessFeedPage({
         {boot.phase === "error" ? (
           <View style={styles.errorBox}>
             <Text style={[type.bodyLg, { color: colors.paper, textAlign: "center", fontFamily: ui.bodyBold }]}>
-              {t("couldntStart")}
+              {boot.message === "exhausted" ? t("caughtUpTitle") : t("couldntStart")}
             </Text>
             <Text style={[type.bodySm, { color: colors.lilac, textAlign: "center", fontFamily: ui.body }]}>
-              {boot.message === "content" ? t("contentUnavailable") : t("couldntStartBody")}
+              {boot.message === "exhausted"
+                ? language === "hi"
+                  ? "इस गेम के सभी सवाल पूरे हो चुके हैं। नए सवाल आने पर यह गेम फिर दिखेगा।"
+                  : "You've answered every question in this game. It will return when new questions are available."
+                : boot.message === "content"
+                  ? t("contentUnavailable")
+                  : t("couldntStartBody")}
             </Text>
-            <PrimaryButton label={t("retry")} onPress={restartPreview} style={{ marginTop: spacing.md }} />
+            {boot.message === "exhausted" ? null : (
+              <PrimaryButton label={t("retry")} onPress={restartPreview} style={{ marginTop: spacing.md }} />
+            )}
           </View>
         ) : null}
         {boot.phase === "ready" ? (
@@ -302,6 +318,7 @@ export function GuessFeedPage({
             key={boot.runner.sessionId}
             boot={boot}
             gameKey={raw.key}
+            cardKey={cardKey}
             title={item.title}
             blurb={item.blurb}
             isActive={isActive}
@@ -324,11 +341,7 @@ export function GuessFeedPage({
       <View style={styles.editorial}>
         <View style={styles.editorialLeft}>
           <View style={styles.editorialBadge}>
-            {tag === "MUSIC" ? (
-              <Ionicons name="musical-notes" size={20} color={feedSpec.screen} />
-            ) : (
-              <Text style={styles.editorialBadgeText}>{item.title.slice(0, 1).toUpperCase()}</Text>
-            )}
+            <Text style={styles.editorialBadgeText}>{gameCategoryIcon(raw)}</Text>
           </View>
           <View style={styles.editorialCopy}>
             <Text style={[styles.editorialTitle, { fontFamily: ui.display }]} numberOfLines={1}>
@@ -348,6 +361,7 @@ export function GuessFeedPage({
 function ActiveGuess({
   boot,
   gameKey,
+  cardKey,
   title,
   blurb,
   isActive,
@@ -362,6 +376,7 @@ function ActiveGuess({
 }: {
   boot: ReadyBoot;
   gameKey: string;
+  cardKey: string;
   title: string;
   blurb: string;
   isActive: boolean;
@@ -600,14 +615,8 @@ function ActiveGuess({
       finished.current = true;
       feedback("complete");
       void levelStore.set(definition.engine, definition.variation, snap.level).catch(() => {});
-      const seen = usedIdsFromState(snap.state);
-      if (seen.length) {
-        void recentIdsStore.record(definition.engine, definition.variation, seen).catch(() => {});
-        void api("/v1/content/exposures", {
-          method: "POST",
-          body: JSON.stringify({ itemIds: seen, gameKey, status: "COMPLETED" }),
-        }).catch(() => {});
-      }
+      // Answered questions are recorded from answer events as they happen.
+      // Questions that were only displayed stay available.
     }
     const r = snap.result;
     const serialized = runner.serialize();
@@ -632,6 +641,53 @@ function ActiveGuess({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snap.status]);
 
+  const [closed, setClosed] = useState(Boolean(boot.closed));
+
+  const saveProgress = useCallback(
+    (closedState: boolean) => {
+      const status = runner.getSnapshot().status;
+      if (status === "completed") {
+        void clearInlineSession(gameKey, cardKey);
+        return;
+      }
+      void saveInlineSession(gameKey, cardKey, runner.serialize(), closedState);
+    },
+    [runner, gameKey, cardKey],
+  );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") saveProgress(closed);
+    });
+    return () => sub.remove();
+  }, [saveProgress, closed]);
+
+  useEffect(() => {
+    if (snap.status === "completed") {
+      void clearInlineSession(gameKey, cardKey);
+      return;
+    }
+    if (snap.status === "playing" || snap.status === "roundOver" || snap.status === "paused") {
+      void saveInlineSession(gameKey, cardKey, runner.serialize(), closed);
+    }
+  }, [snap.status, snap.round, snap.score, gameKey, cardKey, runner, closed]);
+
+  useEffect(() => {
+    // A session restored after backgrounding or reopening stays paused until the card is active.
+    // A session closed with X stays paused behind its Resume control.
+    if (!isActive || closed) return;
+    if (runner.getSnapshot().status === "paused") runner.resume();
+  }, [isActive, closed, runner, snap.status]);
+
+  useEffect(() => {
+    return () => {
+      const status = runner.getSnapshot().status;
+      if (status === "playing" || status === "roundOver" || status === "paused" || status === "abandoned") {
+        void saveInlineSession(gameKey, cardKey, runner.serialize(), closed);
+      }
+    };
+  }, [runner, gameKey, cardKey, closed]);
+
   const leave = useCallback(() => {
     // Keep the finished card alive until the delayed result handoff.
     if (runner.getSnapshot().status === "completed") return;
@@ -639,20 +695,40 @@ function ActiveGuess({
       game_id: gameKey,
       elapsed_seconds: Math.round(runner.durationMs / 1000),
     });
-    runner.abandon();
-    onRestart();
-  }, [runner, gameKey, onRestart]);
+    const status = runner.getSnapshot().status;
+    if (status === "playing" || status === "roundOver") runner.pause();
+    clock.pause();
+    // Answered questions were saved as they were answered. Closing keeps this
+    // session in place so Resume continues it, and it does not submit a completion.
+    void syncPendingQuestionHistory();
+    setClosed(true);
+    saveProgress(true);
+    onPlayingChange?.(false);
+  }, [runner, gameKey, clock, onPlayingChange, saveProgress]);
+
+  const resumeClosed = useCallback(() => {
+    setClosed(false);
+    saveProgress(false);
+    if (runner.getSnapshot().status === "paused") runner.resume();
+    if (engaged) clock.resume();
+  }, [runner, clock, engaged]);
 
   if (snap.error) {
     return (
       <View style={styles.errorBox}>
         <Text style={[type.bodyLg, { color: colors.paper, textAlign: "center", fontFamily: ui.bodyBold }]}>
-          {t("somethingWrong")}
+          {snap.error === "content_exhausted" ? t("caughtUpTitle") : t("somethingWrong")}
         </Text>
         <Text style={[type.bodySm, { color: colors.lilac, textAlign: "center", fontFamily: ui.body }]}>
-          {t("gameStopped")}
+          {snap.error === "content_exhausted"
+            ? language === "hi"
+              ? "इस गेम के सभी सवाल पूरे हो चुके हैं। नए सवाल आने पर यह गेम फिर दिखेगा।"
+              : "You've answered every question in this game. It will return when new questions are available."
+            : t("gameStopped")}
         </Text>
-        <PrimaryButton label={t("retry")} onPress={leave} style={{ marginTop: spacing.md }} />
+        {snap.error === "content_exhausted" ? null : (
+          <PrimaryButton label={t("retry")} onPress={leave} style={{ marginTop: spacing.md }} />
+        )}
       </View>
     );
   }
@@ -742,6 +818,13 @@ function ActiveGuess({
           </Pressable>
         </View>
       )}
+
+      {closed ? (
+        <View style={styles.closedOverlay}>
+          <Text style={[styles.closedTitle, { fontFamily: ui.display }]}>{t("leaveTrivia")}</Text>
+          <PrimaryButton label={t("resume")} onPress={resumeClosed} />
+        </View>
+      ) : null}
 
       <Confetti active={snap.status === "completed"} />
 
@@ -870,11 +953,20 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: colors.lime,
   },
-  editorialBadgeText: { color: feedSpec.screen, fontSize: 16, fontWeight: "700" },
+  editorialBadgeText: { fontSize: 20, lineHeight: 24 },
   editorialCopy: { flex: 1, minWidth: 0, gap: 2 },
   editorialTitle: { color: feedSpec.text, ...feedCard.editorialTitle },
   editorialSubtitle: { color: feedSpec.muted, ...feedCard.editorialSubtitle },
   errorBox: { flex: 1, justifyContent: "center", gap: spacing.sm, paddingHorizontal: spacing.sm },
+  closedOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: feedSpec.card,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.md,
+    zIndex: 5,
+  },
+  closedTitle: { color: colors.paper, fontSize: 22, textAlign: "center" },
   playRoot: { flex: 1, minHeight: 0, gap: FEED_CHROME.cardGap },
   hud: {
     flexDirection: "row",
@@ -934,5 +1026,5 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   helpLabel: { color: feedSpec.lavender, ...feedCard.helper },
-  playfield: { flex: 1, minHeight: 0, overflow: "visible" },
+  playfield: { flex: 1, minHeight: 0, overflow: "hidden" },
 });

@@ -35,6 +35,7 @@ import {
   updateCaughtUpBreak,
 } from "../lib/feedPages";
 import { isUsableFeedCard, readFeedSnapshot, writeFeedSnapshot } from "../lib/feedCache";
+import { dropExhaustedAhead, onFeedExhaustionChange, refreshFeedExhaustion } from "../game/platform/feedExhaustion";
 import { filterFeedByInterests } from "../lib/feedInterests";
 import type { CoinCredit, CoinCreditReason, WalletSnapshot } from "../lib/economy";
 import {
@@ -522,6 +523,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     () => friends.map((f) => ({ displayName: f.displayName, avatarKey: f.avatarKey })),
     [friends],
   );
+
+  useEffect(() => {
+    if (!items.length) return;
+    refreshFeedExhaustion(items);
+  }, [items]);
+
+  useEffect(() => {
+    return onFeedExhaustionChange(() => {
+      const next = dropExhaustedAhead(itemsRef.current, feedIndexRef.current);
+      if (next === itemsRef.current) return;
+      itemsRef.current = next;
+      setItems(next);
+    });
+  }, []);
 
   const applyFeedPage = useCallback((page: FeedItem[], cursor: string | null, localAnswers: Record<string, string>, replace: boolean) => {
     const hydrated = prioritizeUnansweredFeed(withLocalAnswers(page, localAnswers));

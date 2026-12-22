@@ -53,6 +53,51 @@ describe("tap / don't tap", () => {
     assert.equal(s.lives, 2);
   });
 
+  it("fruit that disappears untapped does not end the game during round 1 of 3", () => {
+    const { runner, clock } = start("fruit", { lives: 3 });
+    const seen = new Set<number>();
+    for (let i = 0; i < 500 && runner.getSnapshot().status !== "completed"; i++) {
+      const snap = runner.getSnapshot();
+      seen.add(snap.round);
+      if (snap.status === "roundOver") {
+        clock.advance(2000);
+        runner.advance();
+        continue;
+      }
+      if (clock.now() < 6000) assert.notEqual(runner.getSnapshot().status, "completed");
+      runner.tick();
+      clock.advance(100);
+    }
+    const snap = runner.getSnapshot();
+    assert.equal(snap.status, "completed");
+    assert.deepEqual([...seen], [1, 2, 3]);
+    assert.equal(snap.state.lives, 3);
+    assert.ok(clock.now() >= 36_000, `ended at ${clock.now()}ms`);
+  });
+
+  it("tapping three decoys still plays the remaining rounds", () => {
+    const { runner, clock } = start("fruit", { lives: 3 });
+    for (let i = 0; i < 3; i++) runner.dispatch({ type: "tap", id: null });
+    assert.equal(runner.getSnapshot().state.lives, 0);
+    assert.equal(runner.getSnapshot().status, "playing");
+    assert.equal(runner.getSnapshot().round, 1);
+
+    const seen = new Set<number>();
+    for (let i = 0; i < 500 && runner.getSnapshot().status !== "completed"; i++) {
+      const snap = runner.getSnapshot();
+      seen.add(snap.round);
+      if (snap.status === "roundOver") {
+        clock.advance(2000);
+        runner.advance();
+        continue;
+      }
+      runner.tick();
+      clock.advance(100);
+    }
+    assert.equal(runner.getSnapshot().status, "completed");
+    assert.deepEqual([...seen], [1, 2, 3]);
+  });
+
   it("letting decoys expire is free and counted as avoided", () => {
     const { runner } = playHeadless({
       engine: tapDontTapEngine,

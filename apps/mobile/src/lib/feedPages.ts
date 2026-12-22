@@ -1,4 +1,6 @@
 import type { FeedItem, FeedMoment } from "../api";
+import { dedupeMiniGame, feedContentId, isFeedItemEligible } from "./feedEligibility";
+import { isLocallyExhaustedGame } from "./exhaustedFeedGames";
 
 const baseKey = (item: FeedItem) =>
   item.type === "moment" ? `m:${item.id}` : item.type === "feed_break" ? `b:${item.id}` : `g:${item.key}`;
@@ -103,9 +105,14 @@ export function prioritizeUnansweredFeed(
   const seen: FeedItem[] = [];
   const answered: FeedItem[] = [];
   const seenIds = new Set<string>();
+  const seenGames = new Set<string>();
   for (const item of items) {
     if (item.type === "feed_break") continue;
+    if (!isFeedItemEligible(item) || isLocallyExhaustedGame(item)) continue;
     if (item.type === "mini_game") {
+      const identity = feedContentId(item);
+      if (dedupeMiniGame(item) && seenGames.has(identity)) continue;
+      if (dedupeMiniGame(item)) seenGames.add(identity);
       unseen.push(item);
       continue;
     }
@@ -159,12 +166,18 @@ export function appendFeedPage(current: FeedItem[], page: FeedItem[]): FeedItem[
   const seenMoments = new Set(
     current.flatMap((i) => (i.type === "moment" ? [i.id] : [])),
   );
+  const seenGames = new Set(
+    current.flatMap((i) => (i.type === "mini_game" ? [feedContentId(i)] : [])),
+  );
   const added: FeedItem[] = [];
   let last = current[current.length - 1];
   for (const item of page) {
+    if (!isFeedItemEligible(item) || isLocallyExhaustedGame(item)) continue;
     if (item.type === "moment" && seenMoments.has(item.id)) continue;
-    if (item.type === "mini_game" && last?.type === "mini_game" && last.key === item.key) continue;
+    if (item.type === "mini_game" && dedupeMiniGame(item) && seenGames.has(feedContentId(item))) continue;
+    if (item.type === "mini_game" && !dedupeMiniGame(item) && last?.type === "mini_game" && last.key === item.key) continue;
     if (item.type === "moment") seenMoments.add(item.id);
+    if (item.type === "mini_game" && dedupeMiniGame(item)) seenGames.add(feedContentId(item));
     added.push(item);
     last = item;
   }
