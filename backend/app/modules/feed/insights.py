@@ -12,6 +12,7 @@ from app.infrastructure.postgres.models import (
     MomentComment,
     MomentLike,
     MomentShare,
+    MomentView,
 )
 
 
@@ -58,6 +59,19 @@ async def moment_performance(
             )
         ).all()
     )
+    view_rows = (
+        await session.execute(
+            select(
+                MomentView.moment_id,
+                func.count(),
+                func.count().filter(MomentView.interaction_status == "SKIPPED"),
+                func.count().filter(MomentView.interaction_status == "ANSWERED"),
+            )
+            .where(MomentView.moment_id.in_(ids))
+            .group_by(MomentView.moment_id)
+        )
+    ).all()
+    views = {row[0]: (int(row[1]), int(row[2]), int(row[3])) for row in view_rows}
     out: list[dict] = []
     for m in rows:
         responses = int(snaps[m.id].total_responses) if m.id in snaps else 0
@@ -79,6 +93,11 @@ async def moment_performance(
                 "shares": share_n,
                 "score": _score(responses, like_n, comment_n, share_n),
                 "optionCount": len(m.options),
+                "contentLang": m.content_lang or "en",
+                "impressions": views.get(m.id, (0, 0, 0))[0],
+                "skips": views.get(m.id, (0, 0, 0))[1],
+                "answeredViews": views.get(m.id, (0, 0, 0))[2],
+                "qualityScore": m.quality_score,
             }
         )
     return out
@@ -108,7 +127,32 @@ def summarize_for_agent(rows: list[dict], slug: str, *, top_n: int = 5, bottom_n
             lessons.append("Multi-option pulses got reactions — mix in 3–4 choice cards.")
     else:
         lessons.append("No engagement yet for this category — invent fresh India-trending hooks, not evergreen repeats.")
+    impressions = sum(int(r.get("impressions") or 0) for r in cat)
+    skips = sum(int(r.get("skips") or 0) for r in cat)
+    skip_rate = round(skips / impressions, 3) if impressions else 0.0
+    format_stats: dict[str, dict[str, float]] = {}
+    for row in cat:
+        bucket = format_stats.setdefault(str(row.get("format") or "poll"), {"cards": 0, "score": 0.0, "skips": 0, "impressions": 0})
+        bucket["cards"] += 1
+        bucket["score"] += float(row.get("score") or 0)
+        bucket["skips"] += int(row.get("skips") or 0)
+        bucket["impressions"] += int(row.get("impressions") or 0)
+    if skip_rate >= 0.4:
+        lessons.append("Many viewers skipped recent cards in this category. Prefer specific questions and avoid generic survey wording.")
+    skipped_styles = [r for r in cat if int(r.get("skips") or 0) > 0]
+    skipped_styles.sort(key=lambda r: int(r.get("skips") or 0), reverse=True)
+    lessons.append("Engagement guides question style only. It does not establish factual accuracy or approve a candidate.")
     return {
+        "skipRate": skip_rate,
+        "formatPerformance": {
+            name: {
+                "cards": int(stats["cards"]),
+                "averageEngagement": round(stats["score"] / stats["cards"], 3) if stats["cards"] else 0,
+                "skipRate": round(stats["skips"] / stats["impressions"], 3) if stats["impressions"] else 0,
+            }
+            for name, stats in format_stats.items()
+        },
+        "skippedPrompts": [r["prompt"][:120] for r in skipped_styles[:5]],
         "category": slug,
         "hits": [
             {

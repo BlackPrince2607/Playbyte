@@ -32,6 +32,7 @@ export function ConnectView({
   compact,
   hideHints,
   allowReadyAnswer,
+  yieldFeedScroll,
 }: EngineViewProps<ConnectState, ConnectAction>) {
   const { language } = useLanguage();
   const [board, setBoard] = useState(0);
@@ -136,13 +137,22 @@ export function ConnectView({
     () =>
       Gesture.Pan()
         .runOnJS(true)
-        .minDistance(0)
-        .onBegin((e) => handlers.current.begin(e.x, e.y))
+        .enabled(playing)
+        .minDistance(yieldFeedScroll ? 10 : 0)
+        .failOffsetY(yieldFeedScroll ? [-18, 18] : [-10000, 10000])
+        .onBegin((e) => {
+          if (yieldFeedScroll) return;
+          handlers.current.begin(e.x, e.y);
+        })
+        .onStart((e) => {
+          if (!yieldFeedScroll) return;
+          handlers.current.begin(e.x, e.y);
+        })
         .onUpdate((e) => handlers.current.extend(e.x, e.y))
         .onFinalize(() => {
           drag.current = { color: -1, path: [] };
         }),
-    [],
+    [playing, yieldFeedScroll],
   );
 
   const onLayout = (e: LayoutChangeEvent) => {

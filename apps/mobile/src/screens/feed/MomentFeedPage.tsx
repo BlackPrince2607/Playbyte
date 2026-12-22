@@ -1,8 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { LinearGradient } from "expo-linear-gradient";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
-import { api, FeedMoment, isShareCancelled, shareErrorMessage, ShareCardResponse } from "../../api";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { api, type CrowdSnapshot, FeedMoment, isShareCancelled, shareErrorMessage, ShareCardResponse } from "../../api";
 import { ActionRail } from "../../components/ActionRail";
 import { AnswerButton } from "../../components/AnswerButton";
 import { CommentsSheet } from "../../components/CommentsSheet";
@@ -26,8 +26,12 @@ import { useMountedRef } from "../../lib/useMounted";
 import { useLanguage } from "../../context/LanguageContext";
 import { categoryName } from "../../i18n/categories";
 import { capture } from "../../lib/analytics";
-import { colors, radius, spacing } from "../../theme/colors";
+import { FEED_CHROME, feedContentTop } from "../../lib/feedLayout";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { feedCard } from "../../theme/typography";
+import { isQuizMoment, mergeMomentFeedItem, momentAnswerPhase, momentGameId } from "./momentAnswer";
+import { TrailerPlayer } from "./TrailerPlayer";
+import { youtubeId } from "./trailerUrl";
 
 const POLL_MS = 3000;
 const PROMPT_LINES = 5;
@@ -36,13 +40,18 @@ type Props = {
   item: FeedMoment;
   height: number;
   isActive: boolean;
+  /** False while the feed is mid-swipe so a stray touch cannot answer. */
+  inputEnabled?: boolean;
+  /** Current scroll guard, checked when an option is pressed. */
+  inputOpen?: () => boolean;
   onSignIn?: () => void;
   /** Opens Compete challenge flow with this friend preselected. */
   onChallengeFriend?: (friendId: string) => void;
 };
 
-export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFriend }: Props) {
+export function MomentFeedPage({ item, height, isActive, inputEnabled = true, inputOpen, onSignIn, onChallengeFriend }: Props) {
   const { t, language, fonts: ui } = useLanguage();
+  const insets = useSafeAreaInsets();
   const { respond, engagementFor, updateEngagement, friends, refreshFriends } = useApp();
   const { isSignedIn, user } = useAuth();
   const mounted = useMountedRef();
@@ -51,6 +60,7 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
   const [pickerOpen, setPickerOpen] = useState(false);
   const likeInflight = useRef(false);
   const pollInflight = useRef(false);
+  const pickInFlight = useRef(false);
   const [local, setLocal] = useState(item);
   const [respondError, setRespondError] = useState("");
   const [shareError, setShareError] = useState("");
@@ -59,14 +69,13 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
   const shareInflight = useRef(false);
   const { captureShareCard, sharePoster } = useSharePoster();
   const answered = Boolean(local.myOptionId);
-  const picking = Boolean(pendingOptionId);
-  // Polls reveal immediately; quizzes keep pending until correct/wrong can paint together.
-  const showResults = answered && !picking;
+  const isQuiz = isQuizMoment(local);
+  const correctId = local.result?.correctOptionId;
+  const phase = momentAnswerPhase({ pendingOptionId, myOptionId: local.myOptionId, isQuiz, correctOptionId: correctId });
+  const picking = phase === "submitting";
+  const showResults = phase === "results";
   const crowd = withSeededCrowd(local);
   const total = crowd.totalResponses;
-  const isQuiz =
-    local.tags?.some((t) => t.slug === "quiz" || t.slug === "trivia") ??
-    local.scoringMode === "correct_option";
   const contentTag = local.tags?.[0];
   const tagSlug = contentTag?.slug;
   const isTriviaTag = tagSlug === "trivia";
@@ -75,32 +84,8 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
   const selectedId = pendingOptionId ?? local.myOptionId ?? null;
 
   useEffect(() => {
-    // Quiz: ignore optimistic feed patches until correct/wrong can paint together.
-    if (pendingOptionId) {
-      if (
-        isQuiz &&
-        item.myOptionId === pendingOptionId &&
-        item.result?.correctOptionId
-      ) {
-        setLocal(item);
-        setPendingOptionId(null);
-      }
-      return;
-    }
-    setLocal((prev) => {
-      // Keep a quieter prefetched crowd if the feed item is still empty/stale.
-      if (
-        prev.id === item.id &&
-        prev.result &&
-        (!item.result || (item.result.totalResponses ?? 0) < (prev.result.totalResponses ?? 0))
-      ) {
-        return { ...item, result: prev.result };
-      }
-      return item;
-    });
-    setRespondError("");
-    setShareError("");
-  }, [item, pendingOptionId, isQuiz]);
+    setLocal((prev) => mergeMomentFeedItem(prev, item));
+  }, [item]);
 
   // Prefetch + silent refresh while the card is on screen — never tied to a tap.
   useEffect(() => {
@@ -112,27 +97,17 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
       if (cancelled || pollInflight.current) return;
       pollInflight.current = true;
       try {
-        const snap = await api<{
-          totalResponses: number;
-          optionCounts: Record<string, number>;
-          correctOptionId?: string | null;
-        }>(`/v1/moments/${item.id}/result`);
+        const snap = await api<CrowdSnapshot>(`/v1/moments/${item.id}/result`);
         if (!mounted.current || cancelled) return;
         setLocal((prev) => ({
           ...prev,
           result: {
-            totalResponses: snap.totalResponses,
-            optionCounts: snap.optionCounts,
-            volumeState: prev.result?.volumeState,
-            joinedLastMinute: prev.result?.joinedLastMinute,
+            ...prev.result,
+            ...snap,
             // API only returns the key after the user has answered a quiz.
             correctOptionId: snap.correctOptionId ?? prev.result?.correctOptionId,
           },
         }));
-        // Quiz: reveal only once the correct option is known.
-        if (pendingOptionId && snap.correctOptionId) {
-          setPendingOptionId(null);
-        }
       } catch {
         /* polling is best-effort — seeded crowd still paints instantly */
       } finally {
@@ -146,61 +121,90 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
       cancelled = true;
       clearInterval(id);
     };
-  }, [isActive, pendingOptionId, item.id, mounted]);
+  }, [isActive, item.id, mounted]);
 
   async function pick(optionId: string) {
-    if (answered || picking) return;
+    if (!isActive || !inputEnabled || (inputOpen && !inputOpen()) || answered || pickInFlight.current) return;
+    pickInFlight.current = true;
     setRespondError("");
 
-    if (isQuiz) {
-      // Hold until correct/wrong arrives so we never flash "Your answer".
-      setPendingOptionId(optionId);
-      const outcome = await respond(item.id, optionId);
-      if (!mounted.current) return;
-      if (outcome.ok && outcome.result) {
-        const snap = outcome.result;
-        setLocal((prev) => ({
-          ...prev,
-          myOptionId: optionId,
-          result: {
-            totalResponses: snap.totalResponses,
-            optionCounts: snap.optionCounts,
-            volumeState: snap.volumeState,
-            joinedLastMinute: snap.joinedLastMinute,
-            correctOptionId: snap.correctOptionId,
-          },
-        }));
-        capture("moment_quiz_answered", {
-          moment_id: item.id,
-          category: local.category?.slug ?? null,
-          is_correct: snap.correctOptionId ? optionId === snap.correctOptionId : null,
-          outcome: "answered",
-        });
-        if (!snap.correctOptionId) return;
-        setPendingOptionId(null);
-        return;
-      }
+    const analyticsGameId = momentGameId(local);
+    if (isQuiz) setPendingOptionId(optionId);
+    else {
+      // Polls show their vote and bars immediately while the server response is pending.
       setLocal((prev) => scoreLocalVote(prev, optionId));
-      capture("moment_quiz_answered", {
-        moment_id: item.id,
-        category: local.category?.slug ?? null,
-        is_correct: null,
-        outcome: "answered_optimistic",
-      });
-      if (!outcome.ok) void respond(item.id, optionId);
-      // Still wait for the correct option (silent poll clears pending).
-      return;
     }
 
-    // Polls: show preloaded/seeded % immediately; server sync + silent refresh land later.
-    setLocal((prev) => scoreLocalVote(prev, optionId));
-    capture("poll_voted", {
-      poll_id: item.id,
-      category: local.category?.slug ?? null,
-    });
-    void respond(item.id, optionId).then((outcome) => {
-      if (!outcome.ok) void respond(item.id, optionId);
-    });
+    try {
+      let outcome = await respond(item.id, optionId);
+      if (!outcome.ok && outcome.queued) {
+        // Keep the tap visible while one idempotent retry handles a transient failure.
+        if (mounted.current && isQuiz) {
+          setLocal((prev) => ({ ...prev, myOptionId: optionId }));
+          setPendingOptionId(null);
+        }
+        outcome = await respond(item.id, optionId);
+      }
+      if (!outcome.ok && !outcome.queued) {
+        if (mounted.current) {
+          setLocal(local);
+          setRespondError(outcome.message);
+        }
+        return;
+      }
+      const result = outcome.ok ? outcome.result : null;
+      const picked = outcome.ok ? outcome.optionId : optionId;
+      if (mounted.current) {
+        setLocal((prev) => ({
+          ...prev,
+          myOptionId: picked,
+          result: result
+            ? { ...result, correctOptionId: result.correctOptionId ?? prev.result?.correctOptionId }
+            : prev.result,
+        }));
+        if (!outcome.ok) setRespondError(outcome.message);
+      }
+      if (isQuiz) {
+        const isCorrect = result?.correctOptionId ? picked === result.correctOptionId : null;
+        capture("moment_quiz_answered", {
+          moment_id: item.id,
+          game_id: analyticsGameId,
+          category: local.category?.slug ?? null,
+          is_correct: isCorrect,
+          outcome: outcome.ok ? "answered" : "answered_optimistic",
+        });
+        capture("game_completed", {
+          game_id: analyticsGameId,
+          game_type: "moment",
+          moment_id: item.id,
+          category: local.category?.slug ?? null,
+          is_correct: isCorrect,
+          score: isCorrect == null ? null : isCorrect ? 1 : 0,
+          source: "feed_moment",
+        });
+      } else {
+        capture("poll_voted", {
+          poll_id: item.id,
+          game_id: analyticsGameId,
+          category: local.category?.slug ?? null,
+        });
+        capture("game_completed", {
+          game_id: analyticsGameId,
+          game_type: "moment",
+          moment_id: item.id,
+          category: local.category?.slug ?? null,
+          source: "feed_moment",
+        });
+      }
+    } catch {
+      if (mounted.current) {
+        setLocal(local);
+        setRespondError(t("couldNotSubmit"));
+      }
+    } finally {
+      pickInFlight.current = false;
+      if (isQuiz && mounted.current) setPendingOptionId(null);
+    }
   }
 
   async function toggleLike() {
@@ -212,7 +216,7 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
     try {
       const res = await setLike(item.id, next);
       updateEngagement(item.id, { likedByMe: res.liked, likes: res.likes });
-      capture("moment_like_changed", { moment_id: item.id, liked: res.liked });
+      capture("moment_like_changed", { moment_id: item.id, game_id: momentGameId(local), liked: res.liked });
     } catch {
       updateEngagement(item.id, before);
     } finally {
@@ -235,7 +239,6 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
       : quiz
         ? t("pickQuizAnswer")
         : t("pickPollAnswer");
-    const correctId = local.result?.correctOptionId;
     return {
       kind: "moment",
       prompt: promptText,
@@ -268,6 +271,8 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
       button_location: "moment_feed",
       share_medium: "image_card",
       user_id: user?.id ?? null,
+      game_id: momentGameId(local),
+      moment_id: item.id,
     });
     shareInflight.current = true;
     setSharing(true);
@@ -323,12 +328,12 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
     : showResults
       ? t("hotTake")
       : categoryName(local.category?.slug, local.category?.name ?? "", language) || t("liveTag");
-  const correctId = local.result?.correctOptionId;
   const disagreeingFriend = showResults
     ? local.friends?.find((f) => f.optionId && f.optionId !== local.myOptionId)
     : undefined;
   const imageOptions = local.options.some((o) => Boolean(o.imageUrl));
-  const crowded = Boolean(local.promptImageUrl) || imageOptions || local.options.length > 3;
+  const trailerId = youtubeId(local.promptVideoUrl);
+  const crowded = Boolean(local.promptImageUrl || trailerId) || imageOptions || local.options.length > 3;
   const prompt = displayCopy(local.prompt, language);
   const promptStyle = promptTextStyle(prompt, { crowded });
   // Never fall back to raw label — that reintroduces the other language's script.
@@ -336,9 +341,9 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
   // While picking, stay on the unanswered copy so status + scores flip together once.
   const status = momentStatus(
     {
-      respondError,
+      respondError: correctId ? "" : respondError,
       shareError,
-      answered: showResults,
+      answered: answered && !picking,
       isQuiz,
       gotItRight: Boolean(correctId) && local.myOptionId === correctId,
       correctKnown: Boolean(correctId),
@@ -373,7 +378,7 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
           compact={local.options.length > 4}
           selected={selectedId === o.id}
           showCheck={selectedId === o.id}
-          disabled={picking}
+          disabled={phase !== "open" || !isActive || !inputEnabled}
           onPress={() => void pick(o.id)}
         />
       );
@@ -416,25 +421,12 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
         : tagLabel;
 
   return (
-    <View style={[styles.page, { height }]}>
-      <View style={StyleSheet.absoluteFill}>
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]} />
-        {local.promptImageUrl ? (
-          <Image source={{ uri: local.promptImageUrl }} style={StyleSheet.absoluteFill} blurRadius={20} />
-        ) : null}
-        <LinearGradient
-          colors={["rgba(255,77,141,0.10)", "transparent", "rgba(29,16,19,0.92)"]}
-          style={StyleSheet.absoluteFill}
-        />
-        <View style={styles.ambientGlow} pointerEvents="none" />
-      </View>
-
+    <View style={[styles.page, { height, paddingTop: feedContentTop(insets.top) }]}>
       <View style={styles.content}>
         <View style={styles.cardShell} collapsable={false}>
-          <View style={[styles.card, !imageOptions && styles.cardCentered]}>
-            {showResults ? <View style={styles.cardGlow} /> : null}
+          <View style={[styles.card, styles.cardCentered]}>
             <View style={styles.promptBlock}>
-              {local.promptImageUrl ? (
+              {!trailerId && local.promptImageUrl ? (
                 <Image
                   source={{ uri: local.promptImageUrl }}
                   style={[styles.promptImage, (imageOptions || local.options.length > 3) && styles.promptImageCompact]}
@@ -449,6 +441,7 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
               >
                 {prompt || " "}
               </Text>
+              {trailerId ? <TrailerPlayer videoId={trailerId} active={isActive} inputEnabled={inputEnabled} /> : null}
               <View style={styles.status}>
                 {status ? (
                   <Text
@@ -458,11 +451,7 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
                   >
                     {status.text}
                   </Text>
-                ) : (
-                  <Text style={[feedCard.lede, styles.lede, { fontFamily: ui.body }]} numberOfLines={2}>
-                    {isQuiz ? t("pickQuizAnswer") : t("pickPollAnswer")}
-                  </Text>
-                )}
+                ) : null}
               </View>
             </View>
             {imageOptions ? (
@@ -497,6 +486,7 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
           onComments={() => {
             capture("moment_comments_opened", {
               moment_id: item.id,
+              game_id: momentGameId(local),
               comment_count: engagement.comments,
               is_signed_in: isSignedIn,
             });
@@ -527,14 +517,14 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
               <Ionicons
                 name={isTriviaTag || isQuizTag ? "help-circle-outline" : "stats-chart-outline"}
                 size={20}
-                color={isTriviaTag || isQuizTag ? colors.lime : colors.pink}
+                color={feedSpec.screen}
               />
             </View>
             <View style={styles.editorialCopy}>
-              <Text style={[styles.editorialTitle, { fontFamily: ui.bodyBold }]} numberOfLines={1}>
+              <Text style={[styles.editorialTitle, { fontFamily: ui.display }]} numberOfLines={1}>
                 {editorialTitle}
               </Text>
-              <Text style={[styles.editorialSubtitle, { fontFamily: ui.bodyMedium }]} numberOfLines={1}>
+              <Text style={[styles.editorialSubtitle, { fontFamily: ui.displaySemiBold }]} numberOfLines={1}>
                 {editorialKind}
               </Text>
             </View>
@@ -544,6 +534,7 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
 
         <CommentsSheet
           momentId={item.id}
+          analyticsGameId={momentGameId(local)}
           visible={commentsOpen}
           onClose={() => setCommentsOpen(false)}
           isSignedIn={isSignedIn}
@@ -559,11 +550,16 @@ export function MomentFeedPage({ item, height, isActive, onSignIn, onChallengeFr
           onSignIn={onSignIn}
           onSelect={(f) => {
             setPickerOpen(false);
-            capture("friend_challenge_prompt_clicked", { source: "moment_action_rail", moment_id: item.id });
+            capture("friend_challenge_prompt_clicked", {
+              source: "moment_action_rail",
+              moment_id: item.id,
+              game_id: momentGameId(local),
+            });
             capture("friend_challenge_clicked", {
               entry_point: "moment_action_rail",
               is_signed_in: isSignedIn,
               moment_id: item.id,
+              game_id: momentGameId(local),
             });
             onChallengeFriend?.(f.userId);
           }}
@@ -578,19 +574,9 @@ const STATUS_COLOR = { error: colors.pink, good: colors.lime, muted: colors.lila
 const styles = StyleSheet.create({
   page: {
     width: "100%",
-    backgroundColor: colors.background,
-    paddingHorizontal: 20,
-    paddingTop: 88,
-    paddingBottom: 8,
-  },
-  ambientGlow: {
-    position: "absolute",
-    top: "22%",
-    alignSelf: "center",
-    width: 280,
-    height: 280,
-    borderRadius: 140,
-    backgroundColor: "rgba(255,77,141,0.08)",
+    backgroundColor: feedSpec.screen,
+    paddingHorizontal: FEED_CHROME.pagePadH,
+    paddingBottom: FEED_CHROME.pagePadBottom,
   },
   content: { flex: 1, justifyContent: "center" },
   cardShell: {
@@ -601,24 +587,16 @@ const styles = StyleSheet.create({
   card: {
     flex: 1,
     minHeight: 0,
-    backgroundColor: colors.card,
-    borderRadius: 28,
+    backgroundColor: feedSpec.card,
+    borderRadius: FEED_CHROME.cardRadius,
     borderWidth: 1,
-    borderColor: "rgba(42, 27, 78, 0.9)",
-    paddingHorizontal: 24,
-    paddingVertical: 28,
+    borderColor: feedSpec.cardBorder,
+    paddingHorizontal: FEED_CHROME.cardPadH,
+    paddingTop: FEED_CHROME.cardPadTop,
+    paddingBottom: FEED_CHROME.cardPadBottom,
     overflow: "hidden",
   },
   cardCentered: { justifyContent: "center" },
-  cardGlow: {
-    position: "absolute",
-    top: -40,
-    right: -40,
-    width: 128,
-    height: 128,
-    borderRadius: 64,
-    backgroundColor: "rgba(255,77,141,0.12)",
-  },
   submitOverlay: {
     position: "absolute",
     top: 0,
@@ -652,24 +630,19 @@ const styles = StyleSheet.create({
     backgroundColor: colors.ink,
   },
   promptImageCompact: { height: 110 },
-  prompt: { color: colors.paper, textAlign: "center", marginBottom: 8, flexShrink: 0 },
-  lede: {
-    color: colors.lilac,
-    textAlign: "center",
-  },
+  prompt: { color: feedSpec.text, textAlign: "center", marginBottom: 8, flexShrink: 0 },
   status: { minHeight: 24, justifyContent: "center", flexShrink: 0 },
   statusText: { textAlign: "center" },
-  grid: { flexGrow: 1, flexShrink: 1, minHeight: 0, gap: 12, justifyContent: "center" },
+  grid: { flexGrow: 0, flexShrink: 1, minHeight: 0, gap: 12, justifyContent: "center" },
   gridRow: { flexDirection: "row", gap: spacing.sm, minHeight: 140, alignItems: "stretch" },
   gridSpacer: { flex: 1 },
-  list: { flexGrow: 0, flexShrink: 1, minHeight: 0, gap: 10 },
+  list: { flexGrow: 0, flexShrink: 1, minHeight: 0, gap: FEED_CHROME.optionGap },
   editorial: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.sm,
-    paddingTop: 4,
-    paddingBottom: 2,
+    marginTop: FEED_CHROME.editorialMarginTop,
   },
   editorialLeft: {
     flexDirection: "row",
@@ -684,15 +657,12 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.pinkFill,
-    borderWidth: 1,
-    borderColor: "rgba(255,77,141,0.3)",
+    backgroundColor: feedSpec.lime,
   },
   editorialBadgeQuiz: {
-    backgroundColor: "rgba(198,255,61,0.12)",
-    borderColor: "rgba(198,255,61,0.28)",
+    backgroundColor: feedSpec.lime,
   },
   editorialCopy: { flex: 1, minWidth: 0, gap: 2 },
-  editorialTitle: { color: colors.paper, ...feedCard.editorialTitle },
-  editorialSubtitle: { color: colors.lilac, ...feedCard.editorialSubtitle },
+  editorialTitle: { color: feedSpec.text, ...feedCard.editorialTitle },
+  editorialSubtitle: { color: feedSpec.muted, ...feedCard.editorialSubtitle },
 });

@@ -1,18 +1,25 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { memo, useEffect, useMemo, useRef } from "react";
 import { LayoutChangeEvent, StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, { Easing, FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, {
+  FadeIn,
+  FadeOut,
+  useAnimatedStyle,
+  useFrameCallback,
+  useSharedValue,
+  type SharedValue,
+} from "react-native-reanimated";
 import { colors, radius, spacing } from "../../../../theme/colors";
 import { fonts, type } from "../../../../theme/typography";
 import { feedback, prefersReducedMotion } from "../../../ui/feedback";
 import type { EngineViewProps } from "../../../ui/types";
-import { useClock } from "../../../ui/useClock";
 import { PASS_Y, type LaneDashAction, type LaneDashState } from "../logic/engine";
 import type { Obstacle } from "../logic/spawn";
 
 type Size = { w: number; h: number };
 
 function laneX(lane: number, w: number) {
+  "worklet";
   const laneW = w / 3;
   return lane * laneW + laneW / 2;
 }
@@ -21,16 +28,56 @@ function playerCenterY(h: number) {
   return h - h * 0.1 - 28;
 }
 
-function displayY(o: Obstacle, state: LaneDashState, t: number, frozen: boolean) {
-  if (frozen) return o.y;
-  const dt = Math.max(0, Math.min(0.05, (t - state.lastTick) / 1000));
-  return Math.min(PASS_Y + 0.04, o.y + o.speed * state.speedScale * dt);
+function laneAt(x: number, w: number): 0 | 1 | 2 {
+  if (!w) return 1;
+  return Math.max(0, Math.min(2, Math.floor(x / (w / 3)))) as 0 | 1 | 2;
 }
+
+const ObstacleBar = memo(function ObstacleBar({
+  obstacle,
+  width,
+  endY,
+  speedScale,
+  frozen,
+  frameNow,
+  syncedAt,
+}: {
+  obstacle: Obstacle;
+  width: number;
+  endY: number;
+  speedScale: number;
+  frozen: boolean;
+  frameNow: SharedValue<number>;
+  syncedAt: SharedValue<number>;
+}) {
+  const laneW = width / 3 || 1;
+  const baseY = obstacle.y;
+  const speed = obstacle.speed * speedScale;
+  const wide = obstacle.kind === "wide";
+
+  const style = useAnimatedStyle(() => {
+    const dt = frozen ? 0 : Math.max(0, Math.min(0.25, (frameNow.value - syncedAt.value) / 1000));
+    const yNorm = Math.min(PASS_Y + 0.04, baseY + speed * dt);
+    const depth = 0.35 + Math.min(1, yNorm) * 0.65;
+    const w = (wide ? laneW * 0.72 : laneW * 0.55) * depth;
+    const h = 14 * depth;
+    const x = laneX(obstacle.lane, width) - w / 2;
+    const y = yNorm * endY - h / 2;
+    return {
+      width: w,
+      height: h,
+      borderRadius: h / 2,
+      opacity: 0.55 + Math.min(1, yNorm) * 0.45,
+      transform: [{ translateX: x }, { translateY: y }],
+    };
+  });
+
+  return <Animated.View pointerEvents="none" style={[styles.obstacle, style]} />;
+});
 
 export function LaneDashView({ state, dispatch, snapshot, now, allowReadyAnswer, previewFrozen }: EngineViewProps<LaneDashState, LaneDashAction>) {
   const playing = snapshot.status === "playing" || (!!allowReadyAnswer && snapshot.status === "ready");
   const frozen = !!previewFrozen || (snapshot.status === "ready" && !!allowReadyAnswer);
-  const t = useClock(now, snapshot.status === "playing" && !frozen, 0);
   const sizeRef = useRef<Size>({ w: 0, h: 0 });
   const [size, setSize] = React.useState<Size>({ w: 0, h: 0 });
   const playerX = useSharedValue(0);
@@ -40,63 +87,72 @@ export function LaneDashView({ state, dispatch, snapshot, now, allowReadyAnswer,
   const playingRef = useRef(playing);
   const overRef = useRef(state.roundOver);
   const dispatchRef = useRef(dispatch);
-  const swipeLock = useRef(false);
+  const frameNow = useSharedValue(0);
+  const syncedAt = useSharedValue(0);
   laneRef.current = state.playerLane;
   playingRef.current = playing;
   overRef.current = state.roundOver;
   dispatchRef.current = dispatch;
 
+  const animating = snapshot.status === "playing" && !frozen;
+  useFrameCallback((frame) => {
+    "worklet";
+    frameNow.value += frame.timeSincePreviousFrame ?? 16.67;
+  }, animating);
+
+  useEffect(() => {
+    syncedAt.value = frameNow.value;
+  }, [state.lastTick, state.obstacles, frameNow, syncedAt]);
+
   useEffect(() => {
     if (!size.w) return;
-    const x = laneX(state.playerLane, size.w);
-    playerX.value = reduced ? x : withTiming(x, { duration: 70, easing: Easing.out(Easing.cubic) });
-  }, [state.playerLane, size.w, reduced, playerX]);
+    playerX.value = laneX(state.playerLane, size.w);
+  }, [state.playerLane, size.w, playerX]);
 
   useEffect(() => {
     if (state.crashes <= 0) return;
     feedback("error");
     if (!reduced) {
-      shakeX.value = withTiming(8, { duration: 40 }, () => {
-        shakeX.value = withTiming(-8, { duration: 40 }, () => {
-          shakeX.value = withTiming(0, { duration: 40 });
-        });
-      });
+      shakeX.value = 8;
+      const id = setTimeout(() => {
+        shakeX.value = -8;
+      }, 40);
+      const id2 = setTimeout(() => {
+        shakeX.value = 0;
+      }, 80);
+      return () => {
+        clearTimeout(id);
+        clearTimeout(id2);
+      };
     }
   }, [state.crashes, reduced, shakeX]);
 
   const moveTo = (lane: 0 | 1 | 2) => {
     if (!playingRef.current || overRef.current) return;
     if (lane === laneRef.current) return;
+    laneRef.current = lane;
+    if (sizeRef.current.w) playerX.value = laneX(lane, sizeRef.current.w);
     feedback("tap");
     dispatchRef.current({ type: "lane", lane });
   };
+  const moveRef = useRef(moveTo);
+  moveRef.current = moveTo;
 
   const onLayout = (e: LayoutChangeEvent) => {
     const next = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
     sizeRef.current = next;
     setSize(next);
-    playerX.value = laneX(state.playerLane, next.w);
+    playerX.value = laneX(laneRef.current, next.w);
   };
 
   const pan = useMemo(
     () =>
       Gesture.Pan()
-        .activeOffsetX([-8, 8])
-        .failOffsetY([-22, 22])
+        .activeOffsetX([-5, 5])
+        .failOffsetY([-24, 24])
         .runOnJS(true)
-        .onBegin(() => {
-          swipeLock.current = false;
-        })
         .onUpdate((e) => {
-          if (swipeLock.current) return;
-          if (Math.abs(e.translationX) < 14) return;
-          swipeLock.current = true;
-          const cur = laneRef.current;
-          const next = (e.translationX < 0 ? Math.max(0, cur - 1) : Math.min(2, cur + 1)) as 0 | 1 | 2;
-          moveTo(next);
-        })
-        .onFinalize(() => {
-          swipeLock.current = false;
+          moveRef.current(laneAt(e.x, sizeRef.current.w));
         }),
     [],
   );
@@ -104,23 +160,23 @@ export function LaneDashView({ state, dispatch, snapshot, now, allowReadyAnswer,
   const tap = useMemo(
     () =>
       Gesture.Tap()
-        .maxDuration(220)
+        .maxDuration(280)
+        .maxDistance(12)
         .runOnJS(true)
-        .onEnd((e) => {
-          const w = sizeRef.current.w;
-          if (!w) return;
-          const lane = Math.max(0, Math.min(2, Math.floor(e.x / (w / 3)))) as 0 | 1 | 2;
-          moveTo(lane);
+        .onEnd((e, success) => {
+          if (!success) return;
+          moveRef.current(laneAt(e.x, sizeRef.current.w));
         }),
     [],
   );
 
-  const gesture = useMemo(() => Gesture.Exclusive(pan, tap), [pan, tap]);
+  const gesture = useMemo(() => Gesture.Race(pan, tap), [pan, tap]);
 
   const playerStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: playerX.value - 22 + shakeX.value }],
   }));
 
+  const t = now();
   const showNear = state.nearMissFlashUntil > t;
   const showCrash = state.flashUntil > t;
   const invuln = state.invulnUntil > t;
@@ -150,32 +206,20 @@ export function LaneDashView({ state, dispatch, snapshot, now, allowReadyAnswer,
                 ))
               : null}
 
-            {state.obstacles.map((o) => {
-              const laneW = size.w / 3 || 1;
-              const yNorm = displayY(o, state, t, frozen);
-              const depth = 0.35 + Math.min(1, yNorm) * 0.65;
-              const w = (o.kind === "wide" ? laneW * 0.72 : laneW * 0.55) * depth;
-              const h = 14 * depth;
-              const x = laneX(o.lane, size.w) - w / 2;
-              const y = yNorm * endY - h / 2;
-              return (
-                <View
-                  key={o.id}
-                  pointerEvents="none"
-                  style={[
-                    styles.obstacle,
-                    {
-                      left: x,
-                      top: y,
-                      width: w,
-                      height: h,
-                      borderRadius: h / 2,
-                      opacity: 0.55 + Math.min(1, yNorm) * 0.45,
-                    },
-                  ]}
-                />
-              );
-            })}
+            {size.w
+              ? state.obstacles.map((o) => (
+                  <ObstacleBar
+                    key={o.id}
+                    obstacle={o}
+                    width={size.w}
+                    endY={endY}
+                    speedScale={state.speedScale}
+                    frozen={frozen || !animating}
+                    frameNow={frameNow}
+                    syncedAt={syncedAt}
+                  />
+                ))
+              : null}
 
             {size.w ? (
               <Animated.View
@@ -256,14 +300,13 @@ const styles = StyleSheet.create({
   },
   obstacle: {
     position: "absolute",
+    left: 0,
+    top: 0,
     backgroundColor: colors.pink,
-    shadowColor: colors.pink,
-    shadowOpacity: 0.55,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 0 },
   },
   player: {
     position: "absolute",
+    left: 0,
     width: 44,
     height: 56,
     alignItems: "center",

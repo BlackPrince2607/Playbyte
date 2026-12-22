@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import type { FeedGame, Friend, OnlineMatch } from "../../api";
 import { isApiError } from "../../api";
@@ -8,7 +8,7 @@ import { capture, trackScreen } from "../../lib/analytics";
 import { createChallenge } from "../../lib/challenges";
 import { canLaunchGame, pickCategoryGame, resolveFeedGame } from "../../lib/gameCatalog";
 import { getMatch } from "../../lib/matchmaking";
-import { colors, spacing } from "../../theme/colors";
+import { colors, feedSpec, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 import { FriendsScreen } from "../friends/FriendsScreen";
 import { BattleHistoryScreen } from "./BattleHistoryScreen";
@@ -44,6 +44,7 @@ function battleScreenName(step: Step, mode: Mode): string | null {
 }
 
 type Props = {
+  active: boolean;
   signedIn: boolean;
   onNeedSignIn: () => void;
   onProfile?: () => void;
@@ -83,6 +84,7 @@ function hintFromMatch(m: OnlineMatch) {
 }
 
 export function BattleFlow({
+  active,
   signedIn,
   onNeedSignIn,
   onProfile,
@@ -106,6 +108,15 @@ export function BattleFlow({
   const [challengeGame, setChallengeGame] = useState<FeedGame | null>(null);
   const [challengeRef, setChallengeRef] = useState<{ id: string; seed: string } | null>(null);
   const [createError, setCreateError] = useState("");
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const matchLaunch = useRef<AbortController | null>(null);
+
+  useEffect(() => () => matchLaunch.current?.abort(), [active]);
+
+  useEffect(() => {
+    if (!active && step === "matchmaking") setStep("choose");
+  }, [active, step]);
 
   const openFriends = useCallback(() => {
     if (!signedIn) {
@@ -116,6 +127,7 @@ export function BattleFlow({
   }, [signedIn, onNeedSignIn]);
 
   const reset = useCallback(() => {
+    matchLaunch.current?.abort();
     setStep("home");
     setMode("random");
     setCategory(null);
@@ -129,9 +141,10 @@ export function BattleFlow({
   }, []);
 
   useEffect(() => {
+    if (!active) return;
     const name = battleScreenName(step, mode);
     if (name) trackScreen(name);
-  }, [step, mode]);
+  }, [active, step, mode]);
 
   const feedGames = useCallback(
     () => items.filter((i): i is FeedGame => i.type === "mini_game"),
@@ -188,7 +201,7 @@ export function BattleFlow({
 
   // Warm the game during the opponent-found countdown so GO never hits an empty card.
   useEffect(() => {
-    if (step !== "found" || !match || mode !== "random") return;
+    if (!active || step !== "found" || !match || mode !== "random") return;
     let cancelled = false;
     setLaunchError("");
     void (async () => {
@@ -231,9 +244,10 @@ export function BattleFlow({
     return () => {
       cancelled = true;
     };
-  }, [step, match?.id, mode, prepareMatchGame, t]);
+  }, [active, step, match?.id, mode, prepareMatchGame, t]);
 
   const handleMatched = useCallback((m: OnlineMatch) => {
+    if (!activeRef.current) return;
     setMatch(m);
     setLaunchGame(null);
     setLaunchError("");
@@ -241,7 +255,9 @@ export function BattleFlow({
   }, []);
 
   const handleReadyMatch = useCallback(async () => {
-    if (!match) return;
+    if (!activeRef.current || !match || (matchLaunch.current && !matchLaunch.current.signal.aborted)) return;
+    const launch = new AbortController();
+    matchLaunch.current = launch;
     let game = launchGame;
     if (!game || !canLaunchGame(game)) {
       try {
@@ -256,6 +272,8 @@ export function BattleFlow({
         game = null;
       }
     }
+    if (matchLaunch.current === launch) matchLaunch.current = null;
+    if (launch.signal.aborted || !activeRef.current) return;
     if (!game) {
       setLaunchError(t("gameNeedsNewer"));
       capture("battle_launch_failed", {
@@ -278,7 +296,7 @@ export function BattleFlow({
   }, [launchGame, match, onStartMatch, prepareMatchGame, reset, t]);
 
   const handleReadyChallenge = useCallback(() => {
-    if (!challengeGame || !challengeRef) return;
+    if (!activeRef.current || !challengeGame || !challengeRef) return;
     onStartChallenge(challengeGame, {
       ...challengeRef,
       opponent: friend
@@ -471,6 +489,8 @@ export function BattleFlow({
     );
   }
 
+  if (!active && (step === "matchmaking" || step === "found")) return null;
+
   if (step === "matchmaking" && category) {
     return (
       <MatchmakingScreen
@@ -599,7 +619,7 @@ export function BattleFlow({
 const styles = StyleSheet.create({
   creating: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: feedSpec.screen,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: spacing.margin,

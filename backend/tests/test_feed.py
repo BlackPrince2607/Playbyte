@@ -1,5 +1,5 @@
 import random
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -72,9 +72,11 @@ async def test_build_feed_game_slots_span_distinct_engines() -> None:
     session.scalars = AsyncMock(side_effect=[catalog_games(), []])
     with (
         patch("app.modules.feed.service.interest_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.interest_slugs", AsyncMock(return_value=set())),
         patch("app.modules.feed.service.active_window_ids", AsyncMock(return_value=set())),
         patch("app.modules.feed.service.load_live_moments", AsyncMock(return_value=[moment(i) for i in range(14)])),
         patch("app.modules.feed.service.answered_moment_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.seen_moment_ids", AsyncMock(return_value=set())),
         patch("app.modules.feed.service.my_option_ids", AsyncMock(return_value={})),
         patch("app.modules.feed.service.tags_for_moments", AsyncMock(return_value={})),
         patch("app.modules.feed.service.engagement_for", AsyncMock(return_value={})),
@@ -289,6 +291,30 @@ def test_serialize_moment_strips_latin_from_hindi_fields() -> None:
     assert en["options"][0]["label"] == "Excited!"
 
 
+def test_serialize_moment_keeps_quoted_trailer_title_in_hindi() -> None:
+    m = SimpleNamespace(
+        id=uuid4(),
+        type="pulse",
+        prompt="क्या आपको 'King' का ट्रेलर पसंद आया?",
+        prompt_hi=None,
+        content_lang="hi",
+        prompt_image_key=None,
+        prompt_video_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        scoring_mode="none",
+        category=SimpleNamespace(slug="bollywood", name="Bollywood"),
+        status="live",
+        starts_at=datetime.now(UTC),
+        ends_at=None,
+        options=[
+            SimpleNamespace(id=uuid4(), label="बहुत पसंद आया", label_hi=None, sort_order=0, image_key=None, is_correct=False),
+            SimpleNamespace(id=uuid4(), label="मेरे लिए नहीं", label_hi=None, sort_order=1, image_key=None, is_correct=False),
+        ],
+    )
+    hi = serialize_moment(m, snap=None, my_option_id=None, lang="hi")
+    assert "King" in hi["prompt"]
+    assert hi["promptVideoUrl"].endswith("dQw4w9WgXcQ")
+
+
 def test_moment_matches_lang_keeps_pools_separate() -> None:
     from app.modules.feed.service import _moment_matches_lang
 
@@ -302,6 +328,15 @@ def test_moment_matches_lang_keeps_pools_separate() -> None:
     assert not _moment_matches_lang(en_only, "hi")
 
 
+@pytest.fixture(autouse=True)
+def no_stored_exposure_history():
+    with (
+        patch("app.modules.feed.service.exposed_moments", AsyncMock(return_value=[])),
+        patch("app.modules.feed.service.concept_history", AsyncMock(return_value=[])),
+    ):
+        yield
+
+
 async def feed_page(
     moments: list[SimpleNamespace],
     answered: set,
@@ -311,15 +346,17 @@ async def feed_page(
     games: list[SimpleNamespace] | None = None,
     limit: int = 20,
     cursor: str | None = None,
+    seen: set | None = None,
 ) -> dict:
     session = AsyncMock()
     session.scalars = AsyncMock(side_effect=[list(games or []), []])
     with (
         patch("app.modules.feed.service.interest_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.interest_slugs", AsyncMock(return_value=set())),
         patch("app.modules.feed.service.active_window_ids", AsyncMock(return_value=set())),
         patch("app.modules.feed.service.load_live_moments", AsyncMock(return_value=moments)),
-        patch("app.modules.feed.service.ensure_feed_has_moments", AsyncMock(return_value=0)),
         patch("app.modules.feed.service.answered_moment_ids", AsyncMock(return_value=answered)) as answered_ids,
+        patch("app.modules.feed.service.seen_moment_ids", AsyncMock(return_value=seen or set())),
         patch("app.modules.feed.service.my_option_ids", AsyncMock(return_value={})),
         patch("app.modules.feed.service.tags_for_moments", AsyncMock(return_value={})),
         patch("app.modules.feed.service.engagement_for", AsyncMock(return_value={})),
@@ -329,7 +366,7 @@ async def feed_page(
             session, user_id=user_id, guest_id=None, limit=limit, cursor=cursor, rng=random.Random(seed)
         )
     if user_id:
-        answered_ids.assert_awaited_once_with(session, [m.id for m in moments], user_id, None)
+        answered_ids.assert_awaited_once()
     return page
 
 
@@ -353,10 +390,11 @@ async def test_build_feed_keeps_only_the_selected_category() -> None:
     session.scalars = AsyncMock(side_effect=[[], []])
     with (
         patch("app.modules.feed.service.interest_ids", AsyncMock(return_value={kpop_id})),
+        patch("app.modules.feed.service.interest_slugs", AsyncMock(return_value={"kpop"})),
         patch("app.modules.feed.service.active_window_ids", AsyncMock(return_value=set())),
         patch("app.modules.feed.service.load_live_moments", AsyncMock(return_value=[kpop, sports])),
-        patch("app.modules.feed.service.ensure_feed_has_moments", AsyncMock(return_value=0)),
         patch("app.modules.feed.service.answered_moment_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.seen_moment_ids", AsyncMock(return_value=set())),
         patch("app.modules.feed.service.my_option_ids", AsyncMock(return_value={})),
         patch("app.modules.feed.service.tags_for_moments", AsyncMock(return_value={})),
         patch("app.modules.feed.service.engagement_for", AsyncMock(return_value={})),
@@ -365,6 +403,76 @@ async def test_build_feed_keeps_only_the_selected_category() -> None:
         page = await build_feed(session, user_id=uuid4(), guest_id=None, limit=10, rng=random.Random(1))
     moment_ids = [item["id"] for item in page["items"] if item["type"] == "moment"]
     assert moment_ids == [str(kpop.id)]
+
+
+@pytest.mark.asyncio
+async def test_build_feed_keeps_games_from_unselected_categories() -> None:
+    cricket_id = uuid4()
+    cricket = moment(0, quiz=True)
+    cricket.category_id = cricket_id
+    cricket.category = SimpleNamespace(slug="cricket", name="Cricket")
+    games = [
+        SimpleNamespace(
+            key="guess_cricket", title="Guess the Cricketer", blurb="", config={}, engine="guess",
+            variation="cricket", sort_order=1, status="enabled",
+        ),
+        SimpleNamespace(
+            key="guess_mythology", title="Guess the Legend", blurb="", config={}, engine="guess",
+            variation="mythology", sort_order=2, status="enabled",
+        ),
+        SimpleNamespace(
+            key="fact_fake_football", title="Fact or Fake: Football", blurb="", config={}, engine="fact_fake",
+            variation="football", sort_order=3, status="enabled",
+        ),
+        SimpleNamespace(
+            key="tap_rush", title="Target Rush", blurb="", config={}, engine="tap",
+            variation="rush", sort_order=4, status="enabled",
+        ),
+    ]
+    session = AsyncMock()
+    session.scalars = AsyncMock(side_effect=[games, []])
+    with (
+        patch("app.modules.feed.service.interest_ids", AsyncMock(return_value={cricket_id})),
+        patch("app.modules.feed.service.interest_slugs", AsyncMock(return_value={"cricket"})),
+        patch("app.modules.feed.service.active_window_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.load_live_moments", AsyncMock(return_value=[cricket])),
+        patch("app.modules.feed.service.answered_moment_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.seen_moment_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.my_option_ids", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.tags_for_moments", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.engagement_for", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.game_engagement_for", AsyncMock(return_value={})),
+    ):
+        page = await build_feed(session, user_id=uuid4(), guest_id=None, limit=10, rng=random.Random(1))
+    game_keys = [item["key"] for item in page["items"] if item["type"] == "mini_game"]
+    assert "guess_mythology" in game_keys
+    assert "fact_fake_football" in game_keys
+    assert "guess_cricket" in game_keys
+    assert "tap_rush" in game_keys
+
+
+@pytest.mark.asyncio
+async def test_build_feed_does_not_widen_when_selected_category_is_empty() -> None:
+    """Unselected categories must stay out of the feed even if the pick has no live cards yet."""
+    cricket_id = uuid4()
+    sports = moment(1)
+    sports.category = SimpleNamespace(slug="sports", name="Sports")
+    session = AsyncMock()
+    session.scalars = AsyncMock(side_effect=[[], []])
+    with (
+        patch("app.modules.feed.service.interest_ids", AsyncMock(return_value={cricket_id})),
+        patch("app.modules.feed.service.interest_slugs", AsyncMock(return_value={"cricket"})),
+        patch("app.modules.feed.service.active_window_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.load_live_moments", AsyncMock(return_value=[sports])),
+        patch("app.modules.feed.service.answered_moment_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.seen_moment_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.my_option_ids", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.tags_for_moments", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.engagement_for", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.game_engagement_for", AsyncMock(return_value={})),
+    ):
+        page = await build_feed(session, user_id=uuid4(), guest_id=None, limit=10, rng=random.Random(1))
+    assert [item["id"] for item in page["items"] if item["type"] == "moment"] == []
 
 
 @pytest.mark.asyncio
@@ -384,9 +492,11 @@ async def test_build_feed_mixes_selected_categories() -> None:
     session.scalars = AsyncMock(side_effect=[[], []])
     with (
         patch("app.modules.feed.service.interest_ids", AsyncMock(return_value={cricket_id, music_id, food_id})),
+        patch("app.modules.feed.service.interest_slugs", AsyncMock(return_value={"cricket", "music", "food"})),
         patch("app.modules.feed.service.active_window_ids", AsyncMock(return_value=set())),
         patch("app.modules.feed.service.load_live_moments", AsyncMock(return_value=moments)),
         patch("app.modules.feed.service.answered_moment_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.seen_moment_ids", AsyncMock(return_value=set())),
         patch("app.modules.feed.service.my_option_ids", AsyncMock(return_value={})),
         patch("app.modules.feed.service.tags_for_moments", AsyncMock(return_value={})),
         patch("app.modules.feed.service.engagement_for", AsyncMock(return_value={})),
@@ -401,6 +511,61 @@ async def test_build_feed_mixes_selected_categories() -> None:
 
 
 @pytest.mark.asyncio
+async def test_build_feed_leads_with_fresh_unanswered_then_stale_unattended() -> None:
+    cat = uuid4()
+    now = datetime.now(UTC)
+    moments = [moment(i) for i in range(6)]
+    for m in moments:
+        m.category_id = cat
+    for m in moments[:3]:
+        m.starts_at = now
+    for m in moments[3:]:
+        m.starts_at = now - timedelta(days=3)
+    answered = {moments[0].id}  # fresh but attended — must not lead
+    ids = await feed_moment_ids(moments, answered, seed=1, user_id=uuid4())
+    fresh_open = {str(m.id) for m in moments[:3] if m.id not in answered}
+    assert set(ids[: len(fresh_open)]) == fresh_open
+    older_open = {str(m.id) for m in moments[3:]}
+    assert older_open <= set(ids)
+    assert str(moments[0].id) not in ids
+
+
+@pytest.mark.asyncio
+async def test_build_feed_unseen_then_seen_unplayed_then_played() -> None:
+    cat = uuid4()
+    moments = [moment(i) for i in range(6)]
+    for m in moments:
+        m.category_id = cat
+    seen = {moments[0].id, moments[1].id}
+    answered = {moments[2].id}
+    page = await feed_page(moments, answered, 1, user_id=uuid4(), seen=seen)
+    ids = [i["id"] for i in page["items"] if i["type"] == "moment"]
+    unseen = {str(m.id) for m in moments if m.id not in seen and m.id not in answered}
+    assert set(ids) == unseen
+    tiers = {i["id"]: i.get("feedTier") for i in page["items"] if i["type"] == "moment"}
+    assert tiers[str(moments[3].id)] == "fresh"
+
+
+@pytest.mark.asyncio
+async def test_build_feed_keeps_skipped_live_cards_ahead_of_older_unseen() -> None:
+    cat = uuid4()
+    now = datetime.now(UTC)
+    moments = [moment(i) for i in range(4)]
+    for m in moments:
+        m.category_id = cat
+    moments[0].starts_at = now
+    moments[1].starts_at = now
+    moments[2].starts_at = now - timedelta(days=3)
+    moments[3].starts_at = now - timedelta(days=3)
+    seen = {moments[1].id}
+    page = await feed_page(moments, set(), 1, user_id=uuid4(), seen=seen)
+    ids = [i["id"] for i in page["items"] if i["type"] == "moment"]
+    assert ids[0] == str(moments[0].id)
+    assert str(moments[1].id) not in ids
+    assert {str(moments[2].id), str(moments[3].id)} <= set(ids)
+
+
+@pytest.mark.asyncio
 async def test_build_feed_leads_with_unanswered_then_recycles() -> None:
     cat = uuid4()
     moments = [moment(i) for i in range(6)]
@@ -409,8 +574,7 @@ async def test_build_feed_leads_with_unanswered_then_recycles() -> None:
     answered = {moments[0].id, moments[3].id}
     unanswered = [str(m.id) for m in moments if m.id not in answered]
     ids = await feed_moment_ids(moments, answered, seed=1, user_id=uuid4())
-    assert sorted(ids) == sorted(str(m.id) for m in moments)
-    assert sorted(ids[: len(unanswered)]) == sorted(unanswered)
+    assert sorted(ids) == sorted(unanswered)
 
 
 @pytest.mark.asyncio
@@ -424,8 +588,7 @@ async def test_build_feed_keeps_all_unanswered_ahead_across_categories() -> None
     answered = {moments[0].id, moments[1].id, moments[2].id}
     unanswered = {str(m.id) for m in moments if m.id not in answered}
     ids = await feed_moment_ids(moments, answered, seed=3, user_id=uuid4())
-    assert set(ids[: len(unanswered)]) == unanswered
-    assert set(ids[len(unanswered) :]) == {str(m.id) for m in moments if m.id in answered}
+    assert set(ids) == unanswered
 
 
 @pytest.mark.asyncio
@@ -449,10 +612,10 @@ async def test_build_feed_cursor_pages_through_every_moment_then_starts_over() -
         page = await feed_page(moments, set(), seed, limit=10, cursor=cursor)
         seen += moment_ids_of(page)
         cursor = page["cursor"]
-    assert len(seen) == 30
-    assert sorted(set(seen[:25])) == sorted(str(m.id) for m in moments)
-    assert len(set(seen[25:])) == 5
-    assert cursor
+    assert len(seen) == 25
+    assert len(set(seen)) == 25
+    assert sorted(set(seen)) == sorted(str(m.id) for m in moments)
+    assert cursor is None
 
 
 @pytest.mark.asyncio
@@ -465,21 +628,27 @@ async def test_build_feed_cursor_prefers_still_unanswered_on_next_page() -> None
     rest = [m for m in moments if str(m.id) not in moment_ids_of(first)]
     answered_now = {m.id for m in rest[:4]}
     still_open = {str(m.id) for m in rest[4:]}
-    second = await feed_page(moments, answered_now, 2, limit=4, cursor=first["cursor"])
+    answered_later = {mid: datetime.now(UTC) + timedelta(minutes=1) for mid in answered_now}
+    with patch("app.modules.feed.service.answered_times", AsyncMock(return_value=answered_later)):
+        second = await feed_page(moments, answered_now, 2, limit=4, cursor=first["cursor"])
     second_moments = moment_ids_of(second)
     assert not set(second_moments) & set(moment_ids_of(first))
-    assert set(second_moments) <= still_open
+    assert set(second_moments) <= still_open | {str(mid) for mid in answered_now}
+    assert set(second_moments) & still_open
+    answered_positions = [second_moments.index(str(mid)) for mid in answered_now if str(mid) in second_moments]
+    open_positions = [second_moments.index(mid) for mid in still_open if mid in second_moments]
+    if answered_positions and open_positions:
+        assert min(answered_positions) > max(open_positions)
 
 
 @pytest.mark.asyncio
-async def test_build_feed_recycles_answered_moments_instead_of_games_only() -> None:
+async def test_build_feed_does_not_recycle_played_polls() -> None:
     moments = [moment(i) for i in range(3)]
     page = await feed_page(moments, {m.id for m in moments}, 1, games=catalog_games()[:5], limit=10)
     types = [i["type"] for i in page["items"]]
-    assert types.count("moment") == 3
+    # Answered polls keep their stored results, and do not return as feed cards.
+    assert types.count("moment") == 0
     assert types.count("mini_game") == 5
-    assert sorted(moment_ids_of(page)) == sorted(str(m.id) for m in moments)
-    assert page["cursor"]
 
 
 @pytest.mark.asyncio
@@ -489,28 +658,14 @@ async def test_build_feed_ends_only_when_there_is_nothing_to_show() -> None:
 
 
 @pytest.mark.asyncio
-async def test_build_feed_revives_empty_moment_pool_before_games_only() -> None:
-    """When every live card is past ends_at, revive/stock before filling the page with games."""
-    revived = [moment(i) for i in range(4)]
-    session = AsyncMock()
-    session.scalars = AsyncMock(side_effect=[[], []])
-    load = AsyncMock(side_effect=[[], revived])
-    ensure = AsyncMock(return_value=4)
-    with (
-        patch("app.modules.feed.service.interest_ids", AsyncMock(return_value=set())),
-        patch("app.modules.feed.service.active_window_ids", AsyncMock(return_value=set())),
-        patch("app.modules.feed.service.load_live_moments", load),
-        patch("app.modules.feed.service.ensure_feed_has_moments", ensure),
-        patch("app.modules.feed.service.answered_moment_ids", AsyncMock(return_value=set())),
-        patch("app.modules.feed.service.my_option_ids", AsyncMock(return_value={})),
-        patch("app.modules.feed.service.tags_for_moments", AsyncMock(return_value={})),
-        patch("app.modules.feed.service.engagement_for", AsyncMock(return_value={})),
-        patch("app.modules.feed.service.game_engagement_for", AsyncMock(return_value={})),
-    ):
-        page = await build_feed(session, user_id=None, guest_id=uuid4(), limit=10, rng=random.Random(1))
-    ensure.assert_awaited_once()
-    assert load.await_count == 2
-    assert sum(1 for i in page["items"] if i["type"] == "moment") == 4
+async def test_build_feed_does_not_revive_stale_cards() -> None:
+    """Valid unseen cards older than a day remain eligible after fresher cards."""
+    stale = [moment(i) for i in range(4)]
+    for m in stale:
+        m.starts_at = datetime.now(UTC) - timedelta(days=3)
+    page = await feed_page(stale, set(), 1, games=catalog_games()[:3], limit=10)
+    assert sorted(moment_ids_of(page)) == sorted(str(m.id) for m in stale)
+    assert sum(1 for i in page["items"] if i["type"] == "mini_game") == 3
 
 
 @pytest.mark.asyncio

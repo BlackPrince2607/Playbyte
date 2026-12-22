@@ -33,6 +33,13 @@ export function buyFreeze(idempotencyKey: string) {
   });
 }
 
+export function repairStreak(idempotencyKey: string) {
+  return api<WalletSnapshot>("/v1/me/streak/repair", {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
+}
+
 export async function syncPurchase(
   productId: string,
   transactionId: string,

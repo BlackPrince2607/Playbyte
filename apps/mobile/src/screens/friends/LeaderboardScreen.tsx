@@ -19,7 +19,7 @@ import { ScreenLoading } from "../../components/ScreenLoading";
 import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { capture } from "../../lib/analytics";
-import { colors, radius, spacing } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 
 type Props = {
@@ -230,7 +230,7 @@ export function LeaderboardScreen({ onBack, onSignIn }: Props) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.ink, paddingHorizontal: spacing.margin },
+  wrap: { flex: 1, backgroundColor: feedSpec.screen, paddingHorizontal: spacing.margin },
   top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   chips: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm, marginTop: spacing.lg, marginBottom: spacing.md },
   chip: {

@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AvatarImage } from "../../components/AvatarImage";
 import { useLanguage } from "../../context/LanguageContext";
 import { fill } from "../../i18n/strings";
-import { colors, spacing, surface } from "../../theme/colors";
+import { colors, feedSpec, spacing, surface } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 import type { SessionSnapshot } from "../session/runner";
 import { StreakBadge, TimerCountdown, usePop } from "./motion";
@@ -233,7 +233,7 @@ export function GameFrame({ title, subtitle, snapshot, now, onPause, children, d
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.ink },
+  root: { flex: 1, backgroundColor: feedSpec.screen },
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.margin },
   pauseBtn: {
     width: 40,

@@ -126,4 +126,59 @@ describe("lane dash", () => {
     assert.ok((crashed.breakdown.crash ?? 0) < 0);
     assert.ok((crashed.breakdown.dodge ?? 0) >= 0);
   });
+
+  it("does not score bars that pass in a lane the player never occupied", () => {
+    const { runner, clock } = playHeadless({
+      engine: laneDashEngine,
+      definition: def(),
+      seed: "other-lanes",
+      pickAction: () => null,
+      stopAfter: 0,
+      stepMs: 16,
+    });
+    const start = runner.getSnapshot().state as LaneDashState;
+    const state: LaneDashState = {
+      ...start,
+      playerLane: 1,
+      obstacles: [
+        { id: 1, lane: 0, y: 0.5, speed: 1, kind: "bar", scored: false, nearMissed: false, ghosted: false },
+        { id: 2, lane: 2, y: 0.5, speed: 1, kind: "bar", scored: false, nearMissed: false, ghosted: false },
+      ],
+      plans: [],
+      spawned: 0,
+      lastTick: clock.now(),
+    };
+    const result = laneDashEngine.tick!(state, { now: clock.now() + 700, rng: undefined as never });
+    assert.equal(result.state.score, 0);
+    assert.equal(result.state.crashes, 0);
+    assert.equal(result.state.breakdown.dodge ?? 0, 0);
+    assert.equal(result.state.breakdown.nearMiss ?? 0, 0);
+  });
+
+  it("scores a bar only after the player leaves the lane it was coming down", () => {
+    const { runner, clock } = playHeadless({
+      engine: laneDashEngine,
+      definition: def(),
+      seed: "dodge-own-lane",
+      pickAction: () => null,
+      stopAfter: 0,
+      stepMs: 16,
+    });
+    const start = runner.getSnapshot().state as LaneDashState;
+    const state: LaneDashState = {
+      ...start,
+      playerLane: 1,
+      obstacles: [{ id: 1, lane: 1, y: 0.5, speed: 1, kind: "bar", scored: false, nearMissed: false, ghosted: false }],
+      plans: [],
+      spawned: 0,
+      lastTick: clock.now(),
+      roundEnd: clock.now() + 20_000,
+    };
+    const moved = laneDashEngine.reduce(state, { type: "lane", lane: 0 }, { now: clock.now(), rng: undefined as never });
+    assert.equal(moved.state.obstacles[0].threatened, true);
+    const result = laneDashEngine.tick!(moved.state, { now: clock.now() + 700, rng: undefined as never });
+    assert.ok(result.state.score > 0);
+    assert.equal(result.state.crashes, 0);
+    assert.ok((result.state.breakdown.dodge ?? 0) > 0);
+  });
 });

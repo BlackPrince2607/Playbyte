@@ -3,8 +3,9 @@ import { ScrollView, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useLanguage } from "../../../../context/LanguageContext";
 import { localizeChrome } from "../../../../i18n/chrome";
-import { promptMinFontScale, promptTextStyle } from "../../../../lib/promptSize";
-import { colors, spacing } from "../../../../theme/colors";
+import { lineHeightFor, promptMinFontScale, promptTextStyle } from "../../../../lib/promptSize";
+import { FEED_CHROME } from "../../../../lib/feedLayout";
+import { colors, feedSpec, spacing } from "../../../../theme/colors";
 import { feedCard, type } from "../../../../theme/typography";
 import { ClueCard, HintBar, OptionTile, TileState } from "../../../ui/kit";
 import { useShake } from "../../../ui/motion";
@@ -41,29 +42,44 @@ export function QuizView({
 
   const prompt = localizeChrome(q.prompt, language);
   const crowded = q.options.length > 3 || q.clues.length > 1;
+  const basePrompt = promptTextStyle(prompt, { compact: Boolean(compact) && crowded, crowded });
+  const baseMax = Boolean(compact) && crowded ? feedCard.promptCompactMax : feedCard.promptMax;
+  const quizSize = Math.max(
+    feedCard.quizPromptFloor,
+    Math.round(feedCard.quizPrompt.fontSize * (basePrompt.fontSize / baseMax)),
+  );
+  const quizPromptStyle = compact
+    ? {
+        ...feedCard.quizPrompt,
+        fontSize: quizSize,
+        lineHeight: lineHeightFor(prompt || "M", quizSize),
+        letterSpacing: basePrompt.letterSpacing === 0 ? 0 : feedCard.quizPrompt.letterSpacing,
+      }
+    : null;
   const body = (
     <>
       <Text
         style={[
           feedCard.prompt,
-          compact && feedCard.promptCompact,
-          promptTextStyle(prompt, { compact: Boolean(compact), crowded }),
-          { color: colors.paper, textAlign: "center", fontFamily: ui.display },
+          compact && crowded ? feedCard.promptCompact : null,
+          basePrompt,
+          quizPromptStyle,
+          { color: compact ? feedSpec.text : colors.paper, textAlign: "center", fontFamily: ui.display },
         ]}
         accessibilityRole="header"
         numberOfLines={compact ? 3 : 4}
         adjustsFontSizeToFit
-        minimumFontScale={promptMinFontScale(Boolean(compact))}
+        minimumFontScale={compact ? feedCard.quizPromptFloor / quizSize : promptMinFontScale(Boolean(compact))}
       >
         {prompt || " "}
       </Text>
       <Animated.View style={shake}>
         <ClueCard clues={q.clues} revealed={state.revealed} resolveAsset={resolveAsset} compact={compact} />
       </Animated.View>
-      <View>
+      <View style={{ width: "100%", flexShrink: 0 }} collapsable={false}>
         {q.options.map((o, i) => (
           <OptionTile
-            key={`${q.id}-${o.id}`}
+            key={`${q.id}-${o.id}-${i}`}
             index={i}
             label={o.label}
             emoji={o.emoji}
@@ -87,7 +103,11 @@ export function QuizView({
   );
 
   if (compact) {
-    return <View style={{ flex: 1, minHeight: 0, gap: spacing.sm, justifyContent: "center" }}>{body}</View>;
+    return (
+      <View style={{ flex: 1, minHeight: 0, gap: FEED_CHROME.cardGap, justifyContent: "center" }}>
+        {body}
+      </View>
+    );
   }
 
   return (

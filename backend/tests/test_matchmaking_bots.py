@@ -91,7 +91,6 @@ async def test_fill_lonely_ticket_creates_bot_match():
         user_id=human,
         created_at=datetime.now(UTC) - timedelta(seconds=6),
     )
-    bot_user = SimpleNamespace(id=bot_id, is_bot=True, status="active")
 
     session = AsyncMock()
     session.scalars = AsyncMock(

@@ -10,6 +10,10 @@ describe("localizeChrome", () => {
   it("localizes engine prompts for Hindi UI chrome", () => {
     assert.equal(localizeChrome("Which country's flag is this?", "hi"), "ये किस देश का झंडा है?");
     assert.equal(localizeChrome("Next clue", "hi"), "अगला क्लू");
+    assert.equal(localizeChrome("Hint", "hi"), "हिंट");
+    assert.equal(localizeChrome("Rules", "hi"), "रूल्स");
+    assert.equal(localizeChrome("50/50", "hi"), "50/50");
+    assert.equal(localizeChrome("Show a start", "hi"), "शुरुआत दिखाओ");
     assert.equal(localizeChrome("Time's up!", "hi"), "टाइम खत्म!");
   });
 

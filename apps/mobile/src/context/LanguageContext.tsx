@@ -8,6 +8,8 @@ import { fonts as enFonts } from "../theme/typography";
 
 const hiFonts = {
   display: "NotoSansDevanagari_700Bold",
+  displayMedium: "NotoSansDevanagari_500Medium",
+  displaySemiBold: "NotoSansDevanagari_600SemiBold",
   body: "NotoSansDevanagari_400Regular",
   bodyMedium: "NotoSansDevanagari_500Medium",
   bodyBold: "NotoSansDevanagari_700Bold",

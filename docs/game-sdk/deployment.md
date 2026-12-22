@@ -48,6 +48,8 @@ replica until a shared limiter exists, or accept N× the configured limits.
 8. `supabase/migrations/0008_moment_social.sql` — `moment_likes`, `moment_shares` and
    `moment_comments`. Apply **before** deploying an API build with likes/comments: `/v1/feed` and
    `GET /v1/moments/{id}` read these tables and fail without them.
+9. `supabase/migrations/0018_feed_views_video.sql` — `moment_views` and `moments.prompt_video_url`.
+   Apply **before** deploying the unseen-first feed ranking and trailer polls.
 
 0006, 0007 and 0008 are idempotent and can be re-run.
 

@@ -124,14 +124,26 @@ export function createSpotEngine(meta: EngineMeta, defaultRounds = 3): GameEngin
       return ok(def);
     },
 
-    contentNeeds: (def) => [{ types: ["spot_pair"], categories: categoriesFor(def, meta), min: 3 }],
+    // Full pack so a 4-picture theme cannot recycle the same scenes every play.
+    contentNeeds: () => [{ types: ["spot_pair"], min: 8 }],
 
     maxScore: (def) => rounds(def) * (maxDiffs * maxAnswerPoints(cfgOf(def)) + CLEAR_BONUS),
 
     init(ctx, rng) {
-      const items = selectItems(ctx.content, { types: ["spot_pair"], categories: categoriesFor(ctx.def, meta) });
-      const pairs = items.map(pairFromItem).filter((p): p is SpotPair => p !== null);
-      const pool = samplePreferFresh(pairs, ctx.avoidIds ?? [], rng, POOL_CAP);
+      const themedItems = selectItems(ctx.content, { types: ["spot_pair"], categories: categoriesFor(ctx.def, meta) });
+      const allItems = selectItems(ctx.content, { types: ["spot_pair"] });
+      const themedIds = new Set(themedItems.map((item) => item.id));
+      const themePairs = themedItems.map(pairFromItem).filter((p): p is SpotPair => p !== null);
+      const extraPairs = allItems
+        .filter((item) => !themedIds.has(item.id))
+        .map(pairFromItem)
+        .filter((p): p is SpotPair => p !== null);
+      const avoid = ctx.avoidIds ?? [];
+      // Retain seen pairs so an exhausted history can still start a round.
+      const themePool = samplePreferFresh(themePairs, avoid, rng, POOL_CAP, true);
+      const extraPool = samplePreferFresh(extraPairs, avoid, rng, Math.max(0, POOL_CAP - themePool.length), true);
+      // Theme scenes first, then the rest of the pack so Play Again is not stuck on 4 pictures.
+      const pool = [...themePool, ...extraPool];
       const total = Math.min(rounds(ctx.def), Math.max(1, pool.length));
       return {
         v: 2,
@@ -175,8 +187,11 @@ export function createSpotEngine(meta: EngineMeta, defaultRounds = 3): GameEngin
 
     generateRound(s, { rng, params, level, now }) {
       if (!s.pool.length) throw new Error("spot_difference: no photo pairs in pool");
+      const themeHint = `.${s.variation}.`;
+      const unusedTheme = s.pool.filter((p) => !s.used.includes(p.id) && p.id.includes(themeHint));
+      const pickFrom = unusedTheme.length ? unusedTheme : s.pool;
       const picked = pickItem(
-        s.pool.map((p) => ({ id: p.id, answer: p.title, difficulty: p.difficulty, clues: [] })),
+        pickFrom.map((p) => ({ id: p.id, answer: p.title, difficulty: p.difficulty, clues: [] })),
         new Set(s.used),
         level,
         rng,

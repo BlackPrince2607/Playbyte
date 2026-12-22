@@ -1,6 +1,6 @@
 """CMS create_moment persists prompt_hi / label_hi without a live database."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -18,6 +18,7 @@ async def test_create_moment_stores_hindi_fields() -> None:
     session.scalars = AsyncMock(return_value=iter([SimpleNamespace(id=uuid4(), slug="poll")]))
 
     category_id = uuid4()
+    starts = datetime.now(UTC)
     moment = await create_moment(
         session,
         actor_id=None,
@@ -29,8 +30,8 @@ async def test_create_moment_stores_hindi_fields() -> None:
             {"label": "India", "labelHi": "भारत"},
             {"label": "Australia", "labelHi": "ऑस्ट्रेलिया"},
         ],
-        starts_at=datetime.now(UTC),
-        ends_at=datetime.now(UTC),
+        starts_at=starts,
+        ends_at=starts + timedelta(hours=1),
         tag_slugs=["poll"],
     )
 
@@ -53,6 +54,7 @@ async def test_create_moment_stores_hindi_native_content_lang() -> None:
     session.flush = AsyncMock()
     session.scalars = AsyncMock(return_value=iter([SimpleNamespace(id=uuid4(), slug="poll")]))
 
+    starts = datetime.now(UTC)
     moment = await create_moment(
         session,
         actor_id=None,
@@ -60,8 +62,8 @@ async def test_create_moment_stores_hindi_native_content_lang() -> None:
         category_id=uuid4(),
         prompt="आज रात कौन जीतेगा?",
         options=[{"label": "भारत"}, {"label": "ऑस्ट्रेलिया"}],
-        starts_at=datetime.now(UTC),
-        ends_at=datetime.now(UTC),
+        starts_at=starts,
+        ends_at=starts + timedelta(hours=1),
         tag_slugs=["poll"],
         content_lang="hi",
     )

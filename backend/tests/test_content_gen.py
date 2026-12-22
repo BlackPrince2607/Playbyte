@@ -34,9 +34,9 @@ from scripts.content_gen.catalog import (
     MIN_LIVE,
     ONBOARDING_SLUGS,
     POLLS,
-    QUIZZES,
     Card,
     bank_labels,
+    brief_is_active,
     cards_from_brief,
     event_cards,
     fact_issues,
@@ -86,7 +86,7 @@ def test_taxonomy_boys_girls_is_poll_only() -> None:
 def test_puzzle_categories_are_quiz_only_no_polls() -> None:
     from scripts.content_gen.agent import build_format_mix, mix_targets_for, puzzle_play_issue
     from scripts.content_gen.catalog import question_types
-    from scripts.content_gen.taxonomy import FORMAT_QUIZ, formats_for, format_to_tags
+    from scripts.content_gen.taxonomy import FORMAT_QUIZ, format_to_tags, formats_for
 
     for slug in ("word-puzzles", "math-puzzles", "maths"):
         assert formats_for(slug) == [FORMAT_QUIZ], slug
@@ -145,6 +145,7 @@ def test_puzzle_agent_rejects_polls_and_meta_definitions() -> None:
                     {"label": "Riddle", "isCorrect": True},
                     {"label": "Jersey", "isCorrect": False},
                     {"label": "Powerplay", "isCorrect": False},
+                    {"label": "Headline", "isCorrect": False},
                 ],
             },
             {
@@ -157,6 +158,7 @@ def test_puzzle_agent_rejects_polls_and_meta_definitions() -> None:
                     {"label": "Apple", "isCorrect": True},
                     {"label": "Grape", "isCorrect": False},
                     {"label": "Mango", "isCorrect": False},
+                    {"label": "Peach", "isCorrect": False},
                 ],
             },
         ]
@@ -233,7 +235,7 @@ def test_maths_quizzes_have_one_correct() -> None:
 
 def test_event_brief_emits_supported_formats_only() -> None:
     brief = next(row for row in load_briefs() if row["id"] == "ind-nz-t20-2026-10-22")
-    now = datetime(2026, 10, 24, tzinfo=UTC)
+    now = datetime(2026, 10, 22, 12, 0, tzinfo=UTC)
     cards = cards_from_brief(brief, now=now)
     kinds = {card.question_type for card in cards}
     assert {"opinion", "debate", "prediction", "challenge", "stat"} <= kinds
@@ -309,7 +311,7 @@ def test_agent_drops_other_category_and_unknown_facts() -> None:
     }
     cards, dropped = validate_candidates(raw, "kpop", briefs, now=now)
     assert [card.category_slug for card in cards] == ["kpop"]
-    assert cards[0].ends_at is not None and cards[0].ends_at > now
+    assert cards[0].ends_at is None
     assert any(item.endswith(":category") for item in dropped)
 
     cricket, cricket_dropped = validate_candidates(raw, "cricket", briefs, now=now)
@@ -414,6 +416,7 @@ def test_trend_quiz_allows_freeform_well_known_trivia() -> None:
                     {"label": "11", "isCorrect": True},
                     {"label": "9", "isCorrect": False},
                     {"label": "7", "isCorrect": False},
+                    {"label": "10", "isCorrect": False},
                 ],
             }
         ]
@@ -581,6 +584,7 @@ def test_cricket_rejects_non_cricket_sport_as_main_topic() -> None:
                     {"label": "6", "isCorrect": True},
                     {"label": "8", "isCorrect": False},
                     {"label": "4", "isCorrect": False},
+                    {"label": "5", "isCorrect": False},
                 ],
             },
         ]
@@ -607,6 +611,7 @@ def test_volatile_current_office_quiz_is_rejected_without_brief() -> None:
                     {"label": "Arvind Kejriwal", "isCorrect": True},
                     {"label": "Manish Sisodia", "isCorrect": False},
                     {"label": "Rajiv Gandhi", "isCorrect": False},
+                    {"label": "Sheila Dikshit", "isCorrect": False},
                 ],
             },
             {
@@ -1098,6 +1103,7 @@ def test_validate_candidates_drops_repeated_star_names() -> None:
                     {"label": "6", "labelHi": "६", "isCorrect": True},
                     {"label": "8", "labelHi": "८", "isCorrect": False},
                     {"label": "4", "labelHi": "४", "isCorrect": False},
+                    {"label": "5", "labelHi": "५", "isCorrect": False},
                 ],
                 "briefId": None,
             },
@@ -1172,19 +1178,12 @@ def test_validate_candidates_drops_past_outcomes_and_near_dupes() -> None:
     assert any(item.endswith(":near-duplicate") for item in dropped)
 
 
-def test_past_brief_keeps_only_forward_looking_predictions() -> None:
+def test_past_brief_emits_nothing_after_the_event_window() -> None:
     brief = next(row for row in load_briefs() if row["id"] == "ind-nz-t20-2026-10-22")
     now = datetime(2026, 10, 30, tzinfo=UTC)
-    cards = cards_from_brief(brief, now=now)
-    kinds = {card.question_type for card in cards}
-    assert "prediction" in kinds  # prompt says "next match"
-    closed = dict(brief)
-    closed["prediction"] = {
-        "prompt": "Prediction: who wins this match?",
-        "options": ["India", "New Zealand"],
-    }
-    closed_kinds = {card.question_type for card in cards_from_brief(closed, now=now)}
-    assert "prediction" not in closed_kinds
+    assert brief_is_active(brief, now) is False
+    assert cards_from_brief(brief, now=now) == []
+    assert event_cards("cricket", now=now) == []
 
 
 def test_english_agent_system_prompt_forbids_hindi_fields() -> None:
@@ -1263,13 +1262,21 @@ def test_agent_candidates_requests_about_2x_need(monkeypatch: pytest.MonkeyPatch
     assert seen_need[0] == 20
 
 
-def test_normalize_verified_trends_marks_completed_events() -> None:
+def test_normalize_verified_trends_drops_finished_events() -> None:
     brief = next(row for row in load_briefs() if row["id"] == "ind-nz-t20-2026-10-22")
-    trends = normalize_verified_trends([brief], today=datetime(2026, 10, 30, tzinfo=UTC).date())
-    assert len(trends) == 1
-    assert trends[0]["eventStatus"] == "completed"
-    assert trends[0]["allowPrediction"] is False
-    assert "prediction" not in trends[0]["allowedAngles"]
+    live = normalize_verified_trends(
+        [brief],
+        today=datetime(2026, 10, 22, tzinfo=UTC).date(),
+        now=datetime(2026, 10, 22, 12, 0, tzinfo=UTC),
+    )
+    assert len(live) == 1
+    assert live[0]["eventStatus"] == "live"
+    finished = normalize_verified_trends(
+        [brief],
+        today=datetime(2026, 10, 30, tzinfo=UTC).date(),
+        now=datetime(2026, 10, 30, tzinfo=UTC),
+    )
+    assert finished == []
 
 
 def test_mobile_prompt_issue_rejects_unreadable_copy() -> None:
@@ -1339,6 +1346,7 @@ def test_lazy_poll_and_quiz_poll_correctness_gates() -> None:
                     {"label": "Interval", "isCorrect": True},
                     {"label": "Encore", "isCorrect": True},
                     {"label": "Overture", "isCorrect": False},
+                    {"label": "Credits", "isCorrect": False},
                 ],
             },
             {
@@ -1362,6 +1370,7 @@ def test_lazy_poll_and_quiz_poll_correctness_gates() -> None:
                     {"label": "Over The Top", "isCorrect": True},
                     {"label": "On The Table", "isCorrect": False},
                     {"label": "Open Title Track", "isCorrect": False},
+                    {"label": "On The Town", "isCorrect": False},
                 ],
             },
         ]
@@ -1475,7 +1484,7 @@ def test_upcoming_prediction_accepted_completed_rejected() -> None:
 
 def test_brief_supported_fact_accepted_unsupported_rejected() -> None:
     briefs = load_briefs()
-    now = datetime(2026, 10, 29, tzinfo=UTC)
+    now = datetime(2026, 10, 22, 12, 0, tzinfo=UTC)
     ok = {
         "candidates": [
             {
@@ -1489,6 +1498,7 @@ def test_brief_supported_fact_accepted_unsupported_rejected() -> None:
                     {"label": "67", "isCorrect": True},
                     {"label": "33", "isCorrect": False},
                     {"label": "102", "isCorrect": False},
+                    {"label": "43", "isCorrect": False},
                 ],
             }
         ]
@@ -1639,7 +1649,7 @@ def test_trends_for_filters_expired_and_wrong_category() -> None:
 
 
 def test_merge_verified_trends_includes_manual_and_briefs() -> None:
-    now = datetime(2026, 10, 31, 12, 0, tzinfo=UTC)
+    now = datetime(2026, 10, 25, 12, 0, tzinfo=UTC)
     manual = [
         {
             "trendId": "food-chai-debate",
@@ -1720,6 +1730,7 @@ def test_unverified_trend_claim_rejected_without_support() -> None:
                     {"label": "Chai", "isCorrect": True},
                     {"label": "Black coffee", "isCorrect": False},
                     {"label": "A smoothie", "isCorrect": False},
+                    {"label": "Lassi", "isCorrect": False},
                 ],
             },
         ]

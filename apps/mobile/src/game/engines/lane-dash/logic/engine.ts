@@ -100,7 +100,8 @@ function stepWorld(s: LaneDashState, now: number, params: { density: number; bas
   if (s.roundOver) return { state: s };
   if (now >= s.roundEnd) return close(s, s.lives > 0);
 
-  const dt = Math.max(0, Math.min(0.12, (now - s.lastTick) / 1000));
+  // Catch up after a slow frame so obstacles keep moving at real speed.
+  const dt = Math.max(0, Math.min(0.5, (now - s.lastTick) / 1000));
   const elapsed = Math.max(0, now - s.roundStart);
   const ramp = 1 + Math.min(0.7, elapsed / s.roundLimitMs);
   const speedScale = params.baseSpeed * ramp;
@@ -125,6 +126,7 @@ function stepWorld(s: LaneDashState, now: number, params: { density: number; bas
     let scored = o.scored;
     let nearMissed = o.nearMissed;
     let ghosted = !!o.ghosted;
+    let threatened = !!o.threatened || (o.lane === s.playerLane && o.y < HIT_Y);
     // Swept overlap so a late tick cannot skip the player line.
     const overlapping = o.y < PASS_Y && y >= HIT_Y;
 
@@ -143,7 +145,11 @@ function stepWorld(s: LaneDashState, now: number, params: { density: number; bas
       ghosted = true;
     }
 
-    if (!nearMissed && y >= HIT_Y && Math.abs(o.lane - s.playerLane) === 1) {
+    // A bar scores only when it was coming down the player's lane and the player moved away.
+    // Bars that travel down a lane the player never occupied pass without points.
+    const dodged = threatened && !ghosted && o.lane !== s.playerLane;
+
+    if (dodged && !nearMissed && y >= HIT_Y && Math.abs(o.lane - s.playerLane) === 1) {
       nearMissed = true;
       nearMisses += 1;
       streak += 1;
@@ -155,7 +161,7 @@ function stepWorld(s: LaneDashState, now: number, params: { density: number; bas
     }
 
     if (y >= PASS_Y) {
-      if (!scored && !ghosted) {
+      if (dodged && !scored) {
         scored = true;
         const pts = applyPct(DODGE_POINTS, mult);
         score += pts;
@@ -164,7 +170,7 @@ function stepWorld(s: LaneDashState, now: number, params: { density: number; bas
       }
       continue;
     }
-    nextObs.push({ ...o, y, scored, nearMissed, ghosted });
+    nextObs.push({ ...o, y, scored, nearMissed, ghosted, threatened });
   }
 
   const distance = s.distance + speedScale * dt * 2.2;
@@ -289,8 +295,11 @@ export const laneDashEngine: GameEngine<LaneDashState, LaneDashAction, LaneDashP
   reduce(s, a) {
     if (s.roundOver) return { state: s };
     if (a.lane === s.playerLane) return { state: s };
+    const obstacles = s.obstacles.map((o) =>
+      o.lane === s.playerLane && o.y < HIT_Y ? { ...o, threatened: true } : o,
+    );
     return {
-      state: { ...s, playerLane: a.lane },
+      state: { ...s, playerLane: a.lane, obstacles },
       events: [{ name: "lane_move", props: { lane: a.lane } }],
     };
   },

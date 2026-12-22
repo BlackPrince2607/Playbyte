@@ -7,23 +7,27 @@ from datetime import UTC, date, datetime, timedelta
 
 from app.common.errors import AppError
 
-FREE_HINTS_PER_DAY = 3
-GAME_REWARD = 5
-GAME_REWARD_CAP = 8
-MOMENT_REWARD = 2
-MOMENT_CORRECT_BONUS = 2
-MOMENT_REWARD_CAP = 10
-WELCOME_GRANT = 30
+# Controlled economy. Daily free play can earn at most:
+# streak 15 + games 3*5 + polls 2*5 = 40, plus one-time milestones.
+# Quiz hints cost 10, matching the Hint / 50/50 pop-up. Every hint spends coins.
+FREE_HINTS_PER_DAY = 0
+GAME_REWARD = 3
+GAME_REWARD_CAP = 5
+MOMENT_REWARD = 1
+MOMENT_CORRECT_BONUS = 1
+MOMENT_REWARD_CAP = 5
+WELCOME_GRANT = 20
 FREEZE_COST = 40
-STREAK_BASE = 10
-STREAK_STEP = 2
-STREAK_CAP = 30
-HINT_LIGHT = 15
-HINT_MEDIUM = 25
-HINT_STRONG = 40
+REPAIR_COST = 50
+STREAK_BASE = 5
+STREAK_STEP = 1
+STREAK_CAP = 15
+HINT_LIGHT = 10
+HINT_MEDIUM = 10
+HINT_STRONG = 20
 
 # (streak day, one-time bonus). Paid once, when the streak first reaches that day.
-MILESTONES: tuple[tuple[int, int], ...] = ((7, 20), (30, 50), (100, 100))
+MILESTONES: tuple[tuple[int, int], ...] = ((7, 10), (30, 25), (100, 50))
 
 PACKS: dict[str, dict[str, int | str | bool]] = {
     "coins_80": {"coins": 80, "displayPrice": "$0.99", "bestValue": False},
@@ -55,7 +59,7 @@ def pack_catalog() -> list[dict[str, int | str | bool]]:
 
 
 def daily_streak_coins(count: int) -> int:
-    """10 on day 1, plus 2 each extra day, never more than 30."""
+    """5 on day 1, plus 1 each extra day, never more than 15."""
     if count <= 0:
         return 0
     return min(STREAK_CAP, STREAK_BASE + STREAK_STEP * (count - 1))
@@ -96,7 +100,7 @@ def advance_streak(current: int, last: date | None, today: date, freezes: int) -
 
 
 def hint_cost(engine: str, hint_id: str) -> int:
-    """Coin price after the free allowance. Unknown hints are rejected, not free."""
+    """Coin price of a hint. Unknown hints are rejected, not free."""
     normalized = engine.replace("-", "_")
     if hint_id == "clue":
         return HINT_LIGHT

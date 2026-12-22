@@ -12,6 +12,8 @@ export type Obstacle = {
   nearMissed: boolean;
   /** Passed through during i-frames — no dodge points. */
   ghosted?: boolean;
+  /** True once this bar has been in the player's lane while approaching. Only these can score a dodge. */
+  threatened?: boolean;
 };
 
 export type SpawnPlan = {

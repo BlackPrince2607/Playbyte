@@ -24,11 +24,11 @@ from app.infrastructure.postgres.models import (
     Wallet,
 )
 from app.modules.economy.rules import (
-    FREE_HINTS_PER_DAY,
     FREEZE_COST,
     GAME_REWARD_CAP,
     MILESTONES,
     MOMENT_REWARD_CAP,
+    REPAIR_COST,
     WELCOME_GRANT,
     advance_streak,
     daily_streak_coins,
@@ -173,15 +173,18 @@ async def wallet_view(
     else:
         upcoming, _, _ = advance_streak(count, last, today, freezes)
         reward, _ = streak_payout(upcoming, granted)
-    used_hints = int(day.free_hints_used) if day else 0
     return {
         "balance": int(wallet.balance) if wallet else 0,
         "streak": count,
         "bestStreak": best,
         "freezes": freezes,
-        "freeHintsLeft": max(0, FREE_HINTS_PER_DAY - used_hints),
-        "freeHintsPerDay": FREE_HINTS_PER_DAY,
+        # Kept for older clients. Hints always cost coins, so no free allowance remains.
+        "freeHintsLeft": 0,
+        "freeHintsPerDay": 0,
         "freezeCost": FREEZE_COST,
+        "repairCost": REPAIR_COST,
+        "repairAvailable": bool(streak and int(streak.lost_count or 0) > 0 and streak.lost_on == today),
+        "lostStreak": int(streak.lost_count or 0) if streak and streak.lost_on == today else 0,
         "todayReward": reward,
         "streakClaimed": claimed,
         "nextMilestone": next_milestone(count, granted),
@@ -240,9 +243,24 @@ async def claim_streak(
     if seeded_today:
         new_count, freezes_after, used_freeze = int(streak.current_count), int(streak.freezes), False
     else:
+        previous_count = int(streak.current_count)
+        previous_last = streak.last_active_date
         new_count, freezes_after, used_freeze = advance_streak(
-            int(streak.current_count), streak.last_active_date, today, int(streak.freezes)
+            previous_count, previous_last, today, int(streak.freezes)
         )
+        broke = (
+            previous_last is not None
+            and previous_last < today - timedelta(days=1)
+            and new_count == 1
+            and not used_freeze
+            and previous_count > 0
+        )
+        if broke:
+            streak.lost_count = previous_count
+            streak.lost_on = today
+        elif previous_last != today:
+            streak.lost_count = 0
+            streak.lost_on = None
 
     payout, newly = streak_payout(new_count, _granted(streak))
     streak.current_count = new_count
@@ -353,38 +371,35 @@ async def spend_hint(
     cost = hint_cost(engine, hint_id)
     today = _today(local_day)
     await grant_welcome(session, user_id)
-    existing = await _ledger(session, idempotency_key)
+    # Scope the client key to this account and to hint spending, so a key from
+    # another account or another coin movement cannot stand in for this debit.
+    ledger_key = f"hint:{user_id}:{idempotency_key}"
+    existing = await _ledger(session, ledger_key)
+    if existing is None:
+        # Keys written before hint keys were namespaced.
+        legacy = await _ledger(session, idempotency_key)
+        if legacy is not None and legacy.user_id == user_id and legacy.reason in ("hint", "free_hint"):
+            existing = legacy
     if existing is not None:
         view = await wallet_view(session, user_id, today)
         view["free"] = existing.reason == "free_hint"
         view["coinsSpent"] = abs(int(existing.delta)) if int(existing.delta) < 0 else 0
         return view
-    day = await _ensure_day(session, user_id, today)
-    if int(day.free_hints_used) < FREE_HINTS_PER_DAY:
-        result = await apply_delta(
-            session,
-            user_id,
-            0,
-            "free_hint",
-            idempotency_key,
-            ref_type="hint",
-            ref_id=hint_id,
-        )
-        if result.created:
-            day.free_hints_used = int(day.free_hints_used) + 1
-        view = await wallet_view(session, user_id, today)
-        view["free"] = True
-        view["coinsSpent"] = 0
-        return view
-    await apply_delta(
+    result = await apply_delta(
         session,
         user_id,
         -cost,
         "hint",
-        idempotency_key,
+        ledger_key,
         ref_type="hint",
         ref_id=hint_id,
     )
+    if not result.created:
+        # A concurrent request with the same key already wrote this debit.
+        recorded = await _ledger(session, ledger_key)
+        if recorded is None or recorded.user_id != user_id or recorded.reason != "hint":
+            raise AppError("conflict", "Could not charge this hint. Try again.", 409)
+        cost = abs(int(recorded.delta))
     view = await wallet_view(session, user_id, today)
     view["free"] = False
     view["coinsSpent"] = cost
@@ -417,6 +432,42 @@ async def buy_freeze(
         ref_id=str(user_id),
     )
     streak.freezes = 1
+    streak.updated_at = datetime.now(UTC)
+    return await wallet_view(session, user_id, today)
+
+
+async def repair_streak(
+    session: AsyncSession,
+    user_id: UUID,
+    idempotency_key: str,
+    local_day: date | None,
+) -> dict:
+    """Spend coins to restore the streak that a missed day reset earlier today."""
+    if not idempotency_key:
+        raise AppError("invalid", "Send an Idempotency-Key for this repair.", 422)
+    today = _today(local_day)
+    await grant_welcome(session, user_id)
+    streak = await _ensure_streak(session, user_id)
+    existing = await _ledger(session, idempotency_key)
+    if existing is not None:
+        return await wallet_view(session, user_id, today)
+    lost = int(streak.lost_count or 0)
+    if lost <= 0 or streak.lost_on != today:
+        raise AppError("repair_unavailable", "There is no missed streak to restore today.", 409)
+    await apply_delta(
+        session,
+        user_id,
+        -REPAIR_COST,
+        "streak_repair",
+        idempotency_key,
+        ref_type="streak_repair",
+        ref_id=today.isoformat(),
+    )
+    # The missed day is bridged, and today continues the restored run.
+    streak.current_count = lost + 1
+    streak.best_count = max(int(streak.best_count), streak.current_count)
+    streak.lost_count = 0
+    streak.lost_on = None
     streak.updated_at = datetime.now(UTC)
     return await wallet_view(session, user_id, today)
 

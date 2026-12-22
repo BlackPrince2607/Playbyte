@@ -12,14 +12,14 @@
     "Sanju Samson was Player of the Match",
     "Naman Dhir finished the chase",
     "India beat New Zealand",
-    "Shreyas Iyer scored 102 off 43"
+    "Shreyas Iyer scored 42"
   ],
   "opinion": {
     "prompt": "Sanju Samson got Player of the Match. Fair decision?",
     "options": [
       "Sanju Samson earned it",
       "Naman Dhir finished the chase",
-      "Shreyas Iyer scored 102 off 43 and mattered too",
+      "Shreyas Iyer scored 42 and mattered too",
       "India won as a team"
     ]
   },
@@ -38,7 +38,7 @@
   "quiz": {
     "questionType": "stat",
     "prompt": "How many runs did Sanju Samson score?",
-    "options": ["67", "33", "102"],
+    "options": ["67", "33", "102", "43"],
     "correct": "67"
   }
 }

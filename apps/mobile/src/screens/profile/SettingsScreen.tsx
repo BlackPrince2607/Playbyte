@@ -42,7 +42,7 @@ import {
 } from "../../lib/profileCache";
 import { ensureFcmPushRegistration } from "../../lib/pushTokens";
 import { isSupabaseConfigured } from "../../lib/supabase";
-import { colors, radius, spacing } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 
 type Props = {
@@ -385,7 +385,13 @@ export function SettingsScreen({
     try {
       const res = await api<DataRequestStatus>(`/v1/me/data-requests/${exportId}`);
       if (res.status === "complete" && res.downloadUrl) {
-        openLink(res.downloadUrl);
+        try {
+          await Linking.openURL(res.downloadUrl);
+        } catch {
+          setDataStatus("Couldn't open your export. Try Download my export again.");
+          capture("data_export_action", { action: "download", outcome: "failed" });
+          return;
+        }
         setDataStatus("Your export opened in the browser. The link works for an hour.");
         capture("data_export_action", { action: "download", outcome: "success" });
       } else if (res.status === "failed") {
@@ -876,7 +882,7 @@ function Segmented<T extends string>({
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.background },
+  wrap: { flex: 1, backgroundColor: feedSpec.screen },
   inner: { paddingHorizontal: spacing.margin, paddingBottom: spacing.xl },
   title: { color: colors.paper, marginBottom: spacing.lg },
   card: {
@@ -910,7 +916,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: colors.background,
+    backgroundColor: feedSpec.screen,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.line,
@@ -928,7 +934,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radius.pill,
-    backgroundColor: colors.background,
+    backgroundColor: feedSpec.screen,
     borderWidth: 1,
     borderColor: colors.line,
   },
@@ -952,7 +958,7 @@ const styles = StyleSheet.create({
   fieldLabelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   fieldLabel: { color: colors.lilac, letterSpacing: 1.2, fontFamily: fonts.bodyBold },
   input: {
-    backgroundColor: colors.background,
+    backgroundColor: feedSpec.screen,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.line,
@@ -978,7 +984,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     padding: 4,
     borderRadius: radius.md,
-    backgroundColor: colors.background,
+    backgroundColor: feedSpec.screen,
     borderWidth: 1,
     borderColor: colors.line,
   },

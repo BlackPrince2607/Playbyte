@@ -31,7 +31,8 @@ import {
   getMatchmakingTicket,
   matchmakingHeartbeat,
 } from "../../lib/matchmaking";
-import { colors, radius, spacing, surface } from "../../theme/colors";
+import { createMatchmakingSearch } from "../../lib/matchmakingSearch";
+import { colors, feedSpec, radius, spacing, surface } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 
 type Props = {
@@ -245,9 +246,8 @@ export function MatchmakingScreen({
   const [searchKey, setSearchKey] = useState(0);
   const [mystery, setMystery] = useState<(typeof MYSTERY)[number]>("?");
   const [scanLabel, setScanLabel] = useState("Scanning ranked lobby…");
-  const ticketId = useRef<string | null>(null);
+  const search = useRef<ReturnType<typeof createMatchmakingSearch> | null>(null);
   const searchStartedAt = useRef(Date.now());
-  const matchedOnce = useRef(false);
   const searchAttemptId = useRef(`mm_${Date.now().toString(36)}`);
   const onMatchedRef = useRef(onMatched);
   const onCancelRef = useRef(onCancel);
@@ -260,13 +260,11 @@ export function MatchmakingScreen({
     trackScreen("battle_matchmaking");
   }, []);
 
-  function emitMatched(match: OnlineMatch) {
-    if (matchedOnce.current) return;
-    matchedOnce.current = true;
+  function emitMatched(match: OnlineMatch, ticketId: string) {
     capture("matchmaking_matched", {
       entry_point: entryPoint,
       category_id: category ?? null,
-      ticket_id: ticketId.current,
+      ticket_id: ticketId,
       match_id: match.id,
       search_attempt_id: searchAttemptId.current,
       attempt_number: searchKey + 1,
@@ -331,13 +329,14 @@ export function MatchmakingScreen({
       return;
     }
 
-    let cancelled = false;
+    const attempt = createMatchmakingSearch(cancelMatchmakingTicket);
+    search.current = attempt;
+    let polling = false;
     let pollTimer: ReturnType<typeof setInterval> | undefined;
     let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
     setPhase("searching");
     setError("");
     searchStartedAt.current = Date.now();
-    matchedOnce.current = false;
     searchAttemptId.current = `mm_${Date.now().toString(36)}_${searchKey}`;
     capture(searchKey > 0 ? "matchmaking_retried" : "matchmaking_started", {
       entry_point: entryPoint,
@@ -352,20 +351,19 @@ export function MatchmakingScreen({
           category,
           extend: searchKey > 0,
         });
-        if (cancelled) return;
-        ticketId.current = ticket.id;
+        if (!attempt.attach(ticket)) return;
         if (ticket.match) {
-          emitMatched(ticket.match);
+          if (attempt.finish()) emitMatched(ticket.match, ticket.id);
           return;
         }
         pollTimer = setInterval(() => {
           void poll();
         }, 1200);
         heartbeatTimer = setInterval(() => {
-          if (ticketId.current) void matchmakingHeartbeat(ticketId.current).catch(() => {});
+          if (attempt.active && attempt.ticketId) void matchmakingHeartbeat(attempt.ticketId).catch(() => {});
         }, 5000);
       } catch (e) {
-        if (cancelled) return;
+        if (!attempt.finish()) return;
         setPhase("failed");
         setError(isApiError(e) ? e.userMessage : t("matchSearchFailed"));
         capture("matchmaking_failed", {
@@ -380,22 +378,27 @@ export function MatchmakingScreen({
     }
 
     async function poll() {
-      if (!ticketId.current) return;
+      const ticketId = attempt.ticketId;
+      if (!attempt.active || !ticketId || polling) return;
+      polling = true;
       try {
-        const ticket = await getMatchmakingTicket(ticketId.current);
+        const ticket = await getMatchmakingTicket(ticketId);
+        if (!attempt.active) return;
         if (ticket.match) {
+          if (!attempt.finish()) return;
           cleanup();
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          emitMatched(ticket.match);
+          emitMatched(ticket.match, ticketId);
           return;
         }
         if (ticket.status === "expired" || ticket.status === "cancelled") {
+          if (!attempt.finish()) return;
           setPhase("failed");
           setError(t("noOpponent"));
           capture("matchmaking_failed", {
             entry_point: entryPoint,
             category_id: category ?? null,
-            ticket_id: ticketId.current,
+            ticket_id: ticketId,
             search_attempt_id: searchAttemptId.current,
             attempt_number: searchKey + 1,
             reason: ticket.status,
@@ -405,6 +408,8 @@ export function MatchmakingScreen({
         }
       } catch {
         /* keep polling */
+      } finally {
+        polling = false;
       }
     }
 
@@ -415,28 +420,25 @@ export function MatchmakingScreen({
 
     void begin();
     return () => {
-      cancelled = true;
+      attempt.cancel();
+      if (search.current === attempt) search.current = null;
       cleanup();
     };
   }, [signedIn, category, searchKey, t, entryPoint]);
 
-  async function handleCancel() {
+  function handleCancel() {
     void Haptics.selectionAsync();
-    if (ticketId.current && phase === "searching") {
+    if (search.current?.active) {
       capture("matchmaking_cancelled", {
         entry_point: entryPoint,
         category_id: category ?? null,
-        ticket_id: ticketId.current,
+        ticket_id: search.current.ticketId,
         search_attempt_id: searchAttemptId.current,
         attempt_number: searchKey + 1,
         cancel_method: "user",
         elapsed_ms: Date.now() - searchStartedAt.current,
       });
-      try {
-        await cancelMatchmakingTicket(ticketId.current);
-      } catch {
-        /* ignore */
-      }
+      search.current.cancel();
     }
     onCancel();
   }
@@ -478,10 +480,6 @@ export function MatchmakingScreen({
       </View>
 
       <View style={[styles.body, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        <View style={[styles.ambient, styles.ambientPink]} />
-        <View style={[styles.ambient, styles.ambientLime]} />
-        <View style={[styles.ambient, styles.ambientBottom]} />
-
         <View style={styles.badge}>
           <LiveDot />
           <Text style={styles.badgeText}>MATCHMAKING</Text>
@@ -643,7 +641,7 @@ export function MatchmakingScreen({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.ink },
+  root: { flex: 1, backgroundColor: feedSpec.screen },
   header: {
     height: 56,
     paddingHorizontal: spacing.sm,
@@ -671,24 +669,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.margin,
     alignItems: "center",
     justifyContent: "space-between",
-  },
-  ambient: {
-    position: "absolute",
-    width: 240,
-    height: 240,
-    borderRadius: 120,
-    opacity: 0.28,
-  },
-  ambientPink: { top: 20, left: -70, backgroundColor: colors.pink },
-  ambientLime: { top: 160, right: -90, backgroundColor: surface.lime },
-  ambientBottom: {
-    bottom: 40,
-    left: "20%",
-    width: 280,
-    height: 280,
-    borderRadius: 140,
-    backgroundColor: colors.pink,
-    opacity: 0.12,
   },
   badge: {
     flexDirection: "row",

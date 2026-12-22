@@ -30,11 +30,16 @@ import {
   continueFeedRefresh,
   FEED_PREFETCH_AHEAD,
   alignFeedPage,
+  insertCaughtUpBreak,
   prioritizeUnansweredFeed,
+  updateCaughtUpBreak,
 } from "../lib/feedPages";
-import { readFeedSnapshot, writeFeedSnapshot } from "../lib/feedCache";
+import { isUsableFeedCard, readFeedSnapshot, writeFeedSnapshot } from "../lib/feedCache";
+import { filterFeedByInterests } from "../lib/feedInterests";
 import type { CoinCredit, CoinCreditReason, WalletSnapshot } from "../lib/economy";
 import {
+  canQueueMomentVote,
+  discardLocalResponse,
   getLocalResponses,
   saveLocalResponse,
   scoreLocalVote,
@@ -60,6 +65,9 @@ import {
   trackAppOpenedAsync,
 } from "../lib/analytics";
 import { isStreakReminderEnabled, noteStreakForAnalytics } from "../lib/retentionStorage";
+import { momentGameId } from "../screens/feed/momentAnswer";
+import { localDateString, previousLocalDate } from "../lib/dailyStreak";
+import { recordRepairedDay, recordStreakDay, rememberStreakLaunchState } from "../lib/streakCalendar";
 import { scheduleStreakReminder } from "../lib/streakReminders";
 import { claimStreak, fetchWallet } from "../lib/walletApi";
 import { useAuth } from "./AuthContext";
@@ -74,8 +82,8 @@ export type FriendRequests = { incoming: FriendRequest[]; outgoing: FriendReques
 export type MySummary = { displayName: string; avatarKey: string | null };
 
 export type RespondOutcome =
-  | { ok: true; result: CrowdSnapshot | null }
-  | { ok: false; message: string };
+  | { ok: true; optionId: string; result: CrowdSnapshot | null }
+  | { ok: false; message: string; queued?: boolean };
 
 type AppState = {
   ready: boolean;
@@ -89,8 +97,8 @@ type AppState = {
   feedError: string;
   streak: number;
   promptSave: boolean;
-  /** Soft-continues by default so a content refresh stitches new cards onto the end. Pass `replace` to jump to a fresh first page. */
-  refreshFeed: (force?: boolean, opts?: { replace?: boolean }) => Promise<void>;
+  /** Refreshes after the visible card by default. Replace only after a deliberate scope change. */
+  refreshFeed: (force?: boolean, opts?: { replace?: boolean; interestsChanged?: boolean }) => Promise<void>;
   loadMoreFeed: (viewerIndex?: number) => Promise<void>;
   retryBoot: () => Promise<void>;
   completeOnboarding: () => Promise<void>;
@@ -117,7 +125,7 @@ type AppState = {
   updateMe: (patch: Partial<MySummary>) => void;
   isFeedTabActive: boolean;
   /**
-   * Bumped only when the feed list is replaced (pull-to-refresh, language, sign-in).
+   * Bumped only when the feed list is replaced (language, sign-in, interest changes).
    * Inline games key preview seeds off this so swipe-away does not reshuffle questions.
    */
   feedRevision: number;
@@ -126,6 +134,9 @@ type AppState = {
   engagementForGame: (game: FeedGame) => MomentEngagement;
   updateEngagement: (momentId: string, patch: Partial<MomentEngagement>) => void;
   wallet: WalletSnapshot | null;
+  /** One-shot daily streak popup after today's visit is recorded. */
+  streakLaunch: { kind: "continued" | "missed"; streak: number; previous: number } | null;
+  clearStreakLaunch: () => void;
   /** Latest coin credit for toast / wallet pulse; null when idle. */
   coinCredit: CoinCredit | null;
   applyWallet: (next: WalletSnapshot, earned?: number, reason?: CoinCreditReason) => void;
@@ -172,6 +183,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const tRef = useRef(t);
   tRef.current = t;
   const { ready: authReady, isSignedIn, user } = useAuth();
+  const ownerId = user?.id ?? null;
+  const ownerRef = useRef(ownerId);
+  ownerRef.current = ownerId;
   const [ready, setReady] = useState(false);
   const [bootError, setBootError] = useState("");
   const [onboardingDone, setOnboardingDoneState] = useState(false);
@@ -184,15 +198,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [feedRefreshing, setFeedRefreshing] = useState(false);
   const [feedError, setFeedError] = useState("");
   const [streak, setStreak] = useState(0);
+  const [streakLaunch, setStreakLaunch] = useState<{
+    kind: "continued" | "missed";
+    streak: number;
+    previous: number;
+  } | null>(null);
   const [wallet, setWallet] = useState<WalletSnapshot | null>(null);
   const [coinCredit, setCoinCredit] = useState<CoinCredit | null>(null);
   const creditSeq = useRef(0);
   /** Dedupe toasts / daily progress bumps when a game or poll submit is retried. */
   const creditedEarnKeys = useRef(new Set<string>());
   const [promptSave, setPromptSave] = useState(false);
-  const [feedIndex, setFeedIndex] = useState(0);
+  const [feedIndex, setFeedIndexState] = useState(0);
   const feedIndexRef = useRef(feedIndex);
-  feedIndexRef.current = feedIndex;
+  const setFeedIndex = useCallback((index: number) => {
+    feedIndexRef.current = index;
+    setFeedIndexState(index);
+  }, []);
   /** Replace-only counter for stable inline-game seeds (not bumped on soft stitch / load-more). */
   const [feedRevision, setFeedRevision] = useState(0);
   const [engagement, setEngagement] = useState<Record<string, MomentEngagement>>({});
@@ -204,7 +226,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [friendRequestsError, setFriendRequestsError] = useState("");
   const [me, setMe] = useState<MySummary | null>(null);
 
-  const feedInflight = useRef<Promise<void> | null>(null);
+  const interestSlugsRef = useRef<Set<string>>(new Set());
+  const feedInflight = useRef<{ ownerId: string; lang: string; replace: boolean; run: Promise<void> } | null>(null);
   const moreInflight = useRef<Promise<void> | null>(null);
   /** Bumped whenever the feed is replaced, so a page fetched for the old feed is dropped. */
   const feedGeneration = useRef(0);
@@ -215,9 +238,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const friendsInflight = useRef<Promise<void> | null>(null);
   const friendRequestsInflight = useRef<Promise<void> | null>(null);
   const hasLoadedFeed = useRef(false);
+  const lastFeedFetchedAt = useRef<number | null>(null);
+  const bootedFeedOwner = useRef<string | null>(null);
   const friendsFetchedAt = useRef<number | null>(null);
   const friendRequestsFetchedAt = useRef<number | null>(null);
-  const wasSignedIn = useRef<boolean | null>(null);
   const respondingRef = useRef<Set<string>>(new Set());
   const respondRef = useRef<(momentId: string, optionId: string) => Promise<RespondOutcome>>(async () => ({
     ok: false,
@@ -289,15 +313,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               bestStreak: 0,
               freezes: 0,
               freeHintsLeft: 0,
-              freeHintsPerDay: 3,
+              freeHintsPerDay: 1,
               freezeCost: 40,
               todayReward: 0,
               streakClaimed: false,
               nextMilestone: null,
               gamesRewarded: kind === "game" && applyEarned > 0 ? 1 : 0,
-              gamesRewardCap: 8,
+              gamesRewardCap: 5,
               momentsRewarded: kind === "moment" && applyEarned > 0 ? 1 : 0,
-              momentsRewardCap: 10,
+              momentsRewardCap: 5,
               packs: [],
             };
           }
@@ -353,6 +377,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         migrateDate: storedDate ?? undefined,
       });
       const { broken, previous } = await noteStreakForAnalytics(next.streak);
+      void recordStreakDay();
+      if (next.freezeUsed) void recordRepairedDay(previousLocalDate(localDateString()));
+      const launch = await rememberStreakLaunchState({
+        kind: broken ? "missed" : "continued",
+        streak: next.streak,
+        previous,
+      });
+      setStreakLaunch({ kind: launch.kind, streak: launch.streak, previous: launch.previous });
       if (broken) {
         capture("streak_broken", { streak_count: 1, previous_streak: previous });
       }
@@ -370,6 +402,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch {
       const nextStreak = await recordDailyVisit();
       const { broken, previous } = await noteStreakForAnalytics(nextStreak);
+      void recordStreakDay();
+      const launch = await rememberStreakLaunchState({
+        kind: broken ? "missed" : "continued",
+        streak: nextStreak,
+        previous,
+      });
+      setStreakLaunch({ kind: launch.kind, streak: launch.streak, previous: launch.previous });
       if (broken) capture("streak_broken", { streak_count: 1, previous_streak: previous });
       setStreak(nextStreak);
     }
@@ -471,186 +510,204 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [friends],
   );
 
-  const applyFeedPage = useCallback((page: FeedItem[], cursor: string | null, localAnswers: Record<string, string>) => {
-    feedGeneration.current += 1;
-    feedCursor.current = cursor;
-    setFeedRevision((n) => n + 1);
-    // Local answers can mark cards played before the server page does — sink those to the tail.
+  const applyFeedPage = useCallback((page: FeedItem[], cursor: string | null, localAnswers: Record<string, string>, replace: boolean) => {
     const hydrated = prioritizeUnansweredFeed(withLocalAnswers(page, localAnswers));
-    setItems(hydrated);
-    itemsRef.current = hydrated;
-    setEngagement({});
-    hasLoadedFeed.current = true;
-    for (const item of page) {
-      if (item.type !== "moment" || item.myOptionId) continue;
-      const optionId = localAnswers[item.id];
-      if (optionId) void respondRef.current(item.id, optionId);
-    }
-  }, []);
-
-  const stitchFeedPage = useCallback((page: FeedItem[], cursor: string | null, localAnswers: Record<string, string>) => {
-    const wasGamesOnly = !itemsRef.current.some((i) => i.type === "moment");
-    const hydrated = alignFeedPage(wasGamesOnly ? [] : itemsRef.current, withLocalAnswers(page, localAnswers));
-    const continued = continueFeedRefresh(itemsRef.current, hydrated);
-    if (!continued) return false;
+    const next = replace
+      ? insertCaughtUpBreak(hydrated, Boolean(cursor))
+      : continueFeedRefresh(itemsRef.current, hydrated, feedIndexRef.current);
     feedGeneration.current += 1;
     feedCursor.current = cursor;
-    // Games-only recovery replaces visible cards — reshuffle inline seeds with the new list.
-    if (wasGamesOnly && continued.some((i) => i.type === "moment")) {
+    if (replace) {
       setFeedRevision((n) => n + 1);
       setFeedIndex(0);
+      setEngagement({});
     }
-    setItems(continued);
-    itemsRef.current = continued;
+    itemsRef.current = next;
+    setItems(next);
     hasLoadedFeed.current = true;
+  }, [setFeedIndex]);
+
+  const syncLocalAnswers = useCallback((page: FeedItem[], localAnswers: Record<string, string>) => {
     for (const item of page) {
       if (item.type !== "moment" || item.myOptionId) continue;
       const optionId = localAnswers[item.id];
-      if (optionId) void respondRef.current(item.id, optionId);
+      if (optionId && item.options.some((option) => option.id === optionId)) void respondRef.current(item.id, optionId);
     }
-    return true;
   }, []);
 
-  const hydrateFeedFromCache = useCallback(async (forLang?: string): Promise<boolean> => {
-    const lang = forLang ?? languageRef.current;
+  const refreshInterestSlugs = useCallback(async (requestId: number) => {
+    const owner = ownerRef.current;
+    if (!owner || !getUserAccessToken()) return;
+    try {
+      const mine = await api<{ categories: { slug?: string }[] }>("/v1/me/interests");
+      if (ownerRef.current !== owner || requestId !== feedRequestId.current) return;
+      interestSlugsRef.current = new Set(
+        (mine.categories ?? []).map((c) => c.slug).filter((slug): slug is string => Boolean(slug)),
+      );
+    } catch {
+      /* keep the last known picks if interests can't load */
+    }
+  }, []);
+
+  const scopedFeedItems = useCallback((items: FeedItem[]) => {
+    return filterFeedByInterests(items.filter(isUsableFeedCard).filter(isShowable), interestSlugsRef.current);
+  }, []);
+
+  const hydrateFeedFromCache = useCallback(async (): Promise<boolean> => {
+    const lang = languageRef.current;
+    const owner = ownerRef.current;
+    if (!owner) return false;
+    const requestId = feedRequestId.current;
     const [snap, localAnswers] = await Promise.all([
-      readFeedSnapshot(lang),
-      getLocalResponses(),
+      readFeedSnapshot(owner, lang),
+      getLocalResponses(owner),
     ]);
-    if (languageRef.current !== lang) return false;
+    if (requestId !== feedRequestId.current || ownerRef.current !== owner || languageRef.current !== lang) return false;
     if (!snap?.items.length) return false;
-    const page = snap.items.filter(isShowable);
+    const page = scopedFeedItems(snap.items);
     // Ignore games-only cache (readFeedSnapshot already drops these; keep the guard local too).
     if (!page.length || !page.some((i) => i.type === "moment")) return false;
-    applyFeedPage(page, snap.cursor, localAnswers);
+    applyFeedPage(page, snap.cursor, localAnswers, true);
+    lastFeedFetchedAt.current = snap.savedAt;
     setFeedLoading(false);
     return true;
-  }, [applyFeedPage]);
+  }, [applyFeedPage, scopedFeedItems]);
 
-  const loadFeed = useCallback(async (opts?: { force?: boolean; refreshing?: boolean; replace?: boolean }) => {
-    const force = opts?.force ?? false;
-    const refreshing = opts?.refreshing ?? false;
-    const replace = opts?.replace ?? false;
-
-    if (feedInflight.current && !force) return feedInflight.current;
+  const loadFeed = useCallback(async ({ force = false, replace = false, interestsChanged = false } = {}) => {
+    const requestedLang = languageRef.current;
+    const owner = ownerRef.current;
+    if (!owner || !getUserAccessToken()) return;
+    const inflight = feedInflight.current;
+    if (!interestsChanged && inflight?.ownerId === owner && inflight.lang === requestedLang && (!replace || inflight.replace)) {
+      return inflight.run;
+    }
+    if (interestsChanged) {
+      // Show the loading screen instead of the previous categories while the new feed loads.
+      itemsRef.current = [];
+      setItems([]);
+      setFeedIndex(0);
+      setFeedLoading(true);
+    }
+    if (!force && !replace && isCacheFresh(lastFeedFetchedAt.current)) return;
 
     const requestId = ++feedRequestId.current;
-    const requestedLang = languageRef.current;
-
+    const isCurrent = () =>
+      requestId === feedRequestId.current && ownerRef.current === owner && languageRef.current === requestedLang;
     const run = (async () => {
-      if (refreshing) setFeedRefreshing(true);
-      else if (!hasLoadedFeed.current) setFeedLoading(true);
+      const hadCards = itemsRef.current.length > 0;
+      setFeedLoading(!hadCards);
+      setFeedRefreshing(hadCards);
       setFeedError("");
 
       try {
         const [feed, localAnswers] = await Promise.all([
           api<FeedPage>(feedPath(requestedLang)),
-          getLocalResponses(),
+          getLocalResponses(owner),
+          refreshInterestSlugs(requestId),
         ]);
-        if (requestId !== feedRequestId.current || languageRef.current !== requestedLang) return;
-        const page = feed.items.filter(isShowable);
-        const soft = !replace && hasLoadedFeed.current && itemsRef.current.length > 0;
-        if (soft && stitchFeedPage(page, feed.cursor, localAnswers)) {
-          void writeFeedSnapshot({
-            lang: requestedLang,
-            items: itemsRef.current,
-            cursor: feed.cursor,
-          });
-        } else if (soft) {
-          // Keep the in-progress feed when the server briefly has no moments.
-          void writeFeedSnapshot({
-            lang: requestedLang,
-            items: itemsRef.current,
-            cursor: feedCursor.current,
-          });
-        } else {
-          applyFeedPage(page, feed.cursor, localAnswers);
-          void writeFeedSnapshot({
-            lang: requestedLang,
-            items: itemsRef.current,
-            cursor: feed.cursor,
-          });
-        }
+        if (!isCurrent()) return;
+        if (!Array.isArray(feed?.items)) throw new Error(tRef.current("couldNotLoadFeed"));
+        const page = scopedFeedItems(feed.items);
+        if (feed.items.length && !page.length) throw new Error(tRef.current("couldNotLoadFeed"));
+        // A temporary empty pool should not overwrite a working feed or extend its disk lifetime.
+        if (hadCards && (!page.length ||
+            (!replace && itemsRef.current.some((item) => item.type === "moment") && !page.some((item) => item.type === "moment")))) return;
+        const cursor = typeof feed.cursor === "string" ? feed.cursor : null;
+        applyFeedPage(page, cursor, localAnswers, replace || !hadCards);
+        lastFeedFetchedAt.current = Date.now();
+        syncLocalAnswers(page, localAnswers);
+        // Persist the fresh first page with its own cursor, not the viewer's stitched list.
+        void writeFeedSnapshot({ ownerId: owner, lang: requestedLang, items: page, cursor });
       } catch (e) {
-        if (requestId !== feedRequestId.current || languageRef.current !== requestedLang) return;
+        if (!isCurrent()) return;
         const message = isApiError(e) ? e.userMessage : e instanceof Error ? e.message : tRef.current("couldNotLoadFeed");
         setFeedError(message);
-        throw e;
       } finally {
-        if (requestId === feedRequestId.current) {
+        if (isCurrent()) {
           setFeedLoading(false);
           setFeedRefreshing(false);
         }
       }
     })();
 
-    feedInflight.current = run;
+    feedInflight.current = { ownerId: owner, lang: requestedLang, replace, run };
     try {
       await run;
     } finally {
-      if (feedInflight.current === run) feedInflight.current = null;
+      if (feedInflight.current?.run === run) feedInflight.current = null;
     }
-  }, [applyFeedPage, stitchFeedPage]);
+  }, [applyFeedPage, refreshInterestSlugs, scopedFeedItems, syncLocalAnswers]);
 
   const refreshFeed = useCallback(
-    async (force = false, opts?: { replace?: boolean }) => {
-      await loadFeed({ force, refreshing: hasLoadedFeed.current, replace: opts?.replace });
+    async (force = false, opts?: { replace?: boolean; interestsChanged?: boolean }) => {
+      await loadFeed({ force, replace: opts?.replace, interestsChanged: opts?.interestsChanged });
     },
     [loadFeed],
   );
 
-  /** Drop mismatched-language cards, show loading, then hydrate cache + network for the new lang. */
-  const reloadFeedForLanguage = useCallback(async () => {
-    const lang = languageRef.current;
+  const resetFeed = useCallback(() => {
     feedRequestId.current += 1;
     feedGeneration.current += 1;
+    feedInflight.current = null;
+    moreInflight.current = null;
     feedCursor.current = null;
+    lastFeedFetchedAt.current = null;
     hasLoadedFeed.current = false;
     setFeedError("");
     setFeedIndex(0);
     setItems([]);
     itemsRef.current = [];
-    setFeedLoading(true);
+    setEngagement({});
+    setFeedRefreshing(false);
+    setFeedLoading(Boolean(ownerRef.current));
+  }, [setFeedIndex]);
 
-    const cached = await hydrateFeedFromCache(lang).catch(() => false);
-    if (languageRef.current !== lang) return;
-    try {
-      await loadFeed({ force: true, refreshing: cached, replace: true });
-      setFeedIndex(0);
-    } catch {
-      /* feedError set inside loadFeed when this request is still current */
+  const restoreFeed = useCallback(async () => {
+    const requestId = feedRequestId.current;
+    const owner = ownerRef.current;
+    const lang = languageRef.current;
+    await hydrateFeedFromCache().catch(() => false);
+    if (requestId === feedRequestId.current && ownerRef.current === owner && languageRef.current === lang) {
+      void loadFeed();
     }
   }, [hydrateFeedFromCache, loadFeed]);
 
   const loadMoreFeed = useCallback(async (viewerIndex?: number) => {
-    if (!hasLoadedFeed.current || feedInflight.current || moreInflight.current) return;
+    const owner = ownerRef.current;
+    if (!owner || !hasLoadedFeed.current || feedInflight.current || moreInflight.current) return;
+    const lang = languageRef.current;
     const generation = feedGeneration.current;
+    const isCurrent = () => generation === feedGeneration.current && ownerRef.current === owner && languageRef.current === lang;
     const run = (async () => {
-      let list = itemsRef.current;
       const shortOfCards = () =>
-        list.length - 1 - Math.max(feedIndexRef.current, viewerIndex ?? 0) <= FEED_PREFETCH_AHEAD;
+        itemsRef.current.length - 1 - Math.max(feedIndexRef.current, viewerIndex ?? 0) <= FEED_PREFETCH_AHEAD;
       let pages = 0;
       let failures = 0;
       while (feedCursor.current && pages < MAX_PAGES_PER_LOAD && shortOfCards()) {
         try {
-          const feed = await api<FeedPage>(feedPath(languageRef.current, feedCursor.current));
-          if (generation !== feedGeneration.current) return;
+          const previousCursor = feedCursor.current;
+          const [feed, localAnswers] = await Promise.all([
+            api<FeedPage>(feedPath(lang, previousCursor)),
+            getLocalResponses(owner),
+          ]);
+          if (!isCurrent()) return;
+          if (!Array.isArray(feed?.items)) throw new Error(tRef.current("couldNotLoadFeed"));
           pages += 1;
           failures = 0;
-          feedCursor.current = feed.cursor;
-          const localAnswers = await getLocalResponses();
-          const page = alignFeedPage(list, withLocalAnswers(feed.items.filter(isShowable), localAnswers));
-          list = appendFeedPage(list, page);
-          setItems((prev) => appendFeedPage(prev, page));
-          void writeFeedSnapshot({
-            lang: languageRef.current,
-            items: list,
-            cursor: feedCursor.current,
-          });
+          feedCursor.current = typeof feed.cursor === "string" && feed.cursor !== previousCursor ? feed.cursor : null;
+          const current = itemsRef.current;
+          const page = alignFeedPage(current, withLocalAnswers(scopedFeedItems(feed.items), localAnswers));
+          const appended = appendFeedPage(current, page);
+          const list = updateCaughtUpBreak(appended, feedIndexRef.current, Boolean(feedCursor.current));
+          if (list !== current) {
+            itemsRef.current = list;
+            setItems(list);
+          }
         } catch {
+          if (!isCurrent()) return;
           if (++failures > MAX_FEED_RETRIES) return;
           await new Promise((resolve) => setTimeout(resolve, FEED_RETRY_MS * 2 ** (failures - 1)));
-          if (generation !== feedGeneration.current) return;
+          if (!isCurrent()) return;
         }
       }
     })();
@@ -658,26 +715,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       await run;
     } finally {
-      moreInflight.current = null;
+      if (moreInflight.current === run) moreInflight.current = null;
     }
-  }, []);
-
-  useEffect(() => {
-    if (!authReady) return;
-    if (wasSignedIn.current === null) {
-      wasSignedIn.current = isSignedIn;
-      return;
-    }
-    if (wasSignedIn.current === isSignedIn) return;
-    wasSignedIn.current = isSignedIn;
-    if (isSignedIn) {
-      void refreshFriends(true);
-      void refreshFriendRequests(true);
-      void refreshFeed(true, { replace: true });
-    } else {
-      clearUserScopedState();
-    }
-  }, [authReady, isSignedIn, refreshFriends, refreshFriendRequests, clearUserScopedState, refreshFeed]);
+  }, [scopedFeedItems]);
 
   const boot = useCallback(async () => {
     setBootError("");
@@ -689,24 +729,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!done) {
         setOnboardingStepState(await getOnboardingStep());
       }
-      // Feed needs a signed-in session; onboarding can render without it.
-      if (!getUserAccessToken()) {
-        setReady(true);
-        return;
-      }
-      // Show last feed instantly (unplayed first via applyFeedPage). Replace once the
-      // network page arrives — soft-stitch buried fresh trivia/games behind a poll-heavy
-      // cache and only surfaced them after ~6–7 scrolls.
-      const cached = await hydrateFeedFromCache().catch(() => false);
-      if (cached) {
-        setReady(true);
-        void loadFeed({ refreshing: true, replace: true }).catch(() => {});
-        return;
-      }
-      try {
-        await loadFeed();
-      } catch {
-        /* feedError set inside loadFeed */
+      bootedFeedOwner.current = ownerRef.current;
+      if (done && ownerRef.current && getUserAccessToken()) {
+        setFeedLoading(true);
+        await restoreFeed();
       }
       setReady(true);
     } catch (e) {
@@ -714,7 +740,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setBootError(message);
       setReady(true);
     }
-  }, [loadFeed, hydrateFeedFromCache]);
+  }, [restoreFeed]);
 
   useEffect(() => {
     if (!authReady || !languageReady) return;
@@ -722,12 +748,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [authReady, languageReady, boot]);
 
   useEffect(() => {
+    if (!ready || !authReady || bootedFeedOwner.current === ownerId) return;
+    bootedFeedOwner.current = ownerId;
+    interestSlugsRef.current = new Set();
+    resetFeed();
+    if (ownerId && onboardingDone) void restoreFeed();
+  }, [authReady, onboardingDone, ownerId, ready, resetFeed, restoreFeed]);
+
+  useEffect(() => {
     if (!ready || !authReady) return;
     if (isSignedIn) void syncEconomy();
     else {
       setWallet(null);
       creditedEarnKeys.current.clear();
-      void recordDailyVisit().then(setStreak);
+      void recordDailyVisit().then(async (nextStreak) => {
+        setStreak(nextStreak);
+        const { broken, previous } = await noteStreakForAnalytics(nextStreak);
+        void recordStreakDay();
+        const launch = await rememberStreakLaunchState({
+          kind: broken ? "missed" : "continued",
+          streak: nextStreak,
+          previous,
+        });
+        setStreakLaunch({ kind: launch.kind, streak: launch.streak, previous: launch.previous });
+      });
     }
   }, [ready, authReady, isSignedIn, syncEconomy]);
 
@@ -746,8 +790,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     if (seenLang.current === language) return;
     seenLang.current = language;
-    void reloadFeedForLanguage();
-  }, [language, ready, languageReady, reloadFeedForLanguage]);
+    resetFeed();
+    if (ownerId && onboardingDone) void restoreFeed();
+  }, [language, ready, languageReady, onboardingDone, ownerId, resetFeed, restoreFeed]);
 
   // Warm reopen — track even during onboarding so early drop-offs are visible.
   // Feed refresh only runs after onboarding so we don't thrash boot.
@@ -766,13 +811,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (isSignedIn) void syncEconomy();
-      else void recordDailyVisit().then(setStreak);
+      else {
+        void recordDailyVisit().then(async (nextStreak) => {
+          setStreak(nextStreak);
+          const { broken, previous } = await noteStreakForAnalytics(nextStreak);
+          void recordStreakDay();
+          const launch = await rememberStreakLaunchState({
+            kind: broken ? "missed" : "continued",
+            streak: nextStreak,
+            previous,
+          });
+          setStreakLaunch({ kind: launch.kind, streak: launch.streak, previous: launch.previous });
+        });
+      }
       const away = Date.now() - backgroundedAt;
       backgroundedAt = null;
       if (away < REOPEN_REFRESH_AFTER_MS) return;
-      // At the top, replace so trivia/games are not stuck behind a stale poll run.
-      // Mid-feed soft-continues so the viewer keeps their place.
-      void refreshFeed(true, { replace: feedIndexRef.current <= 0 });
+      void refreshFeed();
     });
     return () => sub.remove();
   }, [ready, onboardingDone, refreshFeed, isSignedIn, syncEconomy, user?.id]);
@@ -797,11 +852,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setOnboardingDoneState(true);
     setOnboardingStepState("language");
     setBootError("");
-    try {
-      await refreshFeed(true, { replace: true });
-    } catch {
-      // feedError already set — main app can retry; do not leave onboarding incomplete
-    }
+    await refreshFeed(true, { replace: true });
   }, [refreshFeed, language]);
 
   const resumeOnboarding = useCallback(async (step: OnboardingStep = "profile") => {
@@ -813,10 +864,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const respond = useCallback(
     async (momentId: string, optionId: string): Promise<RespondOutcome> => {
-      if (respondingRef.current.has(momentId)) {
+      const owner = ownerRef.current;
+      if (!owner || !getUserAccessToken()) return { ok: false, message: tRef.current("couldNotSubmit") };
+      const responseKey = `${owner}:${momentId}`;
+      if (respondingRef.current.has(responseKey)) {
         return { ok: false, message: tRef.current("alreadySubmitting") };
       }
-      respondingRef.current.add(momentId);
+      respondingRef.current.add(responseKey);
 
       const current = itemsRef.current.find(
         (i): i is FeedMoment => i.type === "moment" && i.id === momentId,
@@ -830,32 +884,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } else if (current && current.myOptionId && current.myOptionId !== optionId) {
         setItems((prev) => patchMoment(prev, momentId, { myOptionId: optionId }));
       }
-      void saveLocalResponse(momentId, optionId).catch(() => {});
-
       try {
         const res = await api<RespondResult>(`/v1/moments/${momentId}/responses`, {
           method: "POST",
           headers: { "Idempotency-Key": `${momentId}-${optionId}` },
           body: JSON.stringify({ optionId }),
         });
+        if (ownerRef.current !== owner) return { ok: false, message: tRef.current("couldNotSubmit") };
+        if (typeof res?.optionId !== "string" || !res.optionId) throw new Error(tRef.current("couldNotSubmit"));
+        void saveLocalResponse(owner, momentId, res.optionId).catch(() => {});
         setPromptSave(Boolean(res.promptAccountCreation));
-        noteEarn(res.balance, res.coinsEarned ?? 0, "moment", { itemId: momentId });
+        noteEarn(res.balance, res.coinsEarned ?? 0, "moment", {
+          itemId: momentId,
+          gameId: current ? momentGameId(current) : "moment",
+        });
         setItems((prev) =>
           patchMoment(prev, momentId, {
             myOptionId: res.optionId,
             result: res.result ?? undefined,
           }),
         );
-        return { ok: true, result: res.result };
+        return { ok: true, optionId: res.optionId, result: res.result ?? null };
       } catch (e) {
-        const message = isApiError(e) ? e.userMessage : e instanceof Error ? e.message : tRef.current("couldNotSubmit");
-        // Keep the local pick + scored result so the card stays answered offline.
-        if (current && !current.myOptionId && isScoredQuiz) {
-          setItems((prev) => patchMoment(prev, momentId, scoreLocalVote(current, optionId)));
+        const message = isApiError(e) ? e.userMessage : tRef.current("couldNotSubmit");
+        const queued = canQueueMomentVote(isApiError(e) ? e.status : undefined);
+        if (queued) {
+          void saveLocalResponse(owner, momentId, optionId).catch(() => {});
+          if (ownerRef.current === owner && current && !current.myOptionId && isScoredQuiz) {
+            setItems((prev) => patchMoment(prev, momentId, scoreLocalVote(current, optionId)));
+          }
+        } else {
+          void discardLocalResponse(owner, momentId, optionId).catch(() => {});
+          if (ownerRef.current === owner && current) {
+            setItems((prev) => patchMoment(prev, momentId, {
+              myOptionId: current.myOptionId === optionId ? null : current.myOptionId,
+              result: current.result,
+            }));
+          }
         }
-        return { ok: false, message };
+        return { ok: false, message, queued };
       } finally {
-        respondingRef.current.delete(momentId);
+        respondingRef.current.delete(responseKey);
       }
     },
     [noteEarn],
@@ -875,8 +944,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateEngagement = useCallback(
     (momentId: string, patch: Partial<MomentEngagement>) => {
       setEngagement((prev) => {
-        const fromFeed = items.find((i) => (i.type === "moment" ? i.id === momentId : i.key === momentId));
-        const base = prev[momentId] ?? fromFeed?.engagement ?? EMPTY_ENGAGEMENT;
+        const fromFeed = items.find(
+          (i) => (i.type === "moment" && i.id === momentId) || (i.type === "mini_game" && i.key === momentId),
+        );
+        const base =
+          prev[momentId] ??
+          (fromFeed && fromFeed.type !== "feed_break" ? fromFeed.engagement : undefined) ??
+          EMPTY_ENGAGEMENT;
         return { ...prev, [momentId]: { ...base, ...patch } };
       });
     },
@@ -891,7 +965,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setTab("feed");
       }
     },
-    [items],
+    [items, setFeedIndex],
   );
 
   const value = useMemo(
@@ -936,6 +1010,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       engagementForGame,
       updateEngagement,
       wallet,
+      streakLaunch,
+      clearStreakLaunch: () => setStreakLaunch(null),
       coinCredit,
       applyWallet,
       refreshWallet,
@@ -963,6 +1039,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       respond,
       jumpToMoment,
       feedIndex,
+      setFeedIndex,
       friends,
       friendsLoading,
       friendsError,
@@ -979,6 +1056,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       engagementForGame,
       updateEngagement,
       wallet,
+      streakLaunch,
       coinCredit,
       applyWallet,
       refreshWallet,

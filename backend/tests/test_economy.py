@@ -25,22 +25,22 @@ from app.modules.economy.rules import (
 
 
 def test_daily_streak_grows_then_caps() -> None:
-    assert daily_streak_coins(1) == 10
-    assert daily_streak_coins(2) == 12
-    assert daily_streak_coins(11) == 30
-    assert daily_streak_coins(100) == 30
+    assert daily_streak_coins(1) == 5
+    assert daily_streak_coins(2) == 6
+    assert daily_streak_coins(11) == 15
+    assert daily_streak_coins(100) == 15
 
 
 def test_milestone_bonus_is_paid_once() -> None:
     first, newly = streak_payout(7, set())
     assert newly == [7]
-    assert first == daily_streak_coins(7) + 20
+    assert first == daily_streak_coins(7) + 10
     again, none = streak_payout(7, {7})
     assert none == []
     assert again == daily_streak_coins(7)
     big, reached = streak_payout(100, set())
     assert reached == [7, 30, 100]
-    assert big == 30 + 20 + 50 + 100
+    assert big == 15 + 10 + 25 + 50
 
 
 def test_freeze_covers_one_missed_day_only() -> None:
@@ -54,25 +54,25 @@ def test_freeze_covers_one_missed_day_only() -> None:
 
 
 def test_hint_prices_match_the_hint() -> None:
-    assert hint_cost("guess", "clue") == 15
-    assert hint_cost("quiz", "fifty") == 25
-    assert hint_cost("word_search", "reveal") == 25
-    assert hint_cost("word-search", "reveal") == 25
-    assert hint_cost("spot_difference", "reveal") == 40
-    assert hint_cost("connect_dots", "reveal") == 40
-    assert hint_cost("maze", "path") == 40
+    assert hint_cost("guess", "clue") == 10
+    assert hint_cost("quiz", "fifty") == 10
+    assert hint_cost("word_search", "reveal") == 10
+    assert hint_cost("word-search", "reveal") == 10
+    assert hint_cost("spot_difference", "reveal") == 20
+    assert hint_cost("connect_dots", "reveal") == 20
+    assert hint_cost("maze", "path") == 20
     with pytest.raises(AppError) as exc:
         hint_cost("tap", "nope")
     assert exc.value.status_code == 422
 
 
 def test_earn_caps_are_flat() -> None:
-    assert game_grant_amount(0) == 5
-    assert game_grant_amount(7) == 5
-    assert game_grant_amount(8) == 0
-    assert moment_grant_amount(0, correct=False) == 2
-    assert moment_grant_amount(9, correct=True) == 4
-    assert moment_grant_amount(10, correct=True) == 0
+    assert game_grant_amount(0) == 3
+    assert game_grant_amount(4) == 3
+    assert game_grant_amount(5) == 0
+    assert moment_grant_amount(0, correct=False) == 1
+    assert moment_grant_amount(4, correct=True) == 2
+    assert moment_grant_amount(5, correct=True) == 0
     assert FREEZE_COST == 40
     assert pack_coins("coins_80") == 80
     assert pack_coins("coins_2200") == 2200

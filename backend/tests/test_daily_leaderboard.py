@@ -1,6 +1,11 @@
 from datetime import UTC, datetime
 
-from app.modules.leaderboard.daily import daily_day_end, daily_day_start, daily_game_keys, share_tier
+from app.modules.leaderboard.daily import (
+    daily_day_end,
+    daily_day_start,
+    daily_game_keys,
+    share_tier,
+)
 from app.modules.leaderboard.daily_categories import BLOCKED_DAILY_PREFIXES, DAILY_CATEGORY_POOLS
 
 

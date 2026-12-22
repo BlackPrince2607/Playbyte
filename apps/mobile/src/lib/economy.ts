@@ -1,10 +1,10 @@
 /** Display prices. The server decides what is actually charged. */
 
-export const FREE_HINTS_PER_DAY = 3;
+export const FREE_HINTS_PER_DAY = 0;
 
-const LIGHT = 15;
-const MEDIUM = 25;
-const STRONG = 40;
+const LIGHT = 10;
+const MEDIUM = 10;
+const STRONG = 20;
 
 export type CoinPack = {
   id: string;
@@ -23,6 +23,9 @@ export type WalletSnapshot = {
   freeHintsLeft: number;
   freeHintsPerDay: number;
   freezeCost: number;
+  repairCost?: number;
+  repairAvailable?: boolean;
+  lostStreak?: number;
   todayReward: number;
   streakClaimed: boolean;
   nextMilestone: MilestonePreview | null;
@@ -44,7 +47,7 @@ export type CoinCredit = {
   id: number;
 };
 
-/** Coin cost of a hint after the free daily allowance. Null when this hint is not sold. */
+/** Coin cost of a hint. Null when this hint is not sold. */
 export function hintCoinCost(engine: string, hintId: string): number | null {
   const id = engine.replace(/-/g, "_");
   if (hintId === "clue") return LIGHT;

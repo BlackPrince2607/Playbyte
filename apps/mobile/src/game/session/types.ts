@@ -18,6 +18,8 @@ export type GameSession = {
   seed: string;
   definition: GameDefinition;
   status: SessionStatus;
+  /** Active round outcomes not yet included in the round breakdown. Older saves omit this. */
+  roundProgress?: { attempts: number; correct: number; totalResponseMs: number };
   round: number;
   totalRounds: number | null;
   score: number;

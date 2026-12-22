@@ -5,7 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CloseButton } from "../../components/CloseButton";
-import { colors, radius, spacing, surface } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing, surface } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 import { BATTLE_CATEGORIES, type BattleCategory, type BattleCategoryId } from "./categories";
 
@@ -107,7 +107,7 @@ export function ChooseGameScreen({ onClose, onContinue, onProfile, subtitle, err
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.ink },
+  root: { flex: 1, backgroundColor: feedSpec.screen },
   header: {
     height: 64,
     paddingHorizontal: spacing.margin,

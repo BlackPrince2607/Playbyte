@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { FeedMoment } from "../api";
-import { attachLocalAnswer, scoreLocalVote, withLocalAnswers } from "./localResponses";
+import { attachLocalAnswer, canQueueMomentVote, scoreLocalVote, withLocalAnswers } from "./localResponses";
 
 const moment = (over: Partial<FeedMoment> = {}): FeedMoment => ({
   type: "moment",
@@ -63,5 +63,15 @@ describe("withLocalAnswers", () => {
     const [hydrated] = withLocalAnswers([moment()], { m1: "o2" });
     assert.equal(hydrated.type, "moment");
     if (hydrated.type === "moment") assert.equal(hydrated.myOptionId, "o2");
+  });
+});
+
+describe("moment vote retry", () => {
+  it("preserves picks across transient network and server errors", () => {
+    for (const status of [undefined, 0, 408, 429, 500, 503]) assert.equal(canQueueMomentVote(status), true);
+  });
+
+  it("does not keep replaying expired, unauthorized, or invalid votes", () => {
+    for (const status of [401, 403, 404, 409, 422]) assert.equal(canQueueMomentVote(status), false);
   });
 });

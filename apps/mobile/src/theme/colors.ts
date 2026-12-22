@@ -24,6 +24,21 @@ export const colors = {
   pinkGlow: "rgba(255, 77, 141, 0.3)",
 };
 
+/** Feed quiz spec: deep purple screen, question card, clue and option surfaces. */
+export const feedSpec = {
+  screen: "#1A0F2E",
+  card: "#241740",
+  cardBorder: "rgba(255, 255, 255, 0.08)",
+  well: "#2C1D4D",
+  wellBorder: "rgba(255, 255, 255, 0.10)",
+  helperBorder: "rgba(255, 255, 255, 0.14)",
+  navBorder: "rgba(255, 255, 255, 0.08)",
+  text: "#FFFFFF",
+  lavender: "#E9D5FF",
+  muted: "#B8A9C9",
+  lime: "#C6FF3D",
+} as const;
+
 /** Warm Stitch "surface" palette used by the onboarding flow. */
 export const surface = {
   base: "#1d1013",

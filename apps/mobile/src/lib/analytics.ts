@@ -40,6 +40,7 @@ export type AnalyticsEvent =
   | "streak_ritual_shown"
   | "streak_ritual_remind"
   | "streak_ritual_dismiss"
+  | "streak_pledge_taken"
   | "daily_featured_viewed"
   | "daily_featured_played"
   | "friend_challenge_prompt_shown"
@@ -291,13 +292,21 @@ export async function noteGameCompletedAnalytics(props: {
 }): Promise<{ isFirstPlay: boolean; activatedNow: boolean }> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const store = require("./retentionStorage") as typeof import("./retentionStorage");
-  await initRetentionAnalytics();
-  const { count, isFirstPlay } = await store.incrementGamesCompleted();
-  if (retention) {
-    retention.gamesCompleted = count;
+  let count = (retention?.gamesCompleted ?? 0) + 1;
+  let isFirstPlay = (retention?.gamesCompleted ?? 0) === 0;
+  try {
+    await initRetentionAnalytics();
+    const incremented = await store.incrementGamesCompleted();
+    count = incremented.count;
+    isFirstPlay = incremented.isFirstPlay;
+    if (retention) {
+      retention.gamesCompleted = count;
+    }
+  } catch {
+    // Storage failure must not drop the completion event or its game id.
   }
   capture("game_completed", {
-    game_id: props.gameId,
+    game_id: props.gameId || "unknown",
     score: props.score,
     duration_seconds: props.durationSeconds,
     is_first_play: isFirstPlay,
@@ -305,17 +314,21 @@ export async function noteGameCompletedAnalytics(props: {
     ...retentionProps(),
   });
   let activatedNow = false;
-  if (!retention?.activated) {
-    activatedNow = await store.markUserActivated();
-    if (activatedNow && retention) retention.activated = true;
-    if (activatedNow) {
-      capture("user_activated", {
-        game_id: props.gameId,
-        score: props.score,
-        ...retentionProps(),
-        games_completed_lifetime: count,
-      });
+  try {
+    if (!retention?.activated) {
+      activatedNow = await store.markUserActivated();
+      if (activatedNow && retention) retention.activated = true;
+      if (activatedNow) {
+        capture("user_activated", {
+          game_id: props.gameId || "unknown",
+          score: props.score,
+          ...retentionProps(),
+          games_completed_lifetime: count,
+        });
+      }
     }
+  } catch {
+    // Activation bookkeeping is separate from recording the completion.
   }
   return { isFirstPlay, activatedNow };
 }

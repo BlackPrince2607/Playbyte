@@ -4,7 +4,10 @@ import { describe, it } from "node:test";
 import { definition, playHeadless, runConformance } from "../../../testing/harness";
 import { CARD_COUNT, FLIP_BACK_MS, PAIR_COUNT } from "./faces";
 import { deal, memoryEngine, type MemoryAction, type MemoryState } from "./engine";
+import { emptyBundle } from "../../../content/types";
+import { createManualClock } from "../../../core/clock";
 import { createRng } from "../../../core/rng";
+import { SessionRunner } from "../../../session/runner";
 
 const def = () => definition({ engine: "memory", variation: "pairs", timeLimitSec: 45, maxScore: 1200 });
 
@@ -56,6 +59,33 @@ describe("memory pairs", () => {
     assert.ok(snap.state.cleared);
     assert.equal(snap.state.matches, PAIR_COUNT);
     assert.ok((snap.result?.score ?? 0) > 0);
+  });
+
+  it("preserves graded attempts when a partially matched board is restored", () => {
+    const options = {
+      engine: memoryEngine,
+      definition: def(),
+      content: emptyBundle,
+      gameKey: "memory",
+      sessionId: "saved-pairs",
+      seed: "partial",
+    };
+    const runner = new SessionRunner({ ...options, clock: createManualClock() });
+    runner.start();
+    const cards = runner.getSnapshot().state.cards;
+    const match = cards.findIndex((card, i) => i > 0 && card.face === cards[0].face);
+    runner.dispatch({ type: "flip", index: 0 });
+    runner.dispatch({ type: "flip", index: match });
+    assert.equal(runner.getSnapshot().state.matches, 1);
+    runner.pause();
+    const saved = JSON.parse(JSON.stringify(runner.serialize()));
+    const restored = new SessionRunner({ ...options, restore: saved, clock: createManualClock(saved.activeElapsedMs) });
+    restored.resume();
+    restored.end();
+    assert.equal(restored.getSnapshot().result?.correct, 1);
+    assert.deepEqual(restored.rounds, [
+      { round: 1, points: runner.getSnapshot().score, correct: 1, attempts: 1 },
+    ]);
   });
 
   it("flips mismatched cards back after the lock window", () => {

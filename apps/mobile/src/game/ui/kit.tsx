@@ -1,18 +1,21 @@
 /** Shared game UI building blocks (answer tiles, hint bar, clue card) used across engine views. */
-import React, { createContext, useContext } from "react";
+import React, { createContext, useContext, useEffect } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, {
+  Easing,
   FadeInDown,
   interpolateColor,
   useAnimatedStyle,
   useSharedValue,
+  withRepeat,
   withSequence,
   withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { useLanguage } from "../../context/LanguageContext";
 import { localizeChrome } from "../../i18n/chrome";
-import { colors, radius, spacing } from "../../theme/colors";
+import { FEED_CHROME } from "../../lib/feedLayout";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { feedCard, fonts, type } from "../../theme/typography";
 import { hintCoinCost } from "../../lib/economy";
 import type { Hint } from "../core/types";
@@ -26,7 +29,6 @@ export function OptionTile({
   state = "idle",
   disabled,
   onPress,
-  index,
   compact,
 }: {
   label: string;
@@ -44,8 +46,10 @@ export function OptionTile({
   const off = disabled || state === "eliminated";
   return (
     <Animated.View
-      entering={prefersReducedMotion() ? undefined : FadeInDown.delay((index ?? 0) * 45).duration(220)}
-      style={[anim, state === "eliminated" && { opacity: 0.25 }, state === "dim" && { opacity: 0.55 }]}
+      // Entering layout animations fight the press transform on this same view and,
+      // on Android, can leave a stale copy of the option offset behind the live one.
+      collapsable={false}
+      style={[styles.optionSlot, anim, state === "eliminated" && { opacity: 0.25 }, state === "dim" && { opacity: 0.55 }]}
     >
       <Pressable
         accessibilityRole="button"
@@ -60,9 +64,10 @@ export function OptionTile({
         style={({ pressed }) => [
           styles.tile,
           compact && styles.tileCompact,
+          compact && styles.tileFeed,
           state === "correct" && styles.correct,
           state === "wrong" && styles.wrong,
-          pressed && !off && { borderColor: colors.lime },
+          pressed && !off && (compact ? styles.tileFeedActive : { borderColor: colors.lime }),
         ]}
       >
         <Text
@@ -70,7 +75,9 @@ export function OptionTile({
             feedCard.option,
             compact && feedCard.optionCompact,
             styles.tileLabel,
-            { fontFamily: ui.bodyBold },
+            compact && styles.tileLabelFeed,
+            { fontFamily: compact ? ui.displayMedium : ui.bodyBold, includeFontPadding: false },
+            compact && { color: feedSpec.text },
             (state === "correct" || state === "wrong") && { color: colors.ink },
           ]}
           numberOfLines={2}
@@ -79,7 +86,13 @@ export function OptionTile({
           {emoji ? `${emoji}  ` : ""}
           {label}
         </Text>
-        {state === "correct" ? <Text style={styles.mark}>✓</Text> : state === "wrong" ? <Text style={styles.mark}>✕</Text> : null}
+        {state === "correct" ? (
+          <Text style={styles.mark}>✓</Text>
+        ) : state === "wrong" ? (
+          <Text style={styles.mark}>✕</Text>
+        ) : compact ? (
+          <View style={styles.radio} />
+        ) : null}
       </Pressable>
     </Animated.View>
   );
@@ -149,8 +162,6 @@ export function GridTile({
 
 export type HintPrices = {
   engine: string;
-  freeLeft: number;
-  freeText: string;
   coinText: (cost: number) => string;
 };
 
@@ -201,7 +212,12 @@ function HintChip({
       }}
     >
       <Animated.View style={[styles.hint, anim]}>
-        <Text style={[type.metadata, { color: colors.paper, fontFamily: fonts.bodyBold }]}>
+        <Text
+          style={[type.metadata, styles.hintLabel, { color: colors.paper, fontFamily: fonts.bodyBold }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
+        >
           💡 {label}
           {tag ? <Text style={{ color: paid ? colors.lilac : colors.lime }}>{`  ${tag}`}</Text> : null}
           {!tag && hint.cost ? <Text style={{ color: colors.lilac }}>{`  −${hint.cost}`}</Text> : null}
@@ -218,9 +234,8 @@ export function HintBar({ hints, onHint }: { hints: Hint[]; onHint: (id: string)
     <View style={styles.hintRow}>
       {hints.map((h) => {
         const coinCost = prices ? hintCoinCost(prices.engine, h.id) : null;
-        const tag =
-          prices && coinCost != null ? (prices.freeLeft > 0 ? prices.freeText : prices.coinText(coinCost)) : null;
-        const paid = tag != null && tag !== prices?.freeText;
+        const tag = prices && coinCost != null ? prices.coinText(coinCost) : null;
+        const paid = tag != null;
         return <HintChip key={h.id} hint={h} tag={tag} paid={paid} onHint={onHint} />;
       })}
     </View>
@@ -249,18 +264,35 @@ export function ClueCard({
     hero?.kind === "emoji"
       ? compact
         ? [...hero.value].length <= 2
-          ? 56
+          ? 52
           : [...hero.value].length <= 4
             ? 44
-            : 36
+            : 34
         : [...hero.value].length <= 2
           ? 96
           : [...hero.value].length <= 4
             ? 72
             : 52
       : 0;
+  const pulse = useSharedValue(1);
+  useEffect(() => {
+    if (!compact || prefersReducedMotion()) {
+      pulse.value = 1;
+      return;
+    }
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(1.03, { duration: 1200, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, { duration: 1200, easing: Easing.inOut(Easing.ease) }),
+      ),
+      -1,
+      false,
+    );
+  }, [compact, pulse]);
+  const pulseStyle = useAnimatedStyle(() => ({ transform: [{ scale: pulse.value }] }));
+
   return (
-    <View style={[styles.clueCard, compact && styles.clueCardCompact]}>
+    <Animated.View style={[styles.clueCard, compact && styles.clueCardCompact, compact && pulseStyle]}>
       {hero?.kind === "emoji" ? (
         <Text style={{ fontSize: emojiSize, lineHeight: emojiSize * 1.2, textAlign: "center" }} accessibilityLabel="Emoji clue">
           {hero.value}
@@ -273,11 +305,16 @@ export function ClueCard({
           <Text style={[compact ? type.bodySm : type.bodyLg, { color: colors.paper, textAlign: "center" }]}>{c.value}</Text>
         </Animated.View>
       ))}
-    </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
+  optionSlot: {
+    width: "100%",
+    flexShrink: 0,
+    alignSelf: "stretch",
+  },
   tile: {
     minHeight: 56,
     backgroundColor: colors.cardAlt,
@@ -291,9 +328,30 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   tileCompact: {
-    minHeight: 44,
-    paddingVertical: 10,
-    marginBottom: spacing.xs,
+    minHeight: FEED_CHROME.optionMinHeight,
+    paddingVertical: FEED_CHROME.optionPadV,
+    paddingHorizontal: FEED_CHROME.optionPadH,
+    marginBottom: FEED_CHROME.optionGap,
+  },
+  tileFeed: {
+    backgroundColor: feedSpec.well,
+    borderColor: feedSpec.wellBorder,
+    borderRadius: FEED_CHROME.optionRadius,
+    borderWidth: 1,
+  },
+  tileFeedActive: {
+    borderColor: feedSpec.lime,
+    borderWidth: 1.5,
+  },
+  tileLabelFeed: { textAlign: "left" },
+  radio: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.25)",
+    backgroundColor: "transparent",
+    marginLeft: spacing.sm,
   },
   correct: { backgroundColor: colors.lime, borderColor: colors.lime },
   wrong: { backgroundColor: colors.pink, borderColor: colors.pink },
@@ -310,19 +368,20 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   gridLabel: { color: colors.paper, fontFamily: fonts.bodyBold, textAlign: "center" },
-  hintRow: { flexDirection: "row", justifyContent: "center", gap: spacing.sm, marginTop: spacing.xs },
-  hintPressable: { borderRadius: radius.pill, overflow: "hidden" },
+  hintRow: { flexDirection: "row", justifyContent: "center", alignItems: "center", flexShrink: 0, gap: spacing.sm, marginTop: spacing.xs },
+  hintPressable: { borderRadius: radius.pill, overflow: "hidden", flexShrink: 1, maxWidth: "48%" },
   hint: {
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: "center",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderRadius: radius.pill,
     borderWidth: 1.5,
     borderColor: colors.line,
     backgroundColor: colors.card,
   },
+  hintLabel: { lineHeight: 18, textAlign: "center", includeFontPadding: false },
   clueCard: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,
@@ -335,9 +394,14 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   clueCardCompact: {
-    padding: spacing.sm,
-    minHeight: 72,
+    paddingVertical: 20,
+    paddingHorizontal: 16,
+    minHeight: 96,
     gap: spacing.xs,
+    backgroundColor: feedSpec.well,
+    borderColor: feedSpec.wellBorder,
+    borderWidth: 1,
+    borderRadius: 16,
   },
   clueImage: { width: "100%", aspectRatio: 16 / 10, borderRadius: radius.md },
   clueLine: { paddingVertical: 2 },

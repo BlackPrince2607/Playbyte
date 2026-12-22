@@ -18,7 +18,7 @@ import { FeedTopBar } from "../../components/FeedTopBar";
 import { useApp } from "../../context/AppContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { prefersReducedMotion } from "../../game/ui/feedback";
-import { colors, radius, spacing, surface } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing, surface } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 
 type Props = {
@@ -97,8 +97,6 @@ export function BattleHomeScreen({ onPlayRandom, onChallengeFriend, onFriends, o
         </View>
 
         <Animated.View entering={reduced ? undefined : FadeInDown.duration(280)} style={styles.card}>
-          <View style={[styles.glow, styles.glowPink, { top: -32, right: -32 }]} />
-          <View style={[styles.glow, styles.glowLime, { bottom: -32, left: -32 }]} />
           <View style={styles.vsRow}>
             <View style={[styles.ring, { transform: [{ rotate: "-6deg" }] }]}>
               <AvatarImage displayName={youName} avatarKey={me?.avatarKey} size={56} />
@@ -126,7 +124,6 @@ export function BattleHomeScreen({ onPlayRandom, onChallengeFriend, onFriends, o
         </Animated.View>
 
         <Animated.View entering={reduced ? undefined : FadeInDown.delay(80).duration(280)} style={styles.card}>
-          <View style={[styles.glow, styles.glowLime, { top: -20, right: -20 }]} />
           <View style={styles.vsRow}>
             <View style={styles.ring}>
               <AvatarImage displayName={youName} avatarKey={me?.avatarKey} size={56} />
@@ -191,7 +188,7 @@ export function BattleHomeScreen({ onPlayRandom, onChallengeFriend, onFriends, o
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
+  root: { flex: 1, backgroundColor: feedSpec.screen },
   scroll: {
     paddingHorizontal: spacing.margin,
     paddingBottom: spacing.xl,
@@ -243,14 +240,6 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: spacing.sm,
   },
-  glow: {
-    position: "absolute",
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-  },
-  glowPink: { backgroundColor: "rgba(255,77,141,0.2)" },
-  glowLime: { backgroundColor: "rgba(189,245,50,0.15)" },
   vsRow: {
     flexDirection: "row",
     alignItems: "center",

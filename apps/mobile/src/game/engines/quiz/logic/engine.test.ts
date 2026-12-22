@@ -45,8 +45,8 @@ describe("quiz core", () => {
 
   it("builds questions with the right option count, unique labels and the answer present", () => {
     for (const [level, n] of [
-      [0, 3],
-      [1, 5],
+      [0, 4],
+      [1, 4],
     ] as const) {
       const { runner } = playHeadless({ engine: guessEngine, definition: def({ difficulty: { start: level, controller: "fixed" } }), content, pickAction: right, stopAfter: 0 });
       const q = runner.getSnapshot().state.q!;

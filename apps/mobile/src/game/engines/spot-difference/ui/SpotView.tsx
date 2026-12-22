@@ -90,14 +90,12 @@ function Picture({
   onTap: (x: number, y: number) => void;
   enabled: boolean;
 }) {
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const source = pictureSource(uri);
-  useEffect(() => {
-    setStatus("loading");
-  }, [uri]);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(source ? "loading" : "error");
+  const canTap = enabled && status === "ready";
 
   const handle = (e: GestureResponderEvent) => {
-    if (!enabled) return;
+    if (!canTap) return;
     onTap(e.nativeEvent.locationX / width, e.nativeEvent.locationY / width);
   };
   const miss = state.lastTap && !state.lastTap.ok ? state.lastTap : null;
@@ -108,6 +106,7 @@ function Picture({
   return (
     <Pressable
       onPress={handle}
+      disabled={!canTap}
       accessibilityRole="imagebutton"
       accessibilityLabel={`Picture ${label}. ${state.found.length} of ${state.diffs.length} differences found.`}
       accessibilityHint="Tap where this picture differs from the other one. Hints mark a difference for you."
@@ -200,8 +199,8 @@ export function SpotView({
       <View style={{ flex: 1, alignItems: "center", gap: stackGap, minHeight: 0 }} onLayout={onLayout}>
         {width > 0 ? (
           <>
-            <Picture uri={leftUri} side="left" width={width} aspect={aspect} label="A" state={state} onTap={tap} enabled={playing} />
-            <Picture uri={rightUri} side="right" width={width} aspect={aspect} label="B" state={state} onTap={tap} enabled={playing} />
+            <Picture key={`left:${leftUri}`} uri={leftUri} side="left" width={width} aspect={aspect} label="A" state={state} onTap={tap} enabled={playing} />
+            <Picture key={`right:${rightUri}`} uri={rightUri} side="right" width={width} aspect={aspect} label="B" state={state} onTap={tap} enabled={playing} />
           </>
         ) : null}
       </View>

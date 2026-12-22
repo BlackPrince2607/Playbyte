@@ -1,15 +1,18 @@
 import random
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, case, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.infrastructure.postgres.models import (
+    Category,
     ContentTag,
+    ContentTopic,
     ContentWindow,
     CrowdSnapshot,
     Friendship,
@@ -17,28 +20,45 @@ from app.infrastructure.postgres.models import (
     MiniGame,
     Moment,
     MomentTag,
+    MomentView,
     Profile,
     Response,
     ResponseVisibility,
     UserInterest,
 )
 from app.infrastructure.storage.objects import get_object_storage
+from app.modules.content.freshness import (
+    ConceptIndex,
+    ContentRecord,
+    novelty_tier,
+    reuse_eligibility,
+    same_concept,
+)
 from app.modules.crowd.volume import volume_state
-from app.modules.feed.ranking import FeedCursor, RankedItem, fill_page, moment_score, rotate_games
-from app.modules.feed.stock import ensure_feed_has_moments
+from app.modules.feed.exposure import concept_history, exposed_moments
+from app.modules.feed.ranking import (
+    FeedCursor,
+    RankedItem,
+    diversify,
+    fill_priority_page,
+    rotate_games,
+    weighted_score,
+)
 from app.modules.social.service import EMPTY_ENGAGEMENT, engagement_for, game_engagement_for
 
 # Random score added per request: reshuffles moments within the same tier (interest match is +100,
 # freshness up to +50) while active-window moments (+1000) still lead.
 MOMENT_JITTER = 100.0
-# Keep unanswered polls/quizzes ahead of ones the viewer already picked; answered cards still recycle
-# so the feed does not collapse to games-only.
+# Unanswered cards always lead. Fresh unanswered (current batch) lead stale unanswered.
+# Answered cards recycle only after every unattended card of that kind.
 UNANSWERED_BOOST = 10_000.0
+FRESH_HOURS = 24.0
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]+")
 _ARABIC_RE = re.compile(r"[\u0600-\u06FF]+")
 _MULTI_SPACE_RE = re.compile(r"\s{2,}")
 _HAS_LATIN_RE = re.compile(r"[A-Za-z0-9]")
 _LATIN_TOKEN_RE = re.compile(r"(?:^|\s)[A-Za-z][A-Za-z0-9''!?.%&-]{0,40}(?=\s|$)")
+_QUOTED_RE = re.compile(r"[\"'‘’“”]([^\"'‘’“”]{1,48})[\"'‘’“”]")
 
 
 def _latin_display(text: str | None) -> str:
@@ -64,7 +84,16 @@ def _hindi_display(text: str | None) -> str:
     if not _DEVANAGARI_RE.search(cleaned):
         return ""
     cleaned = re.sub(r"\s*[|/·]+\s*", " ", cleaned)
+    quoted: list[str] = []
+
+    def _hold_quote(match: re.Match[str]) -> str:
+        quoted.append(match.group(0))
+        return f" ⟦{len(quoted) - 1}⟧ "
+
+    cleaned = _QUOTED_RE.sub(_hold_quote, cleaned)
     cleaned = _LATIN_TOKEN_RE.sub(" ", cleaned)
+    for i, chunk in enumerate(quoted):
+        cleaned = cleaned.replace(f"⟦{i}⟧", chunk)
     cleaned = _MULTI_SPACE_RE.sub(" ", cleaned).strip()
     cleaned = re.sub(r"([?!])\s*[?!]+$", r"\1", cleaned).strip()
     if not cleaned or not _DEVANAGARI_RE.search(cleaned):
@@ -90,8 +119,25 @@ async def interest_ids(session: AsyncSession, user_id: UUID | None, guest_id: UU
     return set()
 
 
+async def interest_slugs(session: AsyncSession, user_id: UUID | None, guest_id: UUID | None) -> set[str]:
+    ids = await interest_ids(session, user_id, guest_id)
+    if not ids:
+        return set()
+    rows = await session.scalars(select(Category.slug).where(Category.id.in_(ids)))
+    return {slug for slug in rows if slug}
+
+
 def _wants_hindi(lang: str | None) -> bool:
     return bool(lang) and lang.lower().startswith("hi")
+
+
+def _moment_is_fresh(m: Moment, now: datetime) -> bool:
+    starts = m.starts_at
+    if starts is None:
+        return False
+    if starts.tzinfo is None:
+        starts = starts.replace(tzinfo=UTC)
+    return (now - starts).total_seconds() <= FRESH_HOURS * 3600
 
 
 def _moment_matches_lang(m: Moment, lang: str | None) -> bool:
@@ -113,13 +159,64 @@ async def load_live_moments(session: AsyncSession, *, lang: str | None = None) -
     now = datetime.now(UTC)
     stmt = (
         select(Moment)
+        .outerjoin(ContentTopic, Moment.topic_id == ContentTopic.id)
         .options(selectinload(Moment.options), selectinload(Moment.category))
         .where(Moment.status == "live")
         .where(or_(Moment.starts_at.is_(None), Moment.starts_at <= now))
         .where(or_(Moment.ends_at.is_(None), Moment.ends_at > now))
+        # Effective expiry is the earlier of the card and its topic. Invalidated topics stay out.
+        .where(
+            or_(
+                Moment.topic_id.is_(None),
+                and_(
+                    ContentTopic.topic_status.notin_(("EXPIRED", "INVALIDATED", "ARCHIVED")),
+                    or_(ContentTopic.expires_at.is_(None), ContentTopic.expires_at > now),
+                ),
+            )
+        )
     )
     rows = list(await session.scalars(stmt))
-    return [m for m in rows if _moment_matches_lang(m, lang)]
+    return [
+        m for m in rows
+        if _moment_matches_lang(m, lang)
+        and _trivia_option_count_ok(m)
+        and _has_localized_copy(m, lang)
+        and _factual_answer_ok(m)
+    ]
+
+
+def _factual_answer_ok(m: Moment) -> bool:
+    """Keep cards that failed verification, or still need review, out of feed delivery."""
+    from app.modules.content.verification import moment_deliverable
+
+    return moment_deliverable(
+        m.prompt,
+        list(getattr(m, "options", None) or []),
+        scoring_mode=getattr(m, "scoring_mode", None),
+        content_format=getattr(m, "content_format", None),
+        quality_details=getattr(m, "quality_details", None),
+    )
+
+
+def _trivia_option_count_ok(m: Moment) -> bool:
+    """Scored trivia and quiz cards are shown only when they have exactly four options."""
+    if getattr(m, "scoring_mode", None) != "correct_option":
+        return True
+    options = getattr(m, "options", None) or []
+    return len(options) == 4 and sum(bool(option.is_correct) for option in options) == 1
+
+
+def _localized_copy(value: str | None, hindi_value: str | None, content_lang: str, lang: str | None) -> str:
+    if content_lang == "hi":
+        return _hindi_display(value)
+    return _hindi_display(hindi_value) if _wants_hindi(lang) else _latin_display(value)
+
+
+def _has_localized_copy(m: Moment, lang: str | None) -> bool:
+    content_lang = (m.content_lang or "en").strip().lower()
+    return bool(_localized_copy(m.prompt, m.prompt_hi, content_lang, lang)) and bool(m.options) and all(
+        option.image_key or _localized_copy(option.label, option.label_hi, content_lang, lang) for option in m.options
+    )
 
 
 async def tags_for_moments(session: AsyncSession, moment_ids: list[UUID]) -> dict[UUID, list[dict]]:
@@ -136,8 +233,8 @@ async def tags_for_moments(session: AsyncSession, moment_ids: list[UUID]) -> dic
     return out
 
 
-async def active_window_ids(session: AsyncSession) -> set[UUID]:
-    now = datetime.now(UTC)
+async def active_window_ids(session: AsyncSession, *, at: datetime | None = None) -> set[UUID]:
+    now = at or datetime.now(UTC)
     rows = await session.scalars(
         select(ContentWindow.id).where(
             ContentWindow.status == "active",
@@ -146,6 +243,204 @@ async def active_window_ids(session: AsyncSession) -> set[UUID]:
         )
     )
     return set(rows)
+
+
+async def seen_moment_ids(
+    session: AsyncSession, moment_ids: list[UUID], user_id: UUID | None, guest_id: UUID | None
+) -> set[UUID]:
+    if not moment_ids or not (user_id or guest_id):
+        return set()
+    owner = MomentView.user_id == user_id if user_id else MomentView.guest_session_id == guest_id
+    rows = await session.scalars(
+        select(MomentView.moment_id).where(
+            MomentView.moment_id.in_(moment_ids),
+            owner,
+            or_(MomentView.interaction_status.is_(None), MomentView.interaction_status != "FETCHED"),
+        )
+    )
+    return set(rows)
+
+
+async def record_moment_views(
+    session: AsyncSession,
+    moment_ids: list[UUID],
+    user_id: UUID | None,
+    guest_id: UUID | None,
+    *,
+    status: str = "SEEN",
+) -> int:
+    if status not in {"SEEN", "SKIPPED"}:
+        status = "SEEN"
+    return await _write_moment_views(session, moment_ids, user_id, guest_id, status)
+
+
+async def mark_view_answered(
+    session: AsyncSession,
+    moment_id: UUID,
+    user_id: UUID | None,
+    guest_id: UUID | None,
+) -> None:
+    await _write_moment_views(session, [moment_id], user_id, guest_id, "ANSWERED")
+
+
+async def _write_moment_views(
+    session: AsyncSession,
+    ids: list[UUID],
+    user_id: UUID | None,
+    guest_id: UUID | None,
+    status: str,
+) -> int:
+    if not ids or not (user_id or guest_id):
+        return 0
+    # The impression request and the response request commonly reach the API together.
+    # Match the partial unique indexes from migration 0018, and ignore IDs from stale caches.
+    table = MomentView.__table__
+    col = table.c
+    actor_column = col.user_id if user_id else col.guest_session_id
+    now = datetime.now(UTC)
+    stamp = literal(now, col.seen_at.type)
+    stmt = insert(table).from_select(
+        ["moment_id", actor_column.name, "seen_at", "first_seen_at", "last_seen_at", "interaction_status",
+         "skipped_at", "answered_at", "impression_count"],
+        select(
+            Moment.id, literal(user_id or guest_id, actor_column.type), stamp, stamp, stamp, literal(status),
+            literal(now if status == "SKIPPED" else None, col.skipped_at.type),
+            literal(now if status == "ANSWERED" else None, col.answered_at.type), literal(1),
+        )
+        .where(Moment.id.in_(set(ids)), Moment.status.in_(("live", "closed", "retired")))
+        .order_by(Moment.id),
+    )
+    # SKIPPED is the follow-up to the same impression, not a second impression.
+    updates = {
+        "first_seen_at": case((col.interaction_status == "FETCHED", stamp),
+                              else_=func.coalesce(col.first_seen_at, col.seen_at)),
+        "last_seen_at": func.greatest(col.last_seen_at, stamp),
+        "impression_count": case(
+            (col.interaction_status == "FETCHED", 1),
+            else_=col.impression_count + int(status == "SEEN"),
+        ),
+    }
+    if status == "ANSWERED":
+        updates.update(interaction_status="ANSWERED", answered_at=func.coalesce(col.answered_at, stamp))
+    elif status == "SKIPPED":
+        updates.update(
+            interaction_status=case((col.interaction_status == "ANSWERED", "ANSWERED"), else_="SKIPPED"),
+            skipped_at=case((col.interaction_status == "ANSWERED", col.skipped_at), else_=stamp),
+        )
+    else:
+        updates["interaction_status"] = case(
+            (col.interaction_status == "FETCHED", "SEEN"), else_=col.interaction_status
+        )
+    result = await session.execute(stmt.on_conflict_do_update(
+        index_elements=[col.moment_id, actor_column],
+        index_where=actor_column.is_not(None),
+        set_=updates,
+    ).returning(col.moment_id))
+    return len(result.scalars().all())
+
+
+async def view_last_seen(
+    session: AsyncSession, moment_ids: list[UUID], user_id: UUID | None, guest_id: UUID | None
+) -> dict[UUID, datetime]:
+    if not moment_ids or not (user_id or guest_id):
+        return {}
+    owner = MomentView.user_id == user_id if user_id else MomentView.guest_session_id == guest_id
+    rows = await session.execute(
+        select(MomentView.moment_id, MomentView.first_seen_at, MomentView.seen_at).where(
+            MomentView.moment_id.in_(moment_ids), owner
+        )
+    )
+    return {moment_id: (last_seen or seen) for moment_id, last_seen, seen in rows}
+
+
+def moment_feed_tier(moment: Moment, *, answered: set[UUID], seen: set[UUID], now: datetime) -> str:
+    if moment.id in answered:
+        return "played"
+    if moment.id in seen:
+        return "seen"
+    if _moment_is_fresh(moment, now):
+        return "fresh"
+    return "backlog"
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+async def recently_seen_ids(
+    session: AsyncSession,
+    moment_ids: list[UUID],
+    user_id: UUID | None,
+    guest_id: UUID | None,
+    since: datetime,
+) -> set[UUID]:
+    if not moment_ids or not (user_id or guest_id):
+        return set()
+    owner = MomentView.user_id == user_id if user_id else MomentView.guest_session_id == guest_id
+    rows = await session.execute(
+        select(MomentView.moment_id, MomentView.last_seen_at, MomentView.seen_at).where(
+            MomentView.moment_id.in_(moment_ids), owner
+        )
+    )
+    return {
+        moment_id
+        for moment_id, last_seen, seen_at in rows
+        if _as_utc(last_seen or seen_at) >= since
+    }
+
+
+async def answered_times(
+    session: AsyncSession, moment_ids: list[UUID], user_id: UUID | None, guest_id: UUID | None
+) -> dict[UUID, datetime]:
+    if not moment_ids or not (user_id or guest_id):
+        return {}
+    owner = Response.user_id == user_id if user_id else Response.guest_session_id == guest_id
+    rows = await session.execute(
+        select(Response.moment_id, Response.created_at).where(Response.moment_id.in_(moment_ids), owner)
+    )
+    return {moment_id: created for moment_id, created in rows}
+
+
+async def category_activity_scores(
+    session: AsyncSession, user_id: UUID | None, guest_id: UUID | None, *, before: datetime
+) -> dict[UUID, float]:
+    """Share of this actor's answers by category, from recorded responses."""
+    if not (user_id or guest_id):
+        return {}
+    owner = Response.user_id == user_id if user_id else Response.guest_session_id == guest_id
+    rows = await session.execute(
+        select(Moment.category_id)
+        .join(Response, Response.moment_id == Moment.id)
+        .where(owner, Response.created_at < before)
+    )
+    counts: dict[UUID, int] = {}
+    total = 0
+    for (category_id,) in rows:
+        counts[category_id] = counts.get(category_id, 0) + 1
+        total += 1
+    view_owner = MomentView.user_id == user_id if user_id else MomentView.guest_session_id == guest_id
+    view_rows = await session.execute(
+        select(Moment.category_id, MomentView.interaction_status)
+        .join(MomentView, MomentView.moment_id == Moment.id)
+        .where(
+            view_owner,
+            func.coalesce(MomentView.first_seen_at, MomentView.seen_at) < before,
+            MomentView.interaction_status != "FETCHED",
+        )
+    )
+    try:
+        view_list = list(view_rows)
+    except TypeError:
+        view_list = []
+    for category_id, status in view_list:
+        if not isinstance(category_id, UUID):
+            continue
+        weight = 0 if status == "SKIPPED" else 1
+        counts[category_id] = counts.get(category_id, 0) + weight
+        total += weight
+    if not total:
+        return {}
+    return {category_id: count / total for category_id, count in counts.items()}
 
 
 async def answered_moment_ids(
@@ -187,37 +482,228 @@ async def build_feed(
     """
     rng = rng or random.Random()
     new_seed = lambda: rng.getrandbits(31)  # noqa: E731
-    position = (cursor and FeedCursor.decode(cursor)) or FeedCursor(
-        new_seed(), 0, new_seed(), 0, new_seed(), 0
-    )
-    interests = await interest_ids(session, user_id, guest_id)
-    windows = await active_window_ids(session)
-    loaded = await load_live_moments(session, lang=lang)
-    if not loaded:
-        # Missed refresh / short endsAt used to empty the moment pool while games stayed enabled.
-        await ensure_feed_has_moments(session, user_id)
-        loaded = await load_live_moments(session, lang=lang)
-    answered = await answered_moment_ids(session, [m.id for m in loaded], user_id, guest_id)
-    # Preference picks are the pool. If those categories have nothing live yet, widen so the feed works.
-    moments = [m for m in loaded if m.category_id in interests] if interests else loaded
-    if interests and not moments:
-        moments = loaded
     now = datetime.now(UTC)
-    by_id = {m.id: m for m in moments}
-    base_scores = {
-        str(m.id): moment_score(
-            now=now,
-            starts_at=m.starts_at,
-            in_active_window=m.content_window_id in windows if m.content_window_id else False,
-            interest_match=m.category_id in interests,
-            prompt_len=len((m.prompt or "").strip()),
+    position = FeedCursor.decode(cursor) if cursor else None
+    now_micros = int(now.timestamp()) * 1_000_000 + now.microsecond
+    if position and position.session_start:
+        stamp = position.session_start
+        if stamp <= 253402300799:  # Older API cursors stored seconds.
+            stamp *= 1_000_000
+        if stamp > now_micros:
+            position = None
+        else:
+            session_start = datetime.fromtimestamp(stamp // 1_000_000, UTC).replace(microsecond=stamp % 1_000_000)
+    if position is None:
+        cursor = None
+        position = FeedCursor(new_seed(), 0, new_seed(), 0, new_seed(), 0, 0, now_micros)
+        session_start = now
+    elif position.session_start == 0:
+        position = FeedCursor(
+            position.quiz_seed,
+            position.quiz_offset,
+            position.poll_seed,
+            position.poll_offset,
+            position.game_seed,
+            position.game_offset,
+            position.phase,
+            now_micros,
         )
-        + (0.0 if m.id in answered else UNANSWERED_BOOST)
+        session_start = now
+    interests = await interest_ids(session, user_id, guest_id)
+    windows = await active_window_ids(session, at=session_start)
+    loaded = await load_live_moments(session, lang=lang)
+    if cursor:
+        loaded = [
+            m for m in loaded
+            if (not m.starts_at or _as_utc(m.starts_at) <= session_start)
+            and (getattr(m, "created_at", None) is None or _as_utc(m.created_at) <= session_start)
+        ]
+    # Expired cards are already excluded by the query. Valid evergreen cards remain eligible
+    # and rank below fresher cards inside the same interaction priority.
+    # Preference picks are the pool. Unselected categories stay out.
+    moments = [m for m in loaded if m.category_id in interests] if interests else loaded
+    # Suppression follows exposures recorded before this scroll began, so pages already
+    # laid out keep their positions while later sessions leave seen concepts out.
+    exposure_cutoff = session_start if cursor else None
+    all_exposures = await exposed_moments(session, user_id, guest_id)
+    exposures = [
+        exposure
+        for exposure in all_exposures
+        if exposure_cutoff is None or exposure[2] is None or _as_utc(exposure[2]) < exposure_cutoff
+    ]
+    # Exposures recorded while this scroll is in progress are skipped when a page is
+    # emitted. They stay in the ordered sequence so cursor offsets keep their positions.
+    session_exposures = [
+        record
+        for record, _state, when in all_exposures
+        if exposure_cutoff is not None and when is not None and _as_utc(when) >= exposure_cutoff
+    ]
+    exposed_records = [record for record, _state, _when in exposures]
+    exposed_ids = {record.id for record in exposed_records}
+    history = await concept_history(session) if loaded else []
+    history_index = ConceptIndex(history)
+
+    def moment_record(m: Moment) -> ContentRecord:
+        category = getattr(getattr(m, "category", None), "slug", None)
+        details = getattr(m, "quality_details", None)
+        details = details if isinstance(details, dict) else {}
+        return ContentRecord(
+            id=str(m.id),
+            kind="moment",
+            prompt=m.prompt or "",
+            language=getattr(m, "content_lang", None) or "en",
+            category=category,
+            created_at=getattr(m, "created_at", None),
+            status=m.status,
+            concept_id=getattr(m, "content_concept_id", None),
+            prompt_hi=getattr(m, "prompt_hi", None),
+            content_class=getattr(m, "content_class", None),
+            ends_at=getattr(m, "ends_at", None),
+            quality_score=getattr(m, "quality_score", None),
+            last_verified_at=getattr(m, "last_verified_at", None),
+            source_reference=getattr(m, "source_reference", None),
+            quality_outcome=details.get("outcome"),
+            editorial_status=details.get("editorialStatus"),
+        )
+
+    records = {m.id: moment_record(m) for m in moments}
+    suppressed: set[UUID] = set()
+    reused: set[UUID] = set()
+    kept_concepts: list[ContentRecord] = []
+    for m in sorted(moments, key=lambda item: (getattr(item, "created_at", None) is None, str(item.id))):
+        record = records[m.id]
+        if not reuse_eligibility(record, now=now).eligible:
+            suppressed.add(m.id)
+            continue
+        if record.id in exposed_ids or any(same_concept(record, seen_record) for seen_record in exposed_records):
+            suppressed.add(m.id)
+            continue
+        if any(same_concept(record, kept) for kept in kept_concepts):
+            suppressed.add(m.id)
+            continue
+        kept_concepts.append(record)
+        if history_index.earlier(record) is not None:
+            reused.add(m.id)
+    answered = await answered_moment_ids(session, [m.id for m in loaded], user_id, guest_id)
+    seen = await seen_moment_ids(session, [m.id for m in loaded], user_id, guest_id)
+    last_seen = await view_last_seen(session, [m.id for m in loaded], user_id, guest_id)
+    answered_at = await answered_times(session, [m.id for m in loaded], user_id, guest_id)
+    # Interactions recorded during this scroll do not move cards between priority groups.
+    ranking_seen = {
+        mid for mid in seen if mid not in last_seen or _as_utc(last_seen[mid]) < session_start
+    }
+    ranking_answered = {
+        mid for mid in answered if mid not in answered_at or _as_utc(answered_at[mid]) < session_start
+    }
+    prior_ids = ranking_seen | ranking_answered
+    loaded_by_id = {m.id: m for m in loaded}
+    for mid in prior_ids:
+        if mid in loaded_by_id:
+            exposed_records.append(moment_record(loaded_by_id[mid]))
+            exposed_ids.add(str(mid))
+    if prior_ids:
+        for m in moments:
+            if m.id in suppressed:
+                continue
+            record = records[m.id]
+            if record.id in exposed_ids or any(same_concept(record, seen_record) for seen_record in exposed_records):
+                suppressed.add(m.id)
+    moments = [m for m in moments if m.id not in suppressed]
+    answered_during_session = {
+        str(mid)
+        for mid in answered
+        if mid in answered_at and _as_utc(answered_at[mid]) >= session_start and cursor
+    }
+    if cursor:
+        session_ids = {record.id for record in session_exposures}
+        session_ids.update(
+            str(mid)
+            for mid in seen
+            if mid in last_seen and _as_utc(last_seen[mid]) >= session_start
+        )
+        session_records = list(session_exposures)
+        session_records.extend(
+            moment_record(loaded_by_id[mid]) for mid in seen if str(mid) in session_ids and mid in loaded_by_id
+        )
+        for moment_id in answered_during_session:
+            if UUID(moment_id) in loaded_by_id:
+                session_records.append(moment_record(loaded_by_id[UUID(moment_id)]))
+        for m in moments:
+            record = records[m.id]
+            if record.id in session_ids or any(same_concept(record, seen_record) for seen_record in session_records):
+                answered_during_session.add(str(m.id))
+    snapshots_all = {}
+    category_activity = await category_activity_scores(session, user_id, guest_id, before=session_start)
+    by_id = {m.id: m for m in moments}
+    cooldown_cutoff = session_start - timedelta(minutes=30)
+    recent_seen = await recently_seen_ids(session, [m.id for m in loaded], user_id, guest_id, cooldown_cutoff)
+    response_counts = dict((moment_id, count) for moment_id, count in (await session.execute(
+        select(Response.moment_id, func.count()).where(
+            Response.moment_id.in_(by_id), Response.created_at < session_start
+        ).group_by(Response.moment_id)
+    ))) if by_id else {}
+    most_responses = max(response_counts.values(), default=1)
+
+    def score_for(m: Moment) -> float:
+        starts = _as_utc(m.starts_at) if m.starts_at else None
+        age_hours = (session_start - starts).total_seconds() / 3600 if starts else 72
+        freshness = max(0.0, 1.0 - max(age_hours, 0) / 72)
+        if m.content_window_id and m.content_window_id in windows:
+            freshness = min(1.0, freshness + 0.1)
+        interest = 1.0 if m.category_id in interests else 0.0
+        engagement = response_counts.get(m.id, 0) / most_responses
+        personalization = category_activity.get(m.category_id, 0.0)
+        # Small exploration share keeps categories without prior activity eligible.
+        if personalization == 0 and category_activity:
+            personalization = 0.1
+        return weighted_score(
+            freshness=freshness,
+            interest=interest,
+            engagement=engagement,
+            diversity=1.0,
+            personalization=personalization,
+        )
+
+    base_scores = {
+        str(m.id): score_for(m) - 10.0 * novelty_tier(records[m.id], reused=m.id in reused)
         for m in sorted(moments, key=lambda m: str(m.id))
     }
 
     def _moment_fmt(m: Moment) -> str:
         return "quiz" if getattr(m, "scoring_mode", None) == "correct_option" else "poll"
+
+    def category_of(item: RankedItem) -> str:
+        return str(by_id[UUID(item.id)].category_id)
+
+    def topic_of(item: RankedItem) -> str:
+        moment = by_id[UUID(item.id)]
+        if getattr(moment, "topic_id", None):
+            return f"topic:{moment.topic_id}"
+        if getattr(moment, "content_concept_id", None):
+            return f"concept:{moment.content_concept_id}"
+        return ""
+
+    def rank_group(seed: int, fmt: str, group: str) -> list[RankedItem]:
+        jitter = random.Random(seed)
+        pool: list[RankedItem] = []
+        for mid, base in base_scores.items():
+            moment_id = UUID(mid)
+            moment = by_id[moment_id]
+            if _moment_fmt(moment) != fmt:
+                continue
+            is_answered = moment_id in ranking_answered
+            is_seen = moment_id in ranking_seen
+            if group == "unseen" and (is_answered or is_seen):
+                continue
+            if group == "seen" and (is_answered or not is_seen):
+                continue
+            if group == "answered":
+                if not is_answered or fmt == "quiz":
+                    continue
+            penalty = 0.05 if group == "seen" and moment_id in recent_seen else 0.0
+            pool.append(RankedItem(kind="moment", id=mid, score=base - penalty + jitter.uniform(0, 0.001)))
+        pool.sort(key=lambda item: item.score, reverse=True)
+        return diversify(pool, category_of, topic_of)
 
     def rank_format(seed: int, fmt: str) -> list[RankedItem]:
         """Category round-robin for one card kind (quiz or poll).
@@ -254,15 +740,43 @@ async def build_feed(
                         ranked.append(rows.pop(0))
             return ranked
 
-        unanswered = [item for item in scored if UUID(item.id) not in answered]
-        already = [item for item in scored if UUID(item.id) in answered]
-        return interleave(unanswered) + interleave(already)
+        unseen = [
+            item
+            for item in scored
+            if UUID(item.id) not in answered and UUID(item.id) not in seen
+        ]
+        seen_open = [
+            item
+            for item in scored
+            if UUID(item.id) not in answered and UUID(item.id) in seen
+        ]
+        def _fresh(item: RankedItem) -> bool:
+            return _moment_is_fresh(by_id[UUID(item.id)], now)
 
+        fresh_unseen = [item for item in unseen if _fresh(item)]
+        fresh_seen = [item for item in seen_open if _fresh(item)]
+        older_unseen = [item for item in unseen if not _fresh(item)]
+        # The current live batch comes first: unseen, then skipped. Older cards that
+        # are still live, unexpired, and unseen follow it, so a viewer reaches
+        # "caught up" only after the eligible unplayed content is used.
+        # Already-played cards stay out of the stream.
+        return interleave(fresh_unseen) + interleave(fresh_seen) + interleave(older_unseen)
+
+    # Interest picks scope trivia and polls. Every enabled mini-game stays in the feed,
+    # including question games outside the selected categories.
     games = list(
         await session.scalars(
             select(MiniGame).where(MiniGame.status == "enabled").order_by(MiniGame.sort_order, MiniGame.key)
         )
     )
+    if loaded:
+        snapshots_all = {
+            getattr(snap, "moment_id", None): snap
+            for snap in await session.scalars(
+                select(CrowdSnapshot).where(CrowdSnapshot.moment_id.in_([m.id for m in loaded]))
+            )
+            if getattr(snap, "moment_id", None) is not None
+        }
 
     def rank_games(seed: int) -> list[RankedItem]:
         rotated = rotate_games(games, lambda g: getattr(g, "engine", None), random.Random(seed))
@@ -276,24 +790,24 @@ async def build_feed(
             for g in rotated
         ]
 
-    ordered, next_cursor = fill_page(
-        rank_quizzes=lambda s: rank_format(s, "quiz"),
-        rank_polls=lambda s: rank_format(s, "poll"),
-        rank_games=rank_games,
+    ordered, next_cursor = fill_priority_page(
+        groups=[
+            (
+                rank_group(position.quiz_seed, "quiz", "unseen"),
+                rank_group(position.poll_seed, "poll", "unseen"),
+                rank_games(position.game_seed),
+            ),
+            # Seen, skipped and answered cards stay out of the normal feed for this user.
+            # Poll results remain stored on the response and can be shown where results are requested.
+        ],
         cursor=position,
-        exclude=set(),
         limit=limit,
-        new_seed=new_seed,
+        skip_ids=answered_during_session,
     )
 
     shown_ids = [UUID(i.id) for i in ordered if i.kind == "moment"]
-    snapshots = {}
+    snapshots = {mid: snap for mid, snap in snapshots_all.items() if mid in set(shown_ids)}
     mine = await my_option_ids(session, shown_ids, user_id, guest_id)
-    if shown_ids:
-        snapshots = {
-            s.moment_id: s
-            for s in await session.scalars(select(CrowdSnapshot).where(CrowdSnapshot.moment_id.in_(shown_ids)))
-        }
     tag_map = await tags_for_moments(session, shown_ids)
     engagement = await engagement_for(session, shown_ids, user_id, guest_id)
     shown_games = [i.id for i in ordered if i.kind == "mini_game"]
@@ -312,6 +826,7 @@ async def build_feed(
                 reveal_correct=my_option is not None and m.scoring_mode == "correct_option",
                 lang=lang,
             )
+            payload["feedTier"] = moment_feed_tier(m, answered=answered, seen=seen, now=now)
             payload["engagement"] = engagement.get(m.id) or dict(EMPTY_ENGAGEMENT)
             items.append(payload)
         else:
@@ -319,6 +834,15 @@ async def build_feed(
             payload = serialize_game(g)
             payload["engagement"] = game_engagement.get(g.key) or dict(EMPTY_ENGAGEMENT)
             items.append(payload)
+    import logging
+
+    logging.getLogger("maja.feed").info(
+        "feed_served items=%s moments=%s unseen=%s cursor=%s",
+        len(items),
+        len(shown_ids),
+        sum(1 for item in items if item.get("feedTier") in {"fresh", "backlog"}),
+        bool(next_cursor),
+    )
     return {"items": items, "cursor": next_cursor.encode() if next_cursor else None}
 
 
@@ -352,26 +876,11 @@ def serialize_moment(
             if o.is_correct:
                 correct_id = str(o.id)
                 break
-    hindi = _wants_hindi(lang)
     content_lang = (getattr(m, "content_lang", None) or "en").strip().lower()
-    prompt_hi = getattr(m, "prompt_hi", None)
-
-    if content_lang == "hi":
-        # Hindi-native card: Devanagari only — never fall back to Latin raw.
-        prompt = _hindi_display(m.prompt)
-    elif hindi:
-        # Legacy bilingual EN card: Hindi fields only for Hindi UI (no English fallback).
-        prompt = _hindi_display(prompt_hi)
-    else:
-        # English settings: Latin only — never fall back to Devanagari raw.
-        prompt = _latin_display(m.prompt)
+    prompt = _localized_copy(m.prompt, getattr(m, "prompt_hi", None), content_lang, lang)
 
     def _option_label(o: Any) -> str:
-        if content_lang == "hi":
-            return _hindi_display(o.label)
-        if hindi:
-            return _hindi_display(getattr(o, "label_hi", None))
-        return _latin_display(o.label)
+        return _localized_copy(o.label, getattr(o, "label_hi", None), content_lang, lang)
 
     return {
         "type": "moment",
@@ -379,6 +888,7 @@ def serialize_moment(
         "cardType": m.type,
         "prompt": prompt,
         "promptImageUrl": media_url(m.prompt_image_key),
+        "promptVideoUrl": getattr(m, "prompt_video_url", None) or None,
         "scoringMode": m.scoring_mode,
         "tags": tags or [],
         "category": {"slug": m.category.slug, "name": m.category.name} if m.category else None,

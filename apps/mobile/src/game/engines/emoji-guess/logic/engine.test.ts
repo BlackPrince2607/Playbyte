@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { createManualClock } from "../../../core/clock";
+import { SessionRunner } from "../../../session/runner";
 import { definition, packBundle, playHeadless, runConformance } from "../../../testing/harness";
 import type { QuizAction, QuizState } from "../../quiz/logic/types";
 import { emojiGuessMeta } from "../meta";
@@ -111,6 +113,29 @@ describe("emoji guess", () => {
     const s = runner.getSnapshot().state;
     assert.ok(s.pool.length >= 10);
     assert.ok(s.q && s.q.options.every((o) => s.pool.some((p) => p.id === o.id)));
+  });
+
+  it("starts Cricket in Emoji after most or all of its questions have been seen", () => {
+    const content = packBundle("emoji_cricket");
+    const ids = content.items.map((item) => item.id);
+    for (const seen of [10, 11, ids.length]) {
+      const runner = new SessionRunner({
+        engine: emojiGuessEngine,
+        definition: definition({ engine: "emoji_guess", variation: "cricket", roundCount: 6 }),
+        content,
+        gameKey: "emoji_cricket",
+        sessionId: `seen-${seen}`,
+        seed: `seen-${seen}`,
+        clock: createManualClock(),
+        avoidIds: ids.slice(0, seen),
+      });
+      const state = runner.getSnapshot().state;
+      assert.ok(state.q, `seen ${seen}`);
+      assert.ok((state.q?.options.length ?? 0) >= 2, `seen ${seen} options`);
+      if (seen < ids.length) {
+        assert.equal(ids.slice(0, seen).includes(state.q!.id), false, `seen ${seen} should prefer an unseen question`);
+      }
+    }
   });
 
   it("each live pack supports a full game", () => {

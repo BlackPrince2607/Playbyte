@@ -1,0 +1,332 @@
+import importlib.util
+import io
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+from PIL import Image
+
+from scripts.content_gen import agent, game_reserve, game_trends, news_trends
+from scripts.content_gen.catalog import Card
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "refresh_feed_content.py"
+SPEC = importlib.util.spec_from_file_location("refresh_feed_content_script", SCRIPT)
+assert SPEC is not None and SPEC.loader is not None
+refresh = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(refresh)
+
+
+def poll(prompt: str, *, lang: str = "en", concept: str | None = None) -> dict:
+    return {
+        "categorySlug": "indian-foods",
+        "contentLang": lang,
+        "contentFormat": "poll",
+        "contentType": "opinion",
+        "type": "predict",
+        "tags": ["poll"],
+        "prompt": prompt,
+        "options": ["Make it crunchy", "Keep it soft"] if lang == "en" else ["तीखा", "मीठा"],
+        "contentConceptId": concept,
+    }
+
+
+EN = "How would you make leftover dosa a late-night snack?"
+ALT = "A sandwich cart adds chutney. What should the bread be like?"
+
+
+def job(lang: str = "en", count: int = 1) -> dict:
+    return {"category": "indian-foods", "language": lang, "count": count, "runId": f"job-{lang}"}
+
+
+class API:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, dict | None]] = []
+        self.jobs = [job()]
+        self.requests = [{"id": "request", "kind": "refresh", "details": {"maxCalls": 3}}]
+        self.history = [
+            {"id": "working", "status": "live", **poll("What's a fair snack price at the cinema?")},
+            {"id": "expired", "status": "live", "endsAt": "2000-01-01T00:00:00Z", **poll(ALT)},
+        ]
+        self.fail_live: str | None = None
+        self.fail_finish = False
+        self.fail_plan = False
+        self.fail_retire = False
+        self.ack_game_count: int | None = None
+        self.created: list[dict] = []
+
+    def __call__(self, method: str, url: str, *, headers: dict, body: dict | None = None) -> dict:
+        path = urlsplit(url).path
+        self.calls.append((method, path, body))
+        if path == "/v1/categories":
+            return {"categories": [{"slug": slug, "id": slug} for slug in refresh.LIVE_CATEGORIES]}
+        if method == "GET" and path == "/v1/admin/moments":
+            return {"moments": self.history}
+        if path.endswith("/moments/insights"):
+            return {}
+        if path.endswith("/requests/claim"):
+            return {"requests": self.requests, "available": True}
+        if path.endswith("/generation-plan"):
+            if self.fail_plan:
+                raise RuntimeError("planner temporarily unavailable")
+            return {"jobs": self.jobs}
+        if path.endswith("/finish"):
+            assert body
+            if self.fail_finish and "/generation-runs/" in path:
+                raise RuntimeError("finish unavailable")
+            return {"status": body["status"]}
+        if path.endswith("/content/items"):
+            assert body
+            if self.ack_game_count is not None:
+                return {"upserted": self.ack_game_count, "rejected": ["invalid game item"]}
+            return {"upserted": len(body["items"]), "rejected": []}
+        if method == "POST" and path == "/v1/admin/moments":
+            assert body
+            self.created.append(body)
+            return {"id": f"new-{len(self.created)}", "status": "draft"}
+        if path.endswith("/transition"):
+            assert body
+            mid = path.split("/")[-2]
+            if mid == self.fail_live and body["status"] == "live":
+                return {"id": mid, "status": "ready"}  # HTTP 200 without publication
+            if self.fail_retire and mid == "expired" and body["status"] == "retired":
+                raise RuntimeError("retire unavailable")
+            return {"id": mid, "status": body["status"]}
+        raise AssertionError(f"Unexpected {method} {path}")
+
+    def payload(self, path_suffix: str) -> dict:
+        return next(body for _, path, body in self.calls if path.endswith(path_suffix) and body is not None)
+
+    def transitioned(self, mid: str) -> list[str]:
+        return [
+            body["status"] for _, path, body in self.calls
+            if path.endswith(f"/{mid}/transition") and body
+        ]
+
+
+@pytest.fixture
+def api(monkeypatch: pytest.MonkeyPatch) -> API:
+    fake = API()
+    monkeypatch.setattr(refresh, "req", fake)
+    monkeypatch.setattr(refresh, "ingest_topics", lambda **kwargs: None)
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [poll(EN)])
+    monkeypatch.setattr(news_trends, "refresh_live_trends", lambda: {})
+    monkeypatch.setattr(news_trends, "trailer_polls", lambda **kwargs: [])
+    monkeypatch.setattr(game_trends, "live_choice_items", lambda: [])
+    monkeypatch.setattr(game_reserve, "prepared_reserve_items", lambda: ([], []))
+    monkeypatch.setenv("OPENAI_API_KEY", "mock-key")
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--api-url", "https://local-test.invalid"])
+    return fake
+
+
+def test_full_success_uses_claimed_job_id_and_retires_only_expired(api: API) -> None:
+    assert refresh.main() == 0
+    assert api.payload("/generation-plan") == {"maxCalls": 3}
+    assert api.created[0]["generationBatchId"] == "job-en"
+    assert api.payload("/job-en/finish")["status"] == "published"
+    assert api.payload("/request/finish")["status"] == "completed"
+    assert api.transitioned("new-1") == ["ready", "live"]
+    assert api.transitioned("working") == []
+    assert api.transitioned("expired") == ["closed", "retired"]
+
+
+def test_partial_transition_fails_job_and_keeps_prior_feed(api: API, monkeypatch: pytest.MonkeyPatch) -> None:
+    api.jobs = [job(count=2)]
+    api.fail_live = "new-2"
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [
+        poll(EN), poll("Where would you cook a street snack in a power cut?")
+    ])
+    assert refresh.main() == 1
+    result = api.payload("/job-en/finish")
+    assert (result["status"], result["published"], result["rejected"]) == ("partial", 1, 1)
+    assert api.payload("/request/finish")["status"] == "failed"
+    assert api.transitioned("expired") == api.transitioned("working") == []
+
+
+@pytest.mark.parametrize("count,rows,status", [(2, [poll(EN)], "partial"), (1, [], "failed")])
+def test_generation_shortfalls_cannot_be_green(
+    api: API, monkeypatch: pytest.MonkeyPatch, count: int, rows: list[dict], status: str
+) -> None:
+    api.jobs = [job(count=count)]
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: rows)
+    assert refresh.main() == 1
+    assert api.payload("/job-en/finish")["status"] == status
+    assert api.transitioned("expired") == []
+
+
+def test_plan_failure_has_no_full_catalog_fallback(api: API, monkeypatch: pytest.MonkeyPatch) -> None:
+    api.fail_plan = True
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: pytest.fail("Model called"))
+    assert refresh.main() == 1
+    assert api.payload("/request/finish")["status"] == "failed"
+    assert api.created == []
+
+
+def test_generation_finish_failure_keeps_prior_feed(api: API) -> None:
+    api.fail_finish = True
+    assert refresh.main() == 1
+    assert api.payload("/request/finish")["status"] == "failed"
+    assert api.transitioned("expired") == []
+
+
+def test_game_upsert_runs_and_reports_partial_when_no_generation_jobs(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.jobs = []
+    api.ack_game_count = 1
+    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.setattr(game_trends, "live_choice_items", lambda: [{"id": "1"}, {"id": "2"}])
+    assert refresh.main() == 1
+    assert api.payload("/content/items")["items"] == [{"id": "1"}, {"id": "2"}]
+    assert api.created == []
+    assert api.transitioned("expired") == []
+
+
+def test_healthy_noop_does_not_mark_targeted_cms_review_regenerated(api: API) -> None:
+    api.jobs = []
+    assert refresh.main() == 0
+    api.calls.clear()
+    api.requests = [{"id": "request", "kind": "regeneration"}]
+    assert refresh.main() == 1
+    result = api.payload("/request/finish")
+    assert result["status"] == "failed"
+    assert "specific rejected candidate" in result["result"]["detail"]
+
+
+def test_retirement_retry_finishes_expired_closed_row_without_reclosing(api: API) -> None:
+    api.fail_retire = True
+    assert refresh.main() == 1
+    assert api.transitioned("expired") == ["closed", "retired"]
+    api.calls.clear()
+    api.history[1]["status"] = "closed"
+    api.fail_retire = False
+    assert refresh.main() == 0
+    assert api.transitioned("expired") == ["retired"]
+
+
+def test_draft_and_retired_duplicates_are_filtered_even_with_skip_retire(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.history.extend([
+        {"id": "retired", "status": "retired", **poll("HOW WOULD YOU MAKE LEFTOVER DOSA A LATE-NIGHT SNACK!")},
+        {"id": "draft", "status": "draft", **poll("Which food truck deserve the evening spot?", concept="old-1")},
+    ])
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [
+        poll(EN), poll("Where would you cook a street snack in a power cut?", concept="old-1")
+    ])
+    monkeypatch.setattr(sys, "argv", [*sys.argv, "--skip-retire"])
+    assert refresh.main() == 1
+    assert api.created == []
+    assert sum(1 for method, path, _ in api.calls if method == "GET" and path.endswith("/admin/moments")) == 1
+
+
+def test_similar_or_cross_category_cards_do_not_retire_working_feed() -> None:
+    old = {"id": "old", **poll(EN, concept="same")}
+    similar = poll("How would you make leftover dosa a late-night treat?")
+    other_category = {**old, "categorySlug": "general-knowledge"}
+    assert refresh.retirement_candidates([old], [similar, other_category]) == []
+
+
+def test_expired_source_caps_card_but_stable_card_has_no_blanket_expiry() -> None:
+    now = datetime.now(UTC)
+    card = Card(
+        type="predict", category_slug="indian-foods", format="poll", question_type="opinion",
+        prompt=EN, options=[{"label": "Make it crunchy"}, {"label": "Keep it soft"}],
+        scoring_mode="none", tags=["poll"],
+    )
+    assert "endsAt" not in refresh._card_row(card, content_lang="en", window_ends=now + timedelta(hours=36))
+    card.source_reference = "https://example.test/food"
+    card.ends_at = now + timedelta(hours=1)
+    row = refresh._card_row(card, content_lang="en", window_ends=now + timedelta(hours=36))
+    assert refresh.parse_timestamp(row["endsAt"]) == card.ends_at
+    assert "verificationStatus" not in row  # a URL does not verify a factual answer
+
+
+def test_false_image_response_is_not_relabelled_or_uploaded(monkeypatch: pytest.MonkeyPatch) -> None:
+    ref = {"source": "memegen", "template": "test"}
+    monkeypatch.setattr(refresh, "download_bytes", lambda url: (b"<html>not an image</html>", "text/html"))
+    assert refresh.resolve_image_ref(ref) is None
+    buffer = io.BytesIO()
+    Image.new("RGB", (4, 4)).save(buffer, "JPEG")
+    monkeypatch.setattr(refresh, "download_bytes", lambda url: (buffer.getvalue(), "image/png"))
+    assert refresh.resolve_image_ref(ref) is None
+    monkeypatch.setattr(refresh, "download_bytes", lambda url: (buffer.getvalue(), "image/jpeg"))
+    moment = refresh.hydrate_images(
+        {**poll(EN), "promptImage": ref},
+        api_url="", headers={}, dry_run=True, stamp="test",
+    )
+    assert moment is not None
+    assert moment["promptImageKey"].endswith(".jpg")
+
+
+def test_incomplete_verifier_response_fails_generation(monkeypatch: pytest.MonkeyPatch) -> None:
+    quiz = Card(
+        type="pulse", category_slug="indian-foods", format="quiz", question_type="which",
+        prompt="Which ingredient gives idli batter its structure?",
+        options=[{"label": "Rice", "isCorrect": True}, {"label": "Grapes", "isCorrect": False}],
+        scoring_mode="correct_option", tags=["quiz"],
+    )
+    monkeypatch.setattr(agent, "call_openai", lambda messages: {"candidates": [], "results": []})
+    monkeypatch.setattr(agent, "validate_candidates", lambda *args, **kwargs: ([quiz], []))
+    with pytest.raises(RuntimeError, match="Quiz verification was incomplete"):
+        agent.agent_candidates("indian-foods", 1, [])
+
+
+def test_agent_uses_trusted_source_metadata_not_model_topic() -> None:
+    now = datetime(2026, 12, 21, tzinfo=UTC)
+    expiry = now + timedelta(hours=2)
+    verified = [{
+        "trendId": "dosa-news",
+        "topic": "Dosa cart debate",
+        "sourceReference": "https://example.test/food",
+        "expiresAt": expiry.isoformat(),
+    }]
+    candidate = {
+        "format": "poll", "category": "indian-foods", "questionType": "hot", "type": "predict",
+        "prompt": EN, "options": [{"label": "Make it crunchy"}, {"label": "Keep it soft"}],
+        "sourceReference": "invented-id", "topic": "Invented topic",
+    }
+    cards, dropped = agent.validate_candidates(
+        {"candidates": [candidate]}, "indian-foods", [], now=now, verified_trends=verified,
+    )
+    assert not cards and dropped == ["0:unknown-source-reference"]
+    candidate["sourceReference"] = "dosa-news"
+    cards, dropped = agent.validate_candidates(
+        {"candidates": [candidate]}, "indian-foods", [], now=now, verified_trends=verified,
+    )
+    assert not dropped and len(cards) == 1
+    assert cards[0].source_reference == "https://example.test/food"
+    assert cards[0].topic_name == "Dosa cart debate"
+    assert cards[0].ends_at == expiry
+
+
+def test_failure_in_one_language_does_not_discard_success_in_another(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def offline(*args, **kwargs):
+        raise TimeoutError("English request timed out")
+
+    hindi = Card(
+        type="predict", category_slug="indian-foods", format="poll", question_type="hot",
+        prompt="बारिश में गरम समोसे के साथ कौन सी चटनी चुनोगे?",
+        options=[{"label": "तीखी हरी चटनी"}, {"label": "मीठी इमली की चटनी"}],
+        scoring_mode="none", tags=["poll"], concept_key="samosa chutney",
+    )
+    monkeypatch.setattr(agent, "agent_candidates", offline)
+    monkeypatch.setattr(agent, "agent_candidates_hi", lambda *args, **kwargs: [hindi])
+    errors = {}
+    rows = refresh.plan_agent_batch(
+        [], per_category=1, window_ends=datetime.now(UTC) + timedelta(hours=2), window_hours=1,
+        jobs=[job(), job("hi")], errors=errors,
+    )
+    assert set(errors) == {("indian-foods", "en")}
+    assert [refresh.pool(row) for row in rows] == [("indian-foods", "hi")]
+
+
+def test_bad_trailer_host_or_id_is_not_playable() -> None:
+    video_id = "dQw4w9WgXcQ"
+    assert news_trends.youtube_id(f"https://youtube.com/watch?t=3&v={video_id}") == video_id
+    assert news_trends.youtube_id(f"https://youtu.be/{video_id}?t=3") == video_id
+    assert news_trends.youtube_id(f"https://notyoutube.com/watch?v={video_id}") is None
+    assert news_trends.youtube_id(f"https://youtu.be/{video_id}extra") is None

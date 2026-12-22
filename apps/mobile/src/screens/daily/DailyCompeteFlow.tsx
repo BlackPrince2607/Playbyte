@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
-import { api, type DailyLeaderboardSummary, type FeedGame } from "../../api";
+import { useEffect, useRef, useState } from "react";
+import type { FeedGame } from "../../api";
 import { capture, trackScreen } from "../../lib/analytics";
 import {
   pickDailyGameKeyForCategory,
-  resolveDailyCategoryGame,
+  resolveDailyEntry,
 } from "../../lib/dailyCategoryPick";
 import { DAILY_CATEGORIES, BATTLE_CATEGORIES, type BattleCategory } from "../battle/categories";
 import { DailyCategoriesScreen } from "./DailyCategoriesScreen";
@@ -32,6 +32,7 @@ export type DailyFocusRequest =
     };
 
 type Props = {
+  active: boolean;
   signedIn: boolean;
   onSignIn: () => void;
   onProfile?: () => void;
@@ -64,6 +65,7 @@ function dailyScreenName(step: Step): string {
 }
 
 export function DailyCompeteFlow({
+  active,
   signedIn,
   onSignIn,
   onProfile,
@@ -72,11 +74,16 @@ export function DailyCompeteFlow({
   focusRequest = null,
 }: Props) {
   const [step, setStep] = useState<Step>({ name: "home" });
-  const [homeLaunching, setHomeLaunching] = useState(false);
+  const categoryLaunch = useRef<AbortController | null>(null);
+
+  useEffect(() => () => {
+    categoryLaunch.current?.abort();
+    categoryLaunch.current = null;
+  }, [active, step]);
 
   useEffect(() => {
-    trackScreen(dailyScreenName(step));
-  }, [step]);
+    if (active) trackScreen(dailyScreenName(step));
+  }, [active, step]);
 
   useEffect(() => {
     if (!focusRequest) return;
@@ -103,8 +110,12 @@ export function DailyCompeteFlow({
     setStep({ name: "board", category, gameKey, gameTitle, from });
   };
 
-  const selectCategory = async (category: BattleCategory, from: "home" | "categories") => {
-    if (homeLaunching) return;
+  const selectCategory = async (
+    category: BattleCategory,
+    from: "home" | "categories",
+    parentSignal?: AbortSignal,
+  ) => {
+    if (!active || categoryLaunch.current) return;
     const entryPoint = from === "home" ? "daily_home" : "daily_categories";
     const gameKey = pickDailyGameKeyForCategory(category);
     capture("daily_category_selected", {
@@ -122,44 +133,17 @@ export function DailyCompeteFlow({
       return;
     }
 
-    setHomeLaunching(true);
+    const launch = new AbortController();
+    categoryLaunch.current = launch;
     try {
-      let played = false;
-      try {
-        const summary = await api<DailyLeaderboardSummary>(
-          `/v1/leaderboards/daily?games=${encodeURIComponent(gameKey)}`,
-        );
-        const st = summary.games?.[gameKey];
-        played = Boolean(st?.played || st?.locked);
-      } catch {
-        /* treat as unplayed and try launch */
-      }
-
-      if (played) {
+      const entry = await resolveDailyEntry(gameKey);
+      if (launch.signal.aborted || parentSignal?.aborted) return;
+      if (entry.kind === "board") {
         capture("daily_category_resolved", {
           category_id: category.id,
           game_id: gameKey,
           destination: "board",
-          reason: "already_played",
-          entry_point: entryPoint,
-        });
-        openBoard(category, gameKey, category.label, from);
-        return;
-      }
-
-      const game = await resolveDailyCategoryGame(category);
-      if (!game) {
-        capture("daily_category_resolved", {
-          category_id: category.id,
-          game_id: gameKey,
-          destination: "board",
-          reason: "game_unavailable",
-          entry_point: entryPoint,
-        });
-        capture("daily_launch_failed", {
-          category_id: category.id,
-          game_id: gameKey,
-          reason: "game_unavailable",
+          reason: entry.reason,
           entry_point: entryPoint,
         });
         openBoard(category, gameKey, category.label, from);
@@ -167,20 +151,21 @@ export function DailyCompeteFlow({
       }
       capture("daily_category_resolved", {
         category_id: category.id,
-        game_id: game.key,
+        game_id: entry.game.key,
         destination: "play",
         reason: "unplayed",
         entry_point: entryPoint,
       });
-      onPlayDaily(game);
+      onPlayDaily(entry.game);
     } finally {
-      setHomeLaunching(false);
+      if (categoryLaunch.current === launch) categoryLaunch.current = null;
     }
   };
 
   if (step.name === "board") {
     return (
       <DailyGameBoardScreen
+        key={step.gameKey}
         gameKey={step.gameKey}
         gameTitle={step.gameTitle}
         category={step.category}
@@ -221,10 +206,10 @@ export function DailyCompeteFlow({
               DAILY_CATEGORIES.length
           ]!.label
         }
-        onPlayNext={() => {
+        onPlayNext={(signal) => {
           const idx = DAILY_CATEGORIES.findIndex((c) => c.id === step.category.id);
           const next = DAILY_CATEGORIES[(Math.max(idx, 0) + 1) % DAILY_CATEGORIES.length]!;
-          void selectCategory(next, step.from);
+          return selectCategory(next, step.from, signal);
         }}
         refreshNonce={refreshNonce}
       />
@@ -234,6 +219,7 @@ export function DailyCompeteFlow({
   if (step.name === "categories") {
     return (
       <DailyCategoriesScreen
+        active={active}
         onBack={() => setStep({ name: "home" })}
         onPlay={(game) => {
           capture("daily_play_clicked", {
@@ -242,7 +228,7 @@ export function DailyCompeteFlow({
           });
           onPlayDaily(game);
         }}
-        onOpenLeaderboard={(category, gameKey, gameTitle) => {
+        onOpenLeaderboard={(category, gameKey, reason) => {
           capture("daily_category_selected", {
             category_id: category.id,
             game_id: gameKey,
@@ -252,10 +238,10 @@ export function DailyCompeteFlow({
             category_id: category.id,
             game_id: gameKey,
             destination: "board",
-            reason: "already_played",
+            reason,
             entry_point: "daily_categories",
           });
-          openBoard(category, gameKey, gameTitle, "categories");
+          openBoard(category, gameKey, category.label, "categories");
         }}
         refreshNonce={refreshNonce}
       />

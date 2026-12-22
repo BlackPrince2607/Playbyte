@@ -101,7 +101,8 @@ export function createWordSearchEngine(meta: EngineMeta): GameEngine<WordSearchS
     init(ctx, rng) {
       const items = selectItems(ctx.content, { types: ["word_group"], categories: categoriesOf(ctx.def) });
       const mapped = items.map(themeFromItem).filter((t): t is ThemeEntry => t !== null);
-      const pool = samplePreferFresh(mapped, ctx.avoidIds ?? [], rng, 60);
+      // Retain seen themes so an exhausted history can still start a round.
+      const pool = samplePreferFresh(mapped, ctx.avoidIds ?? [], rng, 60, true);
       const v = vOf(ctx.def.variation);
       const total = Math.min(rounds(ctx.def), Math.max(1, pool.length));
       return {

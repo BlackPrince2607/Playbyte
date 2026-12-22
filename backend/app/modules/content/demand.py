@@ -1,0 +1,245 @@
+"""Aggregate demand and per-language inventory decisions for shared content generation.
+
+Individual category selections decide feed eligibility. These aggregates only decide
+how much shared content to generate for a category and language.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+
+CATEGORIES = (
+    "bollywood",
+    "mythology",
+    "tv-serials",
+    "cricket",
+    "indian-foods",
+    "football",
+    "general-knowledge",
+    "kpop",
+    "boys-girls",
+    "math-puzzles",
+    "memory-games",
+    "word-puzzles",
+    "maths",
+)
+LANGUAGES = ("en", "hi")
+QUIZ_ONLY = frozenset({"word-puzzles", "math-puzzles", "maths"})
+
+# Approximate gpt-4o-mini cost for one category/language generation call.
+ESTIMATED_COST_PER_CALL_USD = 0.01
+# 13 categories × 2 languages = 26 pools. One run can consider every pool.
+MAX_MODEL_CALLS_PER_RUN = 26
+# Largest number of cards requested from one category/language generation call.
+MAX_BATCH_PER_CALL = 8
+
+
+@dataclass(frozen=True)
+class InventoryPolicy:
+    min_inventory: int = 6
+    target_inventory: int = 12
+    max_inventory: int = 24
+    generation_batch_size: int = 4
+    category_priority: float = 1.0
+    cooldown_hours: int = 4
+
+
+@dataclass
+class InventorySnapshot:
+    category: str
+    language: str
+    active_eligible: int = 0
+    expired: int = 0
+    exposed: int = 0
+    unseen: int = 0
+    answered_trivia: int = 0
+    active_polls: int = 0
+    evergreen: int = 0
+    fresh: int = 0
+    game_items: int = 0
+    game_exposed: int = 0
+
+
+@dataclass
+class DemandSignals:
+    category: str
+    selected_users: int = 0
+    active_users: int = 0
+    selection_share: float = 0.0
+    consumption_rate: float = 0.0
+    poll_participation: float = 0.0
+    trivia_completion: float = 0.0
+    game_completion: float = 0.0
+    recent_skips: int = 0
+    engagement: float = 0.0
+    fresh_trends: int = 0
+    new_trends: int = 0
+    stale_topics: int = 0
+
+
+@dataclass
+class GenerationDecision:
+    category: str
+    language: str
+    generate: bool
+    count: int
+    priority: float
+    demand_score: float
+    reason: str
+    quiz_only: bool
+    estimated_cost_usd: float = 0.0
+    inventory: dict = field(default_factory=dict)
+
+
+def available_inventory(snapshot: InventorySnapshot) -> int:
+    """Cards that can still serve as new content.
+
+    Answered trivia is excluded. Active polls remain available, including for result viewing.
+    """
+    return max(0, snapshot.active_eligible - snapshot.answered_trivia)
+
+
+def demand_score(signals: DemandSignals, snapshot: InventorySnapshot, policy: InventoryPolicy) -> float:
+    available = available_inventory(snapshot)
+    shortage = 0.0
+    if policy.target_inventory > 0:
+        shortage = max(0.0, (policy.target_inventory - available) / policy.target_inventory)
+    unseen_shortage = 0.0
+    if snapshot.active_eligible > 0:
+        unseen_shortage = max(0.0, 1.0 - snapshot.unseen / snapshot.active_eligible)
+    trend = min(1.0, signals.fresh_trends / 4) if signals.fresh_trends else 0.0
+    score = (
+        0.25 * min(1.0, signals.selection_share)
+        + 0.30 * shortage
+        + 0.15 * min(1.0, signals.consumption_rate)
+        + 0.10 * min(1.0, signals.engagement)
+        + 0.10 * trend
+        + 0.10 * unseen_shortage
+    )
+    return round(score * max(policy.category_priority, 0.0), 4)
+
+
+def decide_generation(
+    signals: DemandSignals,
+    snapshot: InventorySnapshot,
+    policy: InventoryPolicy,
+    *,
+    now: datetime,
+    last_generated_at: datetime | None = None,
+    inventory_at_last_generation: int | None = None,
+    generation_in_progress: bool = False,
+    last_run_unproductive: bool = False,
+) -> GenerationDecision:
+    available = available_inventory(snapshot)
+    score = demand_score(signals, snapshot, policy)
+    quiz_only = snapshot.category in QUIZ_ONLY
+    base = dict(
+        category=snapshot.category,
+        language=snapshot.language,
+        priority=score,
+        demand_score=score,
+        quiz_only=quiz_only,
+        inventory={
+            "available": available,
+            "activeEligible": snapshot.active_eligible,
+            "unseen": snapshot.unseen,
+            "answeredTrivia": snapshot.answered_trivia,
+        },
+    )
+
+    def skip(reason: str) -> GenerationDecision:
+        return GenerationDecision(generate=False, count=0, reason=reason, **base)
+
+    if generation_in_progress:
+        return skip("generation-in-progress")
+    if available >= policy.max_inventory:
+        return skip("inventory-at-maximum")
+
+    reason = ""
+    if available < policy.min_inventory:
+        reason = "below-minimum"
+    elif signals.new_trends > 0 and available < policy.target_inventory:
+        reason = "new-trend"
+    elif signals.stale_topics > 0 and available < policy.target_inventory:
+        reason = "stale-topic"
+    elif snapshot.expired > 0 and available < policy.target_inventory and available <= policy.min_inventory + 1:
+        reason = "expired-inventory"
+    elif signals.selection_share >= 0.4 and score >= 0.45 and available < policy.target_inventory:
+        reason = "demand-increase"
+    elif snapshot.unseen < max(1, policy.min_inventory // 2) and available < policy.target_inventory:
+        reason = "insufficient-unseen"
+    elif available < policy.target_inventory:
+        # Refill toward the target before the pool falls to its minimum.
+        reason = "below-target"
+
+    if not reason:
+        if available >= policy.min_inventory:
+            return skip("inventory-healthy")
+        reason = "below-minimum"
+
+    if last_generated_at is not None and last_run_unproductive:
+        # The previous attempt published nothing, usually because candidates failed
+        # verification or quality checks. Wait for the next two-hour refresh instead
+        # of paying for another attempt that is likely to fail the same way.
+        last = last_generated_at if last_generated_at.tzinfo else last_generated_at.replace(tzinfo=UTC)
+        if now - last < timedelta(minutes=110):
+            return skip("cooldown-after-unproductive-run")
+
+    if last_generated_at is not None and reason not in {"below-minimum", "new-trend"}:
+        last = last_generated_at if last_generated_at.tzinfo else last_generated_at.replace(tzinfo=UTC)
+        wait = policy.cooldown_hours
+        if reason == "below-target":
+            # Refill below the target on the next two-hour refresh.
+            wait = min(wait, 2)
+        if now - last < timedelta(hours=wait) - timedelta(minutes=10):
+            unchanged = inventory_at_last_generation is None or abs(available - inventory_at_last_generation) <= 1
+            if unchanged:
+                return skip("cooldown")
+
+    gap = max(0, policy.target_inventory - available)
+    batch = max(policy.generation_batch_size, min(MAX_BATCH_PER_CALL, gap))
+    count = min(batch, gap, max(0, policy.max_inventory - available))
+    if available < policy.min_inventory:
+        count = max(count, min(batch, policy.min_inventory - available))
+    if count <= 0:
+        return skip("inventory-healthy")
+    if reason == "demand-increase" and signals.selection_share >= 0.4:
+        count = min(policy.max_inventory - available, max(count, policy.generation_batch_size))
+    return GenerationDecision(
+        generate=True,
+        count=count,
+        reason=reason,
+        estimated_cost_usd=ESTIMATED_COST_PER_CALL_USD,
+        **base,
+    )
+
+
+def plan_generation(
+    decisions: list[GenerationDecision],
+    *,
+    max_calls: int = MAX_MODEL_CALLS_PER_RUN,
+) -> list[GenerationDecision]:
+    """Bound model usage. Categories below minimum are kept ahead of optional demand work."""
+    wanted = [decision for decision in decisions if decision.generate]
+    wanted.sort(
+        key=lambda decision: (
+            0 if decision.reason == "below-minimum" else 1,
+            -decision.priority,
+            decision.category,
+            decision.language,
+        )
+    )
+    return wanted[: max(0, max_calls)]
+
+
+def category_has_baseline(decisions: list[GenerationDecision], snapshots: list[InventorySnapshot], minimums: dict[str, int]) -> bool:
+    """True when every category and language is either stocked to its minimum or scheduled."""
+    scheduled = {(decision.category, decision.language) for decision in decisions if decision.generate}
+    for snapshot in snapshots:
+        minimum = minimums.get(snapshot.category, 6)
+        if available_inventory(snapshot) >= minimum:
+            continue
+        if (snapshot.category, snapshot.language) not in scheduled:
+            return False
+    return True

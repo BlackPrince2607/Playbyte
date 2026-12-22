@@ -11,7 +11,7 @@ import { ScreenLoading } from "../../components/ScreenLoading";
 import { useLanguage } from "../../context/LanguageContext";
 import { listCatalogGames } from "../../lib/gameCatalog";
 import { prefersReducedMotion } from "../../game/ui/feedback";
-import { colors, radius, spacing } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 import type { BattleCategory } from "../battle/categories";
 import { dailyDayKey, formatCountdown, remainingUntilReset } from "./countdown";
@@ -233,7 +233,7 @@ export function DailyCategoryScreen({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#140A1F" },
+  root: { flex: 1, backgroundColor: feedSpec.screen },
   header: {
     flexDirection: "row",
     alignItems: "center",

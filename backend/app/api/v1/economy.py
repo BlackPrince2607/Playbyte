@@ -22,6 +22,7 @@ from app.modules.economy.service import (
     claim_streak,
     credit_purchase,
     grant_welcome,
+    repair_streak,
     spend_hint,
     wallet_view,
 )
@@ -103,6 +104,16 @@ async def post_streak_freeze(
     x_local_date: str | None = Header(default=None, alias="X-Local-Date"),
 ) -> dict:
     return await buy_freeze(session, actor.user_id, idempotency_key or "", _local_day(x_local_date))
+
+
+@router.post("/streak/repair")
+async def post_streak_repair(
+    session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_user),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    x_local_date: str | None = Header(default=None, alias="X-Local-Date"),
+) -> dict:
+    return await repair_streak(session, actor.user_id, idempotency_key or "", _local_day(x_local_date))
 
 
 @router.post("/purchases/sync")

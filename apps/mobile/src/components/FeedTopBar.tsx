@@ -31,15 +31,8 @@ export function FeedTopBar({
   const photo = avatarKey ?? me?.avatarKey ?? null;
   const avatarSize = 32;
 
-  if (variant === "feed") {
-    return (
-      <View style={[styles.wrap, { paddingTop: insets.top + spacing.sm }]}>
-        <View style={styles.innerCentered}>
-          <MajaLogo />
-        </View>
-      </View>
-    );
-  }
+  // Feed cards use the full column; the wordmark used to steal a strip above every question.
+  if (variant === "feed") return null;
 
   return (
     <View style={[styles.wrap, { paddingTop: insets.top + spacing.sm }]}>

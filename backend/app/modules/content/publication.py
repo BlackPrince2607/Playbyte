@@ -1,0 +1,301 @@
+"""Publication gates: topic validity, quality, sources, and duplicate history."""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.common.errors import AppError
+from app.infrastructure.postgres.models import Category, ContentItem, ContentTopic, Moment
+from app.modules.content.duplicates import (
+    PublishedPrompt,
+    duplicate_reason,
+    factual_source_issue,
+    quality_score,
+    shared_concept,
+)
+from app.modules.content.lifecycle import CONTENT_CLASSES, classify_content, topic_can_produce_cards
+from app.modules.content.topics import (
+    acquire_publication_lock,
+    record_rejection,
+    stored_policy,
+    upsert_topic,
+)
+
+
+def _labels(options: list[Any]) -> list[str]:
+    labels: list[str] = []
+    for opt in options:
+        if isinstance(opt, str):
+            labels.append(opt)
+        elif isinstance(opt, dict):
+            labels.append(str(opt.get("label") or ""))
+    return labels
+
+
+def _game_text(payload: Any) -> list[str]:
+    found: list[str] = []
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            if key in {"prompt", "question", "text", "title"} and isinstance(value, str):
+                found.append(value)
+            else:
+                found.extend(_game_text(value))
+    elif isinstance(payload, list):
+        for value in payload:
+            found.extend(_game_text(value))
+    return found
+
+
+async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any]:
+    generated = body.generationBatchId is not None or bool(body.conceptKey or body.contentConceptId or body.topicKey)
+    concept = body.contentConceptId or (
+        shared_concept(body.conceptKey, body.prompt) if body.conceptKey else None
+    )
+    cat = await session.get(Category, body.categoryId)
+    if cat is None:
+        raise AppError("invalid", "Unknown category.", 422)
+    category = cat.slug
+    if body.categorySlug is not None and body.categorySlug != category:
+        raise AppError("invalid", "The category slug does not match the category ID.", 422)
+    policy = await stored_policy(session, category)
+    options = body.option_payload()
+    labels = _labels(options)
+    quality = quality_score(body.prompt, labels, model_score=None)
+    content_class = body.contentClass
+    if content_class and content_class not in CONTENT_CLASSES:
+        raise AppError("invalid", "Unknown content class.", 422)
+    if not content_class:
+        content_class = classify_content(
+            category=category or "",
+            has_live_trend=bool(body.sourceReference and str(body.sourceReference).startswith(("http", "rss-"))),
+            source_type="rss" if body.sourceReference else "agent",
+            is_knowledge=body.scoringMode == "correct_option" or bool(set(body.tags or []) & {"quiz", "trivia"}),
+            policy=policy,
+        )
+
+    # Serialize topic creation and duplicate checks together. A concurrent submission
+    # for the same topic must reuse its row, not race the topic key's unique index.
+    await acquire_publication_lock(session)
+    topic_id: UUID | None = body.topicId
+    topic: ContentTopic | None = None
+    if topic_id is not None:
+        topic = await session.get(ContentTopic, topic_id)
+        if topic is None or topic.category != category:
+            raise AppError("invalid", "Unknown topic for this category.", 422)
+    elif body.sourceReference and not (body.topicKey or body.topicName):
+        topic = await session.scalar(
+            select(ContentTopic)
+            .where(ContentTopic.category == category, ContentTopic.source_reference == body.sourceReference)
+            .order_by(ContentTopic.updated_at.desc())
+            .limit(1)
+        )
+        if topic is not None:
+            topic_id = topic.id
+    elif body.topicKey or body.topicName:
+        topic = await upsert_topic(
+            session,
+            category=category or "",
+            name=body.topicName or body.prompt,
+            source_type="rss" if body.sourceReference else "agent",
+            source_reference=body.sourceReference,
+            content_class=content_class,
+            key=body.topicKey,
+        )
+        if topic.category != category:
+            raise AppError("invalid", "Unknown topic for this category.", 422)
+        topic_id = topic.id
+    if topic is not None and not topic_can_produce_cards(topic.topic_status, topic.expires_at):
+        await record_rejection(
+            session,
+            run_id=body.generationBatchId,
+            category=category,
+            language=body.contentLang,
+            prompt=body.prompt,
+            stage="topic",
+            reason=f"topic-{topic.topic_status.lower()}",
+        )
+        raise AppError("topic_inactive", "Expired or invalidated topics cannot create new cards.", 422)
+
+    from app.modules.content.demand import QUIZ_ONLY
+
+    tags = set(body.tags or [])
+    is_quiz = body.scoringMode == "correct_option" or bool(tags & {"quiz", "trivia"})
+    if category in QUIZ_ONLY and not is_quiz:
+        raise AppError("quiz_only", "This category accepts quiz content only.", 422)
+
+    minimum = policy.min_quality if policy else 0.5
+    reason = None
+    stage = "quality"
+    if quality < minimum:
+        reason = f"quality-below-{minimum}"
+
+    from app.modules.content.quality import Candidate, evaluate_candidate
+
+    option_rows = []
+    for opt in options:
+        if isinstance(opt, str):
+            option_rows.append({"label": opt, "isCorrect": False})
+        elif isinstance(opt, dict):
+            option_rows.append({"label": str(opt.get("label") or ""), "isCorrect": bool(opt.get("isCorrect"))})
+    if concept is None:
+        concept = shared_concept(None, body.prompt)
+    rows = list(
+        await session.scalars(
+            select(Moment).options(selectinload(Moment.category)).order_by(Moment.created_at.desc()).limit(100000)
+        )
+    )
+    history = [
+        PublishedPrompt(
+            prompt=row.prompt,
+            language=(row.content_lang or "en"),
+            concept_id=row.content_concept_id,
+            topic_id=str(row.topic_id) if row.topic_id else None,
+            status=row.status,
+        )
+        for row in rows
+    ]
+    items = list(await session.scalars(select(ContentItem).where(ContentItem.status == "approved").limit(3000)))
+    game_prompts: list[str] = []
+    for item in items:
+        game_prompts.extend(_game_text(item.attributes))
+        game_prompts.extend(_game_text(item.facts))
+    evaluation = evaluate_candidate(
+        Candidate(
+            prompt=body.prompt,
+            options=option_rows,
+            category=category or "",
+            language=body.contentLang or "en",
+            content_format=body.contentFormat,
+            scoring_mode=body.scoringMode,
+            tags=list(body.tags or []),
+            content_class=content_class,
+            source_reference=body.sourceReference,
+            brief_id=body.briefId,
+            concept_id=concept,
+            concept_key=body.conceptKey,
+            explanation=body.explanation,
+            verification_status=body.verificationStatus,
+            self_reported_score=body.qualityScore,
+            topic_expired=topic is not None and not topic_can_produce_cards(topic.topic_status, topic.expires_at),
+            history=history,
+            game_prompts=game_prompts,
+        )
+    )
+    quality_details = evaluation.to_dict()
+    if reason is None and evaluation.outcome == "rejected":
+        reason = evaluation.rejection_reasons[0] if evaluation.rejection_reasons else "quality-below-threshold"
+        stage = "quality"
+    if reason is None and evaluation.outcome == "review" and not body.qualityReviewApproved:
+        await record_rejection(
+            session,
+            run_id=body.generationBatchId,
+            category=category,
+            language=body.contentLang,
+            prompt=body.prompt,
+            stage="human-review",
+            reason="human-review:" + ",".join(evaluation.rejection_reasons or ["secondary-evaluation"]),
+            quality_score=evaluation.overall_score / 100,
+            details=quality_details,
+            payload=body.model_dump(mode="json"),
+            review_status="pending",
+        )
+        raise AppError("quality_review", "Candidate is held for human review and was not published.", 422)
+    if evaluation.outcome == "review" and body.qualityReviewApproved and evaluation.rejection_reasons == ["verification-required"]:
+        quality_details["verificationStatus"] = "human-verified"
+    elif evaluation.outcome == "review" and body.qualityReviewApproved:
+        quality_details["humanReview"] = "approved"
+    tags = set(body.tags or [])
+    factual = body.scoringMode == "correct_option" or bool(tags & {"quiz", "trivia"})
+    if reason is None and factual:
+        from app.modules.content.factual import factual_issue
+
+        factual_problem = factual_issue(body.prompt, option_rows, knowledge=True)
+        if factual_problem:
+            reason = factual_problem
+            stage = "factual"
+    source_issue = factual_source_issue(
+        is_factual=factual,
+        content_class=content_class,
+        source_reference=body.sourceReference,
+        brief_id=body.briefId,
+    )
+    if reason is None and source_issue:
+        reason = source_issue
+        stage = "factual"
+    from app.modules.content.verification import publication_block, verify_moment
+
+    verification = verify_moment(
+        body.prompt,
+        option_rows,
+        scoring_mode=body.scoringMode,
+        content_format=body.contentFormat,
+        tags=list(body.tags or []),
+        evidence=getattr(body, "evidence", None),
+        explanation=body.explanation,
+        claimed_status=body.verificationStatus,
+    )
+    quality_details["verification"] = verification.to_dict()
+    quality_details["verificationStatus"] = verification.status
+    verification_block = publication_block(verification)
+    if reason is None and verification_block and verification.status != "rejected":
+        quality_details["outcome"] = "review"
+        await record_rejection(
+            session,
+            run_id=body.generationBatchId,
+            category=category,
+            language=body.contentLang,
+            prompt=body.prompt,
+            stage="human-review",
+            reason="verification:" + verification_block,
+            quality_score=evaluation.overall_score / 100,
+            details=quality_details,
+            payload=body.model_dump(mode="json"),
+            review_status="pending",
+        )
+        raise AppError(
+            "quality_review",
+            f"Candidate is held for verification review and was not published ({verification_block}).",
+            422,
+        )
+    if reason is None and verification_block:
+        reason = verification_block
+        stage = "factual"
+    if concept is None:
+        concept = shared_concept(None, body.prompt)
+
+    if reason is None:
+        reason = duplicate_reason(
+            prompt=body.prompt,
+            language=body.contentLang or "en",
+            concept=concept,
+            topic_id=str(topic_id) if topic_id else None,
+            history=history,
+            game_prompts=game_prompts,
+        )
+        stage = "duplicate"
+    if reason:
+        await record_rejection(
+            session,
+            run_id=body.generationBatchId,
+            category=category,
+            language=body.contentLang,
+            prompt=body.prompt,
+            stage=stage,
+            reason=reason,
+            quality_score=evaluation.overall_score / 100,
+            details=quality_details,
+        )
+        raise AppError("rejected_candidate", f"Candidate rejected: {reason}.", 422)
+    return {
+        "topic_id": topic_id,
+        "concept": concept,
+        "quality": round(evaluation.overall_score / 100, 3),
+        "content_class": content_class,
+        "quality_details": quality_details,
+        "generated": generated,
+    }

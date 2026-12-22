@@ -1,16 +1,16 @@
 import base64
 import re
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.common.admin import require_admin
+from app.common.admin import require_admin, require_admin_editor, require_admin_manager
 from app.common.auth import Actor
 from app.common.errors import AppError
 from app.infrastructure.postgres.db import get_session
@@ -44,28 +44,48 @@ _SAFE_KEY_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9/_\-.]{0,512}$")
 
 
 class OptionIn(BaseModel):
-    label: str | None = None
-    labelHi: str | None = None
-    imageKey: str | None = None
-    isCorrect: bool = False
+    label: str | None = Field(default=None, validation_alias=AliasChoices("label", "text"))
+    labelHi: str | None = Field(default=None, validation_alias=AliasChoices("labelHi", "label_hi"))
+    imageKey: str | None = Field(default=None, validation_alias=AliasChoices("imageKey", "image_key"))
+    isCorrect: bool = Field(default=False, validation_alias=AliasChoices("isCorrect", "is_correct"))
+    sortOrder: int | None = None
 
 
 class MomentCreateIn(BaseModel):
-    type: str
+    type: Literal["predict", "pulse", "reaction"]
     categoryId: UUID
     prompt: str
     promptHi: str | None = None
     contentLang: str = "en"
-    options: list[Any]
-    restrictedTopic: str = "none"
+    options: list[str | OptionIn] = Field(min_length=2, max_length=4)
+    restrictedTopic: Literal["none", "health", "tragedy", "election"] = "none"
     contentWindowId: UUID | None = None
     startsAt: datetime | None = None
     endsAt: datetime | None = None
     promptImageKey: str | None = None
+    promptVideoUrl: str | None = None
     scoringMode: str = "none"
     tags: list[str] = Field(default_factory=list)
     contentFormat: str | None = None
     contentType: str | None = None
+    topicId: UUID | None = None
+    topicKey: str | None = None
+    topicName: str | None = None
+    conceptKey: str | None = None
+    contentConceptId: str | None = None
+    generationBatchId: UUID | None = None
+    sourceReference: str | None = None
+    qualityScore: float | None = None
+    contentClass: str | None = None
+    categorySlug: str | None = None
+    briefId: str | None = None
+    verificationStatus: str | None = None
+    explanation: str | None = None
+    qualityReviewApproved: bool = False
+    evidence: list[dict] | None = None
+
+    def option_payload(self) -> list[dict | str]:
+        return [option.model_dump(exclude_none=True) if isinstance(option, OptionIn) else option for option in self.options]
 
 
 class TransitionIn(BaseModel):
@@ -73,7 +93,7 @@ class TransitionIn(BaseModel):
 
 
 class ApproveIn(BaseModel):
-    decision: str = "approve"
+    decision: Literal["approve", "reject"] = "approve"
     approverId: UUID | None = None
 
 
@@ -121,7 +141,7 @@ async def _store_moment_media(*, key: str, data: bytes, content_type: str) -> di
     return {"key": key, "url": url}
 
 
-@router.post("/media")
+@router.post("/media", dependencies=[Depends(require_admin_editor)])
 async def post_media_json(
     body: MediaUploadIn,
     _: Actor = Depends(require_admin),
@@ -134,7 +154,7 @@ async def post_media_json(
     return await _store_moment_media(key=key, data=data, content_type=body.contentType)
 
 
-@router.post("/media/upload")
+@router.post("/media/upload", dependencies=[Depends(require_admin_editor)])
 async def post_media_multipart(
     _: Actor = Depends(require_admin),
     file: UploadFile = File(...),
@@ -173,6 +193,12 @@ async def list_moments(
                 "restrictedTopic": m.restricted_topic,
                 "startsAt": m.starts_at.isoformat() if m.starts_at else None,
                 "endsAt": m.ends_at.isoformat() if m.ends_at else None,
+                "contentLang": m.content_lang,
+                "contentConceptId": m.content_concept_id,
+                "topicId": str(m.topic_id) if m.topic_id else None,
+                "contentClass": m.content_class,
+                "generationBatchId": str(m.generation_batch_id) if m.generation_batch_id else None,
+                "createdAt": m.created_at.isoformat() if m.created_at else None,
                 "options": [
                     {
                         "label": o.label,
@@ -203,24 +229,28 @@ async def get_moment_insights(
     return {"moments": rows, "byCategory": by_category, "count": len(rows)}
 
 
-@router.post("/moments")
+@router.post("/moments", dependencies=[Depends(require_admin_editor)])
 async def post_moment(
     body: MomentCreateIn,
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(require_admin),
 ) -> dict:
+    from app.modules.content.publication import prepare_publication
+
+    metadata = await prepare_publication(session, body)
     m = await create_moment(
         session,
         actor_id=actor.user_id,
         moment_type=body.type,
         category_id=body.categoryId,
         prompt=body.prompt,
-        options=body.options,
+        options=body.option_payload(),
         restricted_topic=body.restrictedTopic,
         content_window_id=body.contentWindowId,
         starts_at=body.startsAt,
         ends_at=body.endsAt,
         prompt_image_key=body.promptImageKey,
+        prompt_video_url=body.promptVideoUrl,
         scoring_mode=body.scoringMode,
         tag_slugs=body.tags,
         prompt_hi=body.promptHi,
@@ -228,10 +258,23 @@ async def post_moment(
         content_format=body.contentFormat,
         content_type=body.contentType,
     )
+    from app.modules.content.topics import attach_moment_metadata
+
+    await attach_moment_metadata(
+        session,
+        m,
+        topic_id=metadata["topic_id"],
+        concept=metadata["concept"],
+        batch_id=body.generationBatchId,
+        source_reference=body.sourceReference,
+        quality_score=metadata["quality"],
+        content_class=metadata["content_class"],
+        quality_details=metadata.get("quality_details"),
+    )
     return {"id": str(m.id), "status": m.status}
 
 
-@router.post("/moments/{moment_id}/transition")
+@router.post("/moments/{moment_id}/transition", dependencies=[Depends(require_admin_editor)])
 async def post_transition(
     moment_id: UUID,
     body: TransitionIn,
@@ -242,15 +285,16 @@ async def post_transition(
     return {"id": str(m.id), "status": m.status}
 
 
-@router.post("/moments/{moment_id}/approvals")
+@router.post("/moments/{moment_id}/approvals", dependencies=[Depends(require_admin_editor)])
 async def post_approval(
     moment_id: UUID,
     body: ApproveIn,
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(require_admin),
 ) -> dict:
-    approver = body.approverId or actor.user_id
-    await approve_moment(session, moment_id, approver, body.decision)
+    if actor.user_id is None or (body.approverId is not None and body.approverId != actor.user_id):
+        raise AppError("forbidden", "Approvals require the approver's own signed-in admin account.", 403)
+    await approve_moment(session, moment_id, actor.user_id, body.decision)
     return {"ok": True}
 
 
@@ -276,7 +320,7 @@ async def list_windows(
     }
 
 
-@router.post("/windows")
+@router.post("/windows", dependencies=[Depends(require_admin_editor)])
 async def post_window(
     body: WindowIn,
     session: AsyncSession = Depends(get_session),
@@ -340,7 +384,7 @@ class ContentPackIn(BaseModel):
     status: str = Field(default="enabled", pattern="^(enabled|disabled)$")
 
 
-@router.post("/content/items")
+@router.post("/content/items", dependencies=[Depends(require_admin_manager)])
 async def upsert_content_items(
     body: ContentItemsIn,
     session: AsyncSession = Depends(get_session),
@@ -348,6 +392,16 @@ async def upsert_content_items(
 ) -> dict:
     """Validated upsert (same pipeline for editorial, imported and generated content)."""
     items, errors = validate_items(body.items)
+    from app.modules.content.quality import evaluate_game_item
+
+    accepted = []
+    for item in items:
+        quality_issues = evaluate_game_item(item)
+        if quality_issues and item.get("status", "approved") == "approved":
+            errors.append(f"{item['id']}: {', '.join(quality_issues)}")
+            continue
+        accepted.append(item)
+    items = accepted
     if errors and not body.partial:
         raise AppError("invalid_content", f"{len(errors)} invalid item(s): " + "; ".join(errors[:5]), 422)
     count = await upsert_items(session, items)
@@ -355,7 +409,7 @@ async def upsert_content_items(
     return {"upserted": count, "rejected": errors}
 
 
-@router.put("/content/packs/{pack_id}")
+@router.put("/content/packs/{pack_id}", dependencies=[Depends(require_admin_manager)])
 async def put_content_pack(
     pack_id: str,
     body: ContentPackIn,
@@ -369,7 +423,333 @@ async def put_content_pack(
     return {"ok": True}
 
 
-@router.patch("/games/{game_key}")
+class TopicIn(BaseModel):
+    category: str
+    name: str = Field(min_length=1, max_length=300)
+    sourceType: str = "rss"
+    sourceReference: str | None = None
+    sourcePublishedAt: datetime | None = None
+    eventEndsAt: datetime | None = None
+    contentClass: str | None = None
+    topicKey: str | None = None
+
+
+class TopicBatchIn(BaseModel):
+    topics: list[TopicIn] = Field(default_factory=list, max_length=500)
+
+
+class ReverifyIn(BaseModel):
+    sourceStillSupports: bool = True
+    eventEndsAt: datetime | None = None
+
+
+class GenerationRunIn(BaseModel):
+    candidates: int = 0
+    status: str | None = None
+    published: int = 0
+    rejected: int = 0
+    notes: str | None = None
+
+
+class RejectionIn(BaseModel):
+    generationBatchId: UUID | None = None
+    category: str | None = None
+    language: str | None = None
+    prompt: str | None = None
+    stage: str
+    reason: str
+
+
+def _topic_payload(topic: Any) -> dict:
+    return {
+        "id": str(topic.id),
+        "topicKey": topic.topic_key,
+        "name": topic.topic_name,
+        "category": topic.category,
+        "sourceType": topic.source_type,
+        "sourceReference": topic.source_reference,
+        "sourcePublishedAt": topic.source_published_at.isoformat() if topic.source_published_at else None,
+        "discoveredAt": topic.discovered_at.isoformat() if topic.discovered_at else None,
+        "status": topic.topic_status,
+        "contentClass": topic.content_class,
+        "expiresAt": topic.expires_at.isoformat() if topic.expires_at else None,
+    }
+
+
+@router.post("/content/topics", dependencies=[Depends(require_admin_manager)])
+async def post_topics(
+    body: TopicBatchIn,
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    from app.modules.content.topics import acquire_publication_lock, expire_due_topics, upsert_topic
+
+    await acquire_publication_lock(session)
+    saved = []
+    for item in body.topics:
+        topic = await upsert_topic(
+            session,
+            category=item.category,
+            name=item.name,
+            source_type=item.sourceType,
+            source_reference=item.sourceReference,
+            source_published_at=item.sourcePublishedAt,
+            event_ends_at=item.eventEndsAt,
+            content_class=item.contentClass,
+            key=item.topicKey,
+        )
+        saved.append(_topic_payload(topic))
+    expired = await expire_due_topics(session)
+    return {"topics": saved, "expired": expired}
+
+
+@router.get("/content/topics")
+async def list_topics(
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    from app.infrastructure.postgres.models import ContentTopic
+
+    rows = list(await session.scalars(select(ContentTopic).order_by(ContentTopic.updated_at.desc()).limit(1000)))
+    return {"topics": [_topic_payload(topic) for topic in rows]}
+
+
+@router.post("/content/topics/{topic_id}/invalidate", dependencies=[Depends(require_admin_manager)])
+async def invalidate_topic_route(
+    topic_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    from app.modules.content.topics import invalidate_stored_topic
+
+    topic = await invalidate_stored_topic(session, topic_id)
+    if topic is None:
+        raise AppError("not_found", "Topic not found.", 404)
+    return _topic_payload(topic)
+
+
+@router.post("/content/topics/{topic_id}/reverify", dependencies=[Depends(require_admin_manager)])
+async def reverify_topic_route(
+    topic_id: UUID,
+    body: ReverifyIn,
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    from app.infrastructure.postgres.models import ContentTopic
+    from app.modules.content.lifecycle import reverify_expiry
+    from app.modules.content.topics import stored_policy
+
+    topic = await session.get(ContentTopic, topic_id)
+    if topic is None:
+        raise AppError("not_found", "Topic not found.", 404)
+    now = datetime.now(UTC)
+    status, expiry = reverify_expiry(
+        topic.category,
+        now=now,
+        source_still_supports=body.sourceStillSupports,
+        current_expires_at=topic.expires_at,
+        status=topic.topic_status,
+        event_ends_at=body.eventEndsAt,
+        policy=await stored_policy(session, topic.category),
+    )
+    topic.topic_status = status
+    topic.expires_at = expiry
+    if body.sourceStillSupports and status == "ACTIVE":
+        topic.last_verified_at = now
+    topic.updated_at = now
+    await session.flush()
+    return _topic_payload(topic)
+
+
+@router.post("/content/generation-runs", dependencies=[Depends(require_admin_manager)])
+async def post_generation_run(
+    body: GenerationRunIn,
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    from app.modules.content.topics import start_generation_run
+
+    run = await start_generation_run(session, candidates=body.candidates)
+    return {"id": str(run.id), "status": run.status}
+
+
+@router.post("/content/generation-runs/{run_id}/finish", dependencies=[Depends(require_admin_manager)])
+async def finish_generation_run_route(
+    run_id: UUID,
+    body: GenerationRunIn,
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    from app.infrastructure.postgres.models import GenerationRun
+    from app.modules.content.topics import finish_generation_run
+
+    run = await session.get(GenerationRun, run_id)
+    if run is None:
+        raise AppError("not_found", "Generation run not found.", 404)
+    status = body.status or "published"
+    if status not in {"running", "published", "failed", "partial"}:
+        raise AppError("invalid", "Unknown generation status.", 422)
+    await finish_generation_run(
+        session,
+        run,
+        status=status,
+        published=body.published,
+        rejected=body.rejected,
+        notes=body.notes,
+    )
+    return {"id": str(run.id), "status": run.status}
+
+
+@router.post("/content/rejections", dependencies=[Depends(require_admin_manager)])
+async def post_rejection(
+    body: RejectionIn,
+    _: Actor = Depends(require_admin),
+) -> dict:
+    from app.modules.content.topics import record_rejection
+
+    await record_rejection(
+        None,
+        run_id=body.generationBatchId,
+        category=body.category,
+        language=body.language,
+        prompt=body.prompt,
+        stage=body.stage,
+        reason=body.reason,
+    )
+    return {"ok": True}
+
+
+class GenerationPlanIn(BaseModel):
+    maxCalls: int | None = Field(default=None, ge=0, le=52)
+
+
+@router.post("/content/generation-plan", dependencies=[Depends(require_admin_manager)])
+async def post_generation_plan(
+    body: GenerationPlanIn,
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    """Claim the category and language jobs whose shared inventory needs generation."""
+    from app.modules.content.inventory import claim_generation_plan
+
+    return await claim_generation_plan(session, max_calls=body.maxCalls)
+
+
+@router.get("/content/inventory")
+async def get_content_inventory(
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    from app.modules.content.inventory import inventory_report
+
+    return await inventory_report(session)
+
+
+@router.get("/content/monitoring")
+async def content_monitoring(
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    from sqlalchemy import func
+
+    from app.infrastructure.postgres.models import (
+        ContentItemExposure,
+        ContentTopic,
+        GenerationRejection,
+        GenerationRun,
+        MomentView,
+    )
+
+    topic_rows = await session.execute(
+        select(ContentTopic.topic_status, func.count()).group_by(ContentTopic.topic_status)
+    )
+    run_rows = await session.execute(
+        select(GenerationRun.status, func.count()).group_by(GenerationRun.status)
+    )
+    rejection_rows = await session.execute(
+        select(GenerationRejection.stage, func.count()).group_by(GenerationRejection.stage)
+    )
+    impressions = await session.scalar(select(func.coalesce(func.sum(MomentView.impression_count), 0)))
+    repeated = await session.scalar(
+        select(func.count()).select_from(MomentView).where(MomentView.impression_count > 1)
+    )
+    served = await session.scalar(
+        select(func.count()).select_from(Moment).where(Moment.status == "live")
+    )
+    game_exposures = await session.scalar(select(func.count()).select_from(ContentItemExposure))
+    result = {
+        "topicsByStatus": {status: count for status, count in topic_rows},
+        "generationRunsByStatus": {status: count for status, count in run_rows},
+        "rejectionsByStage": {stage: count for stage, count in rejection_rows},
+        "liveMoments": int(served or 0),
+        "impressions": int(impressions or 0),
+        "repeatedImpressions": int(repeated or 0),
+        "gameExposures": int(game_exposures or 0),
+    }
+    try:
+        from app.modules.content.inventory import inventory_report
+
+        result["inventory"] = await inventory_report(session)
+    except Exception as exc:  # noqa: BLE001 — monitoring remains available if inventory columns are absent
+        await session.rollback()
+        result["inventory"] = {"unavailable": str(exc)[:200]}
+    try:
+        from app.modules.content.quality_monitoring import quality_report
+
+        result["quality"] = await quality_report(session)
+    except Exception as exc:  # noqa: BLE001 — monitoring remains available if quality columns are absent
+        await session.rollback()
+        result["quality"] = {"unavailable": str(exc)[:200]}
+    return result
+
+
+@router.get("/content/quality-review")
+async def quality_review_queue(
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    from app.modules.content.quality_monitoring import quality_report
+
+    report = await quality_report(session)
+    return {"queue": report["humanReviewQueue"], "count": report["humanReviewQueueCount"]}
+
+
+class QualityReviewDecisionIn(BaseModel):
+    decision: str = "approve"
+
+
+@router.post("/content/quality-review/{rejection_id}", dependencies=[Depends(require_admin_editor)])
+async def decide_quality_review(
+    rejection_id: UUID,
+    body: QualityReviewDecisionIn,
+    session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(require_admin),
+) -> dict:
+    from app.infrastructure.postgres.models import GenerationRejection
+
+    row = await session.get(GenerationRejection, rejection_id, with_for_update=True)
+    if row is None or row.stage != "human-review":
+        raise AppError("not_found", "Review item not found.", 404)
+    if row.review_status != "pending":
+        raise AppError("invalid", "This review item has already been decided.", 409)
+    if body.decision == "reject":
+        row.review_status = "rejected"
+        await session.flush()
+        return {"id": str(row.id), "reviewStatus": row.review_status}
+    if body.decision != "approve":
+        raise AppError("invalid", "Decision must be approve or reject.", 422)
+    if not row.payload:
+        raise AppError("invalid", "Review item has no stored candidate.", 422)
+    payload = dict(row.payload)
+    payload["qualityReviewApproved"] = True
+    candidate = MomentCreateIn.model_validate(payload)
+    created = await post_moment(candidate, session, actor)
+    row.review_status = "approved"
+    await session.flush()
+    return {"id": str(row.id), "reviewStatus": row.review_status, "momentId": created["id"]}
+
+
+@router.patch("/games/{game_key}", dependencies=[Depends(require_admin_manager)])
 async def patch_game(
     game_key: str,
     body: GameToggleIn,
@@ -390,7 +770,7 @@ class PushTestIn(BaseModel):
     data: dict[str, str] | None = None
 
 
-@router.post("/push/test")
+@router.post("/push/test", dependencies=[Depends(require_admin_manager)])
 async def push_test(
     body: PushTestIn,
     session: AsyncSession = Depends(get_session),

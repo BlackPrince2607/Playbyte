@@ -2,6 +2,8 @@ import { TextStyle } from "react-native";
 
 export const fonts = {
   display: "SpaceGrotesk_700Bold",
+  displayMedium: "SpaceGrotesk_500Medium",
+  displaySemiBold: "SpaceGrotesk_600SemiBold",
   body: "Inter_400Regular",
   bodyMedium: "Inter_500Medium",
   bodyBold: "Inter_700Bold",
@@ -36,16 +38,37 @@ export const feedCard = {
   /** Size/weight only — always set `fontFamily` from `useLanguage().fonts` so Hindi uses Noto. */
   prompt: {
     fontSize: 24,
-    lineHeight: 31,
+    lineHeight: 33,
     fontWeight: "700" as const,
   },
-  promptCompact: { fontSize: 20, lineHeight: 26 },
-  option: { fontSize: 16, lineHeight: 22, fontWeight: "600" as const },
-  optionCompact: { fontSize: 15, lineHeight: 20 },
+  /**
+   * Inline feed quiz question title, matching the Stitch redesign (`text-4xl`, Space Grotesk Bold).
+   * `fontWeight: "normal"` keeps Android from faux-bolding the already-bold display face.
+   */
+  quizPrompt: {
+    fontSize: 36,
+    lineHeight: 42,
+    fontWeight: "normal" as const,
+    letterSpacing: -0.9,
+  },
+  quizPromptFloor: 22,
+  promptCompact: { fontSize: 20, lineHeight: 28 },
+  option: { fontSize: 16, lineHeight: 22, fontWeight: "500" as const },
+  optionCompact: { fontSize: 16, lineHeight: 22, fontWeight: "500" as const },
   lede: { fontSize: 14, lineHeight: 20 },
   percent: { fontSize: 14, lineHeight: 18, fontWeight: "500" as const },
-  editorialTitle: { fontSize: 14, lineHeight: 18, fontWeight: "600" as const },
-  editorialSubtitle: { fontSize: 12, lineHeight: 16, fontWeight: "500" as const },
+  editorialTitle: { fontSize: 15, lineHeight: 20, fontWeight: "700" as const },
+  editorialSubtitle: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: "600" as const,
+    letterSpacing: 0.8,
+    textTransform: "uppercase" as const,
+  },
+  progress: { fontSize: 12, lineHeight: 16, fontWeight: "600" as const },
+  helper: { fontSize: 13, lineHeight: 18, fontWeight: "500" as const },
+  engagement: { fontSize: 13, lineHeight: 18, fontWeight: "500" as const },
+  navLabel: { fontSize: 11, lineHeight: 14, fontWeight: "500" as const },
   choicePct: { fontSize: 24, lineHeight: 28 },
   choicePctCompact: { fontSize: 20, lineHeight: 24 },
 } as const;

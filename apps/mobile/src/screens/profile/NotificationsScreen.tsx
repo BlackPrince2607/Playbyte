@@ -17,7 +17,7 @@ import {
   getStreakReminderPermission,
 } from "../../lib/streakReminders";
 import { isSupabaseConfigured } from "../../lib/supabase";
-import { colors, radius, spacing } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { type } from "../../theme/typography";
 
 type Props = { onBack: () => void; onSignIn?: () => void };
@@ -266,7 +266,7 @@ export function NotificationsScreen({ onBack, onSignIn }: Props) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.ink, padding: spacing.margin, paddingTop: 56 },
+  wrap: { flex: 1, backgroundColor: feedSpec.screen, padding: spacing.margin, paddingTop: 56 },
   back: { marginBottom: spacing.md },
   row: {
     flexDirection: "row",

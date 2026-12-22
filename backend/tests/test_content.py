@@ -63,8 +63,8 @@ def test_etag_changes_with_content() -> None:
 
 def test_pack_filter_defaults_to_en_and_never_omits_locale() -> None:
     """EN and HI items share a type (emoji_movie); responses must still be one locale."""
-    from app.modules.content.service import _pack_filter
     from app.infrastructure.postgres.models import ContentItem
+    from app.modules.content.service import _pack_filter
 
     en_only = _pack_filter("emoji_movie", None, None)
     hi_only = _pack_filter("emoji_movie", None, "hi-IN")

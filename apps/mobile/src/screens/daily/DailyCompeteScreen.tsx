@@ -1,5 +1,4 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -14,9 +13,10 @@ import {
 import { AvatarImage } from "../../components/AvatarImage";
 import { GuestGate } from "../../components/GuestGate";
 import { useApp } from "../../context/AppContext";
+import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { prefersReducedMotion } from "../../game/ui/feedback";
-import { colors, radius, spacing, surface } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing, surface } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 import { dailyKeysForCategories, pickDailyGameKeyForCategory } from "../../lib/dailyCategoryPick";
 import { fetchDailySummary } from "../../lib/dailySummaryCache";
@@ -78,10 +78,12 @@ export function DailyCompeteScreen({
   const insets = useSafeAreaInsets();
   const { t, fonts: ui } = useLanguage();
   const { me } = useApp();
+  const viewerId = useAuth().user?.id;
   const reduced = prefersReducedMotion();
   const [summary, setSummary] = useState<DailyLeaderboardSummary | null>(null);
   const [podium, setPodium] = useState<DailyLeaderboardEntry[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshRequest, setRefreshRequest] = useState(0);
   const [dayKey, setDayKey] = useState(dailyDayKey());
   const [remainMs, setRemainMs] = useState(() => remainingUntilReset());
 
@@ -119,10 +121,10 @@ export function DailyCompeteScreen({
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      if (!signedIn) return;
+      if (!signedIn || !viewerId) return;
       try {
         const [sum, board] = await Promise.all([
-          fetchDailySummary(allKeys),
+          fetchDailySummary(viewerId, allKeys),
           api<DailyLeaderboard>(`/v1/leaderboards/daily/${encodeURIComponent(featuredKey)}?limit=3`).catch(
             () => null,
           ),
@@ -141,7 +143,7 @@ export function DailyCompeteScreen({
     return () => {
       cancelled = true;
     };
-  }, [signedIn, allKeys, featuredKey, refreshNonce]);
+  }, [signedIn, viewerId, allKeys, featuredKey, refreshNonce, refreshRequest]);
 
   if (!signedIn) {
     return (
@@ -173,20 +175,7 @@ export function DailyCompeteScreen({
               setRefreshing(true);
               setDayKey(dailyDayKey());
               setRemainMs(remainingUntilReset(summary?.resetsAt));
-              void (async () => {
-                try {
-                  const [sum, board] = await Promise.all([
-                    fetchDailySummary(allKeys),
-                    api<DailyLeaderboard>(
-                      `/v1/leaderboards/daily/${encodeURIComponent(featuredKey)}?limit=3`,
-                    ).catch(() => null),
-                  ]);
-                  setSummary(sum);
-                  setPodium(board?.entries?.slice(0, 3) ?? []);
-                } finally {
-                  setRefreshing(false);
-                }
-              })();
+              setRefreshRequest((value) => value + 1);
             }}
             tintColor={colors.lime}
           />
@@ -207,7 +196,6 @@ export function DailyCompeteScreen({
         </View>
 
         <Animated.View entering={reduced ? undefined : FadeIn.duration(320)} style={styles.podiumWrap}>
-          <View style={styles.podiumGlow} />
           <View style={styles.podiumRow}>
             <PodiumSlot entry={second} place={2} height={72} />
             <PodiumSlot entry={first} place={1} height={96} />
@@ -216,14 +204,6 @@ export function DailyCompeteScreen({
         </Animated.View>
 
         <Animated.View entering={reduced ? undefined : FadeInDown.delay(80).duration(280)} style={styles.titleBlock}>
-          <View style={styles.titleGlow}>
-            <LinearGradient
-              colors={["rgba(255,138,92,0.35)", "rgba(255,77,141,0.2)", "transparent"]}
-              start={{ x: 0.5, y: 0 }}
-              end={{ x: 0.5, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-          </View>
           <Text style={[styles.arenaTitle, { fontFamily: ui.display }]}>
             <Text style={{ color: "#FF9A6B" }}>{t("dailyTitle").split(" ")[0]} </Text>
             <Text style={{ color: "#FF4D8D" }}>{t("dailyTitle").split(" ").slice(1).join(" ")}</Text>
@@ -294,7 +274,7 @@ export function DailyCompeteScreen({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#140A1F" },
+  root: { flex: 1, backgroundColor: feedSpec.screen },
   scroll: {
     paddingHorizontal: spacing.margin,
     paddingBottom: spacing.xl + 8,
@@ -335,14 +315,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: spacing.sm,
     marginBottom: spacing.xs,
-  },
-  podiumGlow: {
-    position: "absolute",
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    backgroundColor: "rgba(255,77,141,0.18)",
-    top: 10,
   },
   podiumRow: {
     flexDirection: "row",
@@ -395,14 +367,6 @@ const styles = StyleSheet.create({
   },
   podiumScore: { color: colors.paper, fontFamily: fonts.mono, fontSize: 13 },
   titleBlock: { alignItems: "center", gap: 8, marginTop: spacing.sm, position: "relative" },
-  titleGlow: {
-    position: "absolute",
-    top: -20,
-    width: 260,
-    height: 100,
-    borderRadius: 50,
-    overflow: "hidden",
-  },
   arenaTitle: {
     fontSize: 40,
     lineHeight: 44,

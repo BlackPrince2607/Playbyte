@@ -24,6 +24,8 @@ export type EngineViewProps<S, A> = {
   allowReadyAnswer?: boolean;
   /** Feed card host: hold the opening frame until the player commits the first input. */
   previewFrozen?: boolean;
+  /** Feed preview: vertical swipes page the feed instead of starting the game. */
+  yieldFeedScroll?: boolean;
 };
 
 /** Feed cards stay playable in `ready` so the first tap can start the clock. */

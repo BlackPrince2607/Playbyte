@@ -7,7 +7,7 @@ import { PrimaryButton } from "../../components/PrimaryButton";
 import { useApp } from "../../context/AppContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { fill } from "../../i18n/strings";
-import { colors, radius, spacing, surface } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing, surface } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 
 type Props = {
@@ -157,7 +157,7 @@ export function BattleResultScreen({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.ink },
+  root: { flex: 1, backgroundColor: feedSpec.screen },
   header: {
     height: 64,
     paddingHorizontal: spacing.margin,

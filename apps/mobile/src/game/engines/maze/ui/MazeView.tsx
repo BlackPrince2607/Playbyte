@@ -1,12 +1,11 @@
 import { Canvas, Circle, Fill, Path, Rect, RoundedRect } from "@shopify/react-native-skia";
 import React, { memo, useMemo, useRef, useState } from "react";
-import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from "react-native";
+import { LayoutChangeEvent, StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useLanguage } from "../../../../context/LanguageContext";
 import { localizeChrome } from "../../../../i18n/chrome";
 import { colors, radius, spacing } from "../../../../theme/colors";
 import { fonts, type } from "../../../../theme/typography";
-import { feedback } from "../../../ui/feedback";
 import { HintBar } from "../../../ui/kit";
 import { feedCanAct, type EngineViewProps } from "../../../ui/types";
 import type { MazeAction, MazeState } from "../logic/engine";
@@ -52,6 +51,7 @@ export function MazeView({
   compact,
   hideHints,
   allowReadyAnswer,
+  yieldFeedScroll,
 }: EngineViewProps<MazeState, MazeAction>) {
   const { language } = useLanguage();
   const [board, setBoard] = useState(0);
@@ -104,11 +104,29 @@ export function MazeView({
     () =>
       Gesture.Pan()
         .runOnJS(true)
-        .minDistance(4)
-        .onBegin((e) => follow.current(e.x, e.y))
+        .enabled(playing)
+        .minDistance(yieldFeedScroll ? 8 : 2)
+        .onBegin((e) => {
+          if (yieldFeedScroll) return;
+          follow.current(e.x, e.y);
+        })
         .onUpdate((e) => follow.current(e.x, e.y)),
-    [],
+    [playing, yieldFeedScroll],
   );
+
+  const tap = useMemo(
+    () =>
+      Gesture.Tap()
+        .runOnJS(true)
+        .enabled(playing)
+        .maxDistance(10)
+        .onEnd((e, success) => {
+          if (success) follow.current(e.x, e.y);
+        }),
+    [playing],
+  );
+
+  const gesture = useMemo(() => Gesture.Race(pan, tap), [pan, tap]);
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -123,27 +141,6 @@ export function MazeView({
   const exitAt = center(state.exit);
 
   const [ex, ey] = size ? xy(state.exit, size) : [0, 0];
-  const pad = (b: number) => (
-    <Pressable
-      key={b}
-      onPress={() => {
-        const dir = (Object.keys(DIR_BIT) as Dir[]).find((d) => DIR_BIT[d] === b)!;
-        if (step(dir, true)) feedback("tap");
-      }}
-      disabled={!playing || !open(state.walls, state.pos, b)}
-      accessibilityRole="button"
-      accessibilityLabel={`Run ${b === N ? "up" : b === S ? "down" : b === E ? "right" : "left"}`}
-      style={({ pressed }) => [
-        styles.pad,
-        compact && styles.padCompact,
-        (!playing || !open(state.walls, state.pos, b)) && { opacity: 0.35 },
-        pressed && { backgroundColor: colors.cardAlt },
-      ]}
-    >
-      <Text style={[styles.padText, compact && { fontSize: 16 }]}>{b === N ? "▲" : b === S ? "▼" : b === E ? "▶" : "◀"}</Text>
-    </Pressable>
-  );
-
   return (
     <View style={[styles.root, compact && styles.rootCompact]}>
       <View style={styles.header}>
@@ -161,11 +158,11 @@ export function MazeView({
       </View>
       <View style={[styles.boardWrap, compact && styles.boardWrapCompact]} onLayout={onLayout}>
         {board > 0 && size > 0 ? (
-          <GestureDetector gesture={pan}>
+          <GestureDetector gesture={gesture}>
             <View
               style={{ width: board, height: board }}
               accessible
-              accessibilityLabel={`Maze ${size} by ${size}. Drag toward where you want to go, or use the arrows.`}
+              accessibilityLabel={`Maze ${size} by ${size}. Drag your finger toward where you want to go.`}
             >
               <Canvas style={{ width: board, height: board }} pointerEvents="none">
                 <Fill color={colors.card} />
@@ -200,17 +197,11 @@ export function MazeView({
           </GestureDetector>
         ) : null}
       </View>
-      <View style={[styles.controls, compact && styles.controlsCompact]}>
-        {hideHints ? null : <HintBar hints={snapshot.hints} onHint={requestHint} />}
-        <View style={[styles.dpad, compact && { gap: spacing.xs }]}>
-          {pad(W)}
-          <View style={{ gap: compact ? spacing.xs : spacing.sm }}>
-            {pad(N)}
-            {pad(S)}
-          </View>
-          {pad(E)}
+      {hideHints ? null : (
+        <View style={[styles.controls, compact && styles.controlsCompact]}>
+          <HintBar hints={snapshot.hints} onHint={requestHint} />
         </View>
-      </View>
+      )}
       {state.roundOver ? (
         <Text style={[type.bodyLg, { color: state.escaped ? colors.lime : colors.pink, textAlign: "center", fontFamily: fonts.bodyBold }]} accessibilityLiveRegion="polite">
           {state.escaped ? (state.steps <= state.par ? "Perfect route!" : "You made it out!") : "Time's up!"}
@@ -229,8 +220,4 @@ const styles = StyleSheet.create({
   emoji: { position: "absolute", textAlign: "center" },
   controls: { alignItems: "center", gap: spacing.sm },
   controlsCompact: { gap: spacing.xs },
-  dpad: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  pad: { width: 56, height: 48, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
-  padCompact: { width: 44, height: 40 },
-  padText: { color: colors.paper, fontSize: 20 },
 });

@@ -9,7 +9,7 @@ import { ScreenLoading } from "../../components/ScreenLoading";
 import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { isSupabaseConfigured } from "../../lib/supabase";
-import { colors, radius, spacing } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { type } from "../../theme/typography";
 
 type Props = {
@@ -140,7 +140,7 @@ function StatCard({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.ink },
+  wrap: { flex: 1, backgroundColor: feedSpec.screen },
   padded: { padding: spacing.margin, paddingTop: 56 },
   inner: { padding: spacing.margin, paddingTop: 56, paddingBottom: 100 },
   back: { marginBottom: spacing.md },

@@ -5,7 +5,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLanguage } from "../context/LanguageContext";
 import { prefersReducedMotion } from "../game/ui/feedback";
 import type { StringKey } from "../i18n/strings";
-import { colors, spacing } from "../theme/colors";
+import { feedSpec } from "../theme/colors";
+import { feedCard } from "../theme/typography";
 
 /** Bottom nav: Feed · Compete · Daily · Vault */
 export type TabKey = "feed" | "compete" | "daily" | "vault";
@@ -31,7 +32,15 @@ export function BottomNav({ active, onChange }: Props) {
   const insets = useSafeAreaInsets();
   const { t, fonts: ui } = useLanguage();
   return (
-    <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+    <View
+      style={[
+        styles.wrap,
+        {
+          minHeight: 68 + insets.bottom,
+          paddingBottom: 12 + insets.bottom,
+        },
+      ]}
+    >
       {TABS.map((tab) => {
         const on = active === tab.key;
         return (
@@ -49,16 +58,16 @@ export function BottomNav({ active, onChange }: Props) {
             ]}
           >
             <View style={[styles.iconWell, on && styles.iconWellOn]}>
-              <Ionicons name={on ? tab.iconOn : tab.icon} size={20} color={on ? colors.lime : colors.lilac} />
+              <Ionicons name={on ? tab.iconOn : tab.icon} size={20} color={on ? feedSpec.lime : feedSpec.muted} />
             </View>
             <Text
-              style={{
-                fontSize: 11,
-                lineHeight: 14,
-                color: on ? colors.lime : colors.lilac,
-                fontFamily: on ? ui.bodyBold : ui.bodyMedium,
-                fontWeight: on ? "600" : "500",
-              }}
+              style={[
+                feedCard.navLabel,
+                {
+                  color: on ? feedSpec.lime : feedSpec.muted,
+                  fontFamily: ui.displayMedium,
+                },
+              ]}
             >
               {t(tab.label)}
             </Text>
@@ -74,28 +83,30 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-around",
     borderTopWidth: 1,
-    borderTopColor: colors.line,
-    backgroundColor: "rgba(29, 16, 19, 0.96)",
-    paddingTop: spacing.sm,
+    borderTopColor: feedSpec.navBorder,
+    backgroundColor: feedSpec.screen,
+    paddingTop: 12,
+    paddingHorizontal: 8,
   },
   tab: {
     alignItems: "center",
-    gap: 4,
+    gap: 2,
     minWidth: 64,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
+    flex: 1,
   },
   iconWell: {
-    height: 32,
+    height: 28,
     minWidth: 48,
     paddingHorizontal: 14,
-    borderRadius: 999,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "transparent",
   },
   iconWellOn: {
-    backgroundColor: "rgba(198, 255, 61, 0.15)",
+    backgroundColor: feedSpec.well,
     borderWidth: 1,
-    borderColor: "rgba(198, 255, 61, 0.28)",
+    borderColor: feedSpec.lime,
   },
 });

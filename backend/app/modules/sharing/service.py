@@ -5,7 +5,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.auth import Actor
 from app.common.errors import AppError
-from app.infrastructure.postgres.models import GamePlay, MiniGame, Moment, MomentOption, Response, ShareCard
+from app.infrastructure.postgres.models import (
+    GamePlay,
+    MiniGame,
+    Moment,
+    MomentOption,
+    Response,
+    ShareCard,
+)
 from app.infrastructure.storage.objects import get_object_storage
 from app.modules.games.scoring import percentile
 from app.modules.sharing.render import CARD_VERSION, render_moment_card, render_play_card

@@ -5,24 +5,30 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, T
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type DailyGameStatus, type DailyLeaderboardSummary, type FeedGame } from "../../api";
+import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
 import { fill } from "../../i18n/strings";
 import { prefersReducedMotion } from "../../game/ui/feedback";
 import {
   dailyKeysForCategories,
   pickDailyGameKeyForCategory,
-  resolveDailyCategoryGame,
+  resolveDailyEntry,
 } from "../../lib/dailyCategoryPick";
 import { fetchDailySummary, peekDailySummary } from "../../lib/dailySummaryCache";
-import { colors, radius, spacing } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 import { DAILY_CATEGORIES, type BattleCategory } from "../battle/categories";
 import { dailyDayKey, remainingUntilReset } from "./countdown";
 
 type Props = {
+  active: boolean;
   onBack: () => void;
   onPlay: (game: FeedGame, category: BattleCategory) => void;
-  onOpenLeaderboard: (category: BattleCategory, gameKey: string, gameTitle: string) => void;
+  onOpenLeaderboard: (
+    category: BattleCategory,
+    gameKey: string,
+    reason: Extract<Awaited<ReturnType<typeof resolveDailyEntry>>, { kind: "board" }>["reason"],
+  ) => void;
   refreshNonce?: number;
 };
 
@@ -46,6 +52,7 @@ function tierLabel(
 }
 
 export function DailyCategoriesScreen({
+  active,
   onBack,
   onPlay,
   onOpenLeaderboard,
@@ -53,15 +60,26 @@ export function DailyCategoriesScreen({
 }: Props) {
   const insets = useSafeAreaInsets();
   const { t, fonts: ui } = useLanguage();
+  const viewerId = useAuth().user?.id ?? "";
   const reduced = prefersReducedMotion();
   const [dayKey, setDayKey] = useState(dailyDayKey());
   const todayKeys = useMemo(() => dailyKeysForCategories(DAILY_CATEGORIES, dayKey), [dayKey]);
-  const [summary, setSummary] = useState<DailyLeaderboardSummary | null>(() => peekDailySummary(todayKeys));
-  const [statusReady, setStatusReady] = useState(() => peekDailySummary(todayKeys) != null);
-  const fadeSettledStatus = useRef(peekDailySummary(todayKeys) == null);
+  const [summary, setSummary] = useState<DailyLeaderboardSummary | null>(() => peekDailySummary(viewerId, todayKeys));
+  const [statusReady, setStatusReady] = useState(() => summary != null);
+  const fadeSettledStatus = useRef(summary == null);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshRequest, setRefreshRequest] = useState(0);
   const [launchingId, setLaunchingId] = useState<string | null>(null);
   const [remainMs, setRemainMs] = useState(() => remainingUntilReset());
+  const pendingLaunch = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!active) setLaunchingId(null);
+    return () => {
+      pendingLaunch.current?.abort();
+      pendingLaunch.current = null;
+    };
+  }, [active]);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -77,13 +95,14 @@ export function DailyCategoriesScreen({
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      const cached = peekDailySummary(todayKeys);
+      if (!viewerId) return;
+      const cached = peekDailySummary(viewerId, todayKeys);
       if (cached) {
         setSummary(cached);
         setStatusReady(true);
       }
       try {
-        const res = await fetchDailySummary(todayKeys);
+        const res = await fetchDailySummary(viewerId, todayKeys);
         if (!cancelled) {
           setSummary(res);
           setRemainMs(remainingUntilReset(res.resetsAt));
@@ -101,46 +120,33 @@ export function DailyCategoriesScreen({
     return () => {
       cancelled = true;
     };
-  }, [todayKeys, refreshNonce]);
+  }, [viewerId, todayKeys, refreshNonce, refreshRequest]);
 
   const handleSelect = async (cat: BattleCategory) => {
-    if (launchingId) return;
+    if (!active || pendingLaunch.current) return;
     const gameKey = pickDailyGameKeyForCategory(cat);
     if (!gameKey) return;
-    const st = summary?.games?.[gameKey];
 
     void Haptics.selectionAsync();
 
+    const launch = new AbortController();
+    pendingLaunch.current = launch;
     setLaunchingId(cat.id);
     try {
-      let status = st;
-      if (!summary) {
-        try {
-          const fresh = await fetchDailySummary(todayKeys);
-          setSummary(fresh);
-          setStatusReady(true);
-          status = fresh.games?.[gameKey];
-        } catch {
-          /* launch as unplayed if status is still unavailable */
-        }
-      }
-      const alreadyPlayed = Boolean(status?.played || status?.locked);
-      const game = await resolveDailyCategoryGame(cat);
-      const title = game?.title ?? cat.label;
-
-      if (alreadyPlayed) {
-        onOpenLeaderboard(cat, gameKey, title);
+      const entry = await resolveDailyEntry(gameKey);
+      if (launch.signal.aborted) return;
+      if (entry.kind === "board") {
+        onOpenLeaderboard(cat, gameKey, entry.reason);
         return;
       }
 
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      if (!game) {
-        onOpenLeaderboard(cat, gameKey, title);
-        return;
-      }
-      onPlay(game, cat);
+      onPlay(entry.game, cat);
     } finally {
-      setLaunchingId(null);
+      if (pendingLaunch.current === launch) {
+        pendingLaunch.current = null;
+        setLaunchingId(null);
+      }
     }
   };
 
@@ -181,14 +187,7 @@ export function DailyCategoriesScreen({
               setRefreshing(true);
               setDayKey(dailyDayKey());
               setRemainMs(remainingUntilReset(summary?.resetsAt));
-              void (async () => {
-                try {
-                  setSummary(await fetchDailySummary(todayKeys));
-                  setStatusReady(true);
-                } finally {
-                  setRefreshing(false);
-                }
-              })();
+              setRefreshRequest((value) => value + 1);
             }}
             tintColor={colors.lime}
           />
@@ -206,7 +205,7 @@ export function DailyCategoriesScreen({
         </View>
         <View style={styles.list}>
           {DAILY_CATEGORIES.map((cat, index) => {
-            const gameKey = pickDailyGameKeyForCategory(cat);
+            const gameKey = pickDailyGameKeyForCategory(cat, dayKey);
             const st = gameKey ? summary?.games?.[gameKey] : undefined;
             const played = Boolean(st?.played || st?.locked);
             const badge = tierLabel(st?.shareTier, t);
@@ -219,7 +218,8 @@ export function DailyCategoriesScreen({
               >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityState={{ disabled: busy, busy: !statusReady || busy }}
+                  accessibilityState={{ disabled: launchingId !== null, busy: !statusReady || busy }}
+                  disabled={launchingId !== null}
                   onPress={() => void handleSelect(cat)}
                   style={({ pressed }) => [
                     styles.row,
@@ -297,7 +297,7 @@ export function DailyCategoriesScreen({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
+  root: { flex: 1, backgroundColor: feedSpec.screen },
   topBar: {
     flexDirection: "row",
     alignItems: "center",

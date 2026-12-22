@@ -1,12 +1,10 @@
-"""Publish a fresh agent batch via the admin API, then retire the previous live feed.
+"""Top up feed inventory via the admin API without dropping the working feed.
 
-Every successful run fills the feed with India-trend polls/quizzes (engagement-aware),
-goes live first, then retires the prior batch. Cards stay live until retired (no short
-endsAt TTL), so the feed never collapses to games-only while the cron catches up.
+Retirement is selective and happens only after a fully successful publication run.
 
 Usage:
   python scripts/refresh_feed_content.py --dry-run
-  python scripts/refresh_feed_content.py --api-url https://majaa-production.up.railway.app --per-category 20
+  python scripts/refresh_feed_content.py --api-url https://majaa-production.up.railway.app
   python scripts/refresh_feed_content.py --no-images
 """
 
@@ -21,9 +19,11 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
@@ -53,10 +53,15 @@ def req(method: str, url: str, *, headers: dict[str, str], body: dict | None = N
 
 
 def download_bytes(url: str) -> tuple[bytes, str]:
+    from app.infrastructure.storage.validation import MAX_BYTES
+
     request = urllib.request.Request(url, headers={"User-Agent": "maja-refresh/1.0"})
     with urllib.request.urlopen(request, timeout=45) as res:
-        data = res.read()
-        content_type = (res.headers.get("Content-Type") or "image/png").split(";")[0].strip()
+        limit = MAX_BYTES["moment-media"]
+        data = res.read(limit + 1)
+        if not data or len(data) > limit:
+            raise ValueError(f"Image exceeds the upload size limit ({limit} bytes) or is empty")
+        content_type = (res.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         return data, content_type
 
 
@@ -97,11 +102,18 @@ def resolve_image_ref(ref: dict[str, Any] | None) -> tuple[bytes, str] | None:
     url = memegen_url(template, lines)
     try:
         data, content_type = download_bytes(url)
+        from io import BytesIO
+
+        from PIL import Image
+
+        with Image.open(BytesIO(data)) as image:
+            detected = Image.MIME.get(image.format)
+            if detected != content_type or detected not in {"image/png", "image/jpeg", "image/webp"}:
+                raise ValueError(f"Unsupported image or MIME mismatch: {content_type!r} / {detected!r}")
+            image.verify()
     except Exception as exc:  # noqa: BLE001 — skip broken meme templates
         print(f"WARN memegen fetch failed ({template}): {exc}")
         return None
-    if content_type not in {"image/png", "image/jpeg", "image/webp"}:
-        content_type = "image/png"
     return data, content_type
 
 
@@ -123,7 +135,9 @@ def upload_media(
     }
     try:
         res = req("POST", f"{api_url}/v1/admin/media", headers=headers, body=body)
-        return res.get("key")
+        if res.get("key") != key_hint or not res.get("url"):
+            raise RuntimeError("Media endpoint did not acknowledge the uploaded object")
+        return key_hint
     except Exception as exc:  # noqa: BLE001
         print(f"WARN media upload failed ({key_hint}): {exc}")
         return None
@@ -140,6 +154,7 @@ def hydrate_images(
     """Resolve memegen refs → upload → rewrite keys. Returns None if required images fail."""
     out = dict(moment)
     slug = moment.get("categorySlug", "misc")
+    extensions = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
     prompt_ref = moment.get("promptImage")
     if prompt_ref:
         resolved = resolve_image_ref(prompt_ref)
@@ -151,7 +166,7 @@ def hydrate_images(
             headers=headers,
             data=data,
             content_type=ctype,
-            key_hint=f"prompts/{stamp}/{slug}-prompt-{random.randrange(1_000_000)}.png",
+            key_hint=f"prompts/{stamp}/{slug}-prompt-{uuid4().hex}.{extensions[ctype]}",
             dry_run=dry_run,
         )
         if not key:
@@ -175,7 +190,7 @@ def hydrate_images(
                 headers=headers,
                 data=data,
                 content_type=ctype,
-                key_hint=f"prompts/{stamp}/{slug}-opt{i}-{random.randrange(1_000_000)}.png",
+                key_hint=f"prompts/{stamp}/{slug}-opt{i}-{uuid4().hex}.{extensions[ctype]}",
                 dry_run=dry_run,
             )
             if not key:
@@ -189,11 +204,6 @@ def hydrate_images(
     return out
 
 
-def list_live(*, api_url: str, headers: dict[str, str]) -> list[dict[str, Any]]:
-    existing = req("GET", f"{api_url}/v1/admin/moments", headers=headers)
-    return [m for m in existing.get("moments", []) if m.get("status") == "live"]
-
-
 def fetch_insights(*, api_url: str, headers: dict[str, str]) -> dict[str, Any]:
     """Pull engagement rollups so the agent can lean into hits and drop duds."""
     try:
@@ -201,6 +211,41 @@ def fetch_insights(*, api_url: str, headers: dict[str, str]) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 — refresh still works without learning signals
         print(f"WARN insights unavailable: {exc}")
         return {}
+
+
+def retirement_candidates(
+    live: list[dict[str, Any]],
+    published: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Retire earlier cards only when expired or superseded by an equivalent replacement."""
+    from app.modules.content.lifecycle import normalize_text
+
+    now = now or datetime.now(UTC)
+    chosen: list[dict[str, Any]] = []
+    for moment in live:
+        ends = parse_timestamp(moment.get("endsAt"))
+        expired = ends is not None and ends <= now
+        lang = str(moment.get("contentLang") or "en")
+        concept = moment.get("contentConceptId")
+        prompt = str(moment.get("prompt") or "")
+        superseded = False
+        for replacement in published:
+            if str(replacement.get("contentLang") or "en") != lang:
+                continue
+            if replacement.get("categorySlug") != moment.get("categorySlug"):
+                continue
+            if concept and replacement.get("contentConceptId") == concept:
+                superseded = True
+                break
+            other = str(replacement.get("prompt") or "")
+            if prompt and other and normalize_text(prompt) == normalize_text(other):
+                superseded = True
+                break
+        if expired or superseded:
+            chosen.append(moment)
+    return chosen
 
 
 def retire_moments(live: list[dict[str, Any]], *, api_url: str, headers: dict[str, str], dry_run: bool) -> int:
@@ -212,23 +257,27 @@ def retire_moments(live: list[dict[str, Any]], *, api_url: str, headers: dict[st
             retired += 1
             continue
         try:
-            req(
-                "POST",
-                f"{api_url}/v1/admin/moments/{mid}/transition",
-                headers=headers,
-                body={"status": "closed"},
-            )
-            req(
-                "POST",
-                f"{api_url}/v1/admin/moments/{mid}/transition",
-                headers=headers,
-                body={"status": "retired"},
-            )
+            # A prior run may have closed this expired row before the final
+            # transition failed; retry only the transition still outstanding.
+            if m.get("status") != "closed":
+                transition_moment(api_url=api_url, headers=headers, mid=mid, status="closed")
+            transition_moment(api_url=api_url, headers=headers, mid=mid, status="retired")
             retired += 1
             print(f"RETIRED {mid}: {(m.get('prompt') or '')[:50]}")
         except Exception as exc:  # noqa: BLE001
             print(f"WARN retire failed {mid}: {exc}")
     return retired
+
+
+def transition_moment(*, api_url: str, headers: dict[str, str], mid: str, status: str) -> None:
+    result = req(
+        "POST",
+        f"{api_url}/v1/admin/moments/{mid}/transition",
+        headers=headers,
+        body={"status": status},
+    )
+    if result.get("id") != mid or result.get("status") != status:
+        raise RuntimeError(f"Moment {mid} did not acknowledge transition to {status}: {result}")
 
 
 def publish_moment(
@@ -266,6 +315,26 @@ def publish_moment(
         body["endsAt"] = moment["endsAt"]
     if moment.get("promptImageKey"):
         body["promptImageKey"] = moment["promptImageKey"]
+    if moment.get("promptVideoUrl"):
+        body["promptVideoUrl"] = moment["promptVideoUrl"]
+    for key in (
+        "topicId",
+        "topicKey",
+        "topicName",
+        "conceptKey",
+        "contentConceptId",
+        "generationBatchId",
+        "sourceReference",
+        "qualityScore",
+        "contentClass",
+        "briefId",
+        "verificationStatus",
+        "explanation",
+        "evidence",
+    ):
+        if moment.get(key) is not None:
+            body[key] = moment[key]
+    body["categorySlug"] = moment.get("categorySlug")
 
     if dry_run:
         print(f"[dry-run] {moment['categorySlug']}: {prompt[:70]}")
@@ -274,19 +343,11 @@ def publish_moment(
     try:
         created = req("POST", f"{api_url}/v1/admin/moments", headers=headers, body=body)
         mid = created["id"]
-        req(
-            "POST",
-            f"{api_url}/v1/admin/moments/{mid}/transition",
-            headers=headers,
-            body={"status": "ready"},
-        )
-        live = req(
-            "POST",
-            f"{api_url}/v1/admin/moments/{mid}/transition",
-            headers=headers,
-            body={"status": "live"},
-        )
-        print(f"OK [{live.get('status', 'live')}] {moment['categorySlug']}: {prompt[:60]}")
+        if not mid or created.get("status") != "draft":
+            raise RuntimeError(f"Moment create did not acknowledge a draft: {created}")
+        transition_moment(api_url=api_url, headers=headers, mid=mid, status="ready")
+        transition_moment(api_url=api_url, headers=headers, mid=mid, status="live")
+        print(f"OK [live] {moment['categorySlug']}: {prompt[:60]}")
         return True
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL {moment['categorySlug']}: {prompt[:50]} -> {exc}")
@@ -347,7 +408,6 @@ def build_batch(count: int, *, include_images: bool) -> list[dict[str, Any]]:
 
 def _card_row(card: Any, *, content_lang: str, window_ends: datetime) -> dict[str, Any]:
     """Publish payload for one language pool — no cross-language fields."""
-    is_event = bool(card.brief_id)
     row: dict[str, Any] = {
         "categorySlug": card.category_slug,
         "type": card.type,
@@ -370,11 +430,45 @@ def _card_row(card: Any, *, content_lang: str, window_ends: datetime) -> dict[st
         ],
         "contentLang": content_lang,
     }
+    from app.modules.content.duplicates import quality_score, shared_concept
+    from app.modules.content.lifecycle import (
+        cap_card_expiry,
+        classify_content,
+        topic_expiry,
+        topic_key,
+    )
+
+    concept_key = getattr(card, "concept_key", None)
+    row["conceptKey"] = concept_key
+    row["contentConceptId"] = shared_concept(concept_key, card.prompt)
+    row["sourceReference"] = getattr(card, "source_reference", None) or getattr(card, "brief_id", None)
+    row["briefId"] = getattr(card, "brief_id", None)
+    verification = getattr(card, "verification_status", None)
+    if verification:
+        row["verificationStatus"] = verification
+    evidence = getattr(card, "evidence", None)
+    if evidence:
+        row["evidence"] = evidence
+    topic_name = getattr(card, "topic_name", None)
+    if topic_name or getattr(card, "brief_id", None):
+        row["topicName"] = topic_name or card.prompt
+        row["topicKey"] = topic_key(card.category_slug, topic_name or str(card.brief_id))
+    labels = [str(opt.get("label") or "") for opt in card.options]
+    row["qualityScore"] = quality_score(card.prompt, labels, model_score=getattr(card, "quality_score", None))
+    has_trend = bool(row.get("sourceReference"))
+    row["contentClass"] = getattr(card, "content_class", None) or classify_content(
+        category=card.category_slug,
+        has_live_trend=has_trend,
+        source_type="brief" if getattr(card, "brief_id", None) else ("rss" if has_trend else "agent"),
+        is_knowledge=card.scoring_mode == "correct_option",
+    )
     ends = card.ends_at
-    if ends is None and is_event:
-        ends = window_ends
+    if row["contentClass"] in {"trending", "current_event"}:
+        category_end = topic_expiry(card.category_slug, discovered_at=datetime.now(UTC))
+        ends = cap_card_expiry(ends or window_ends, category_end)
     if ends is not None:
         row["endsAt"] = ends.isoformat().replace("+00:00", "Z")
+    row["categorySlugForPolicy"] = card.category_slug
     return row
 
 
@@ -400,6 +494,25 @@ def _hi_pure(card: Any) -> bool:
     )
 
 
+def pool(row: dict[str, Any]) -> tuple[str, str]:
+    return (
+        str(row.get("categorySlug") or row.get("category") or ""),
+        str(row.get("contentLang") or row.get("content_lang") or row.get("language") or "en").lower(),
+    )
+
+
+def published_prompt(row: dict[str, Any]) -> Any:
+    from app.modules.content.duplicates import PublishedPrompt
+
+    return PublishedPrompt(
+        prompt=str(row.get("prompt") or ""),
+        language=pool(row)[1],
+        concept_id=row.get("contentConceptId"),
+        topic_id=row.get("topicId"),
+        status=str(row.get("status") or "live"),
+    )
+
+
 def plan_agent_batch(
     previous: list[dict[str, Any]],
     *,
@@ -407,138 +520,188 @@ def plan_agent_batch(
     window_ends: datetime,
     window_hours: float,
     insights: dict[str, Any] | None = None,
+    jobs: list[dict[str, Any]] | None = None,
+    errors: dict[tuple[str, str], str] | None = None,
 ) -> list[dict[str, Any]]:
     """Fresh EN + HI agent cards per category. Separate pools — never localize EN into HI."""
-    from scripts.content_gen.agent import agent_candidates, agent_candidates_hi, fill_evergreen
-    from scripts.content_gen.catalog import MIN_LIVE, ONBOARDING_SLUGS, event_cards
+    from app.modules.content.duplicates import duplicate_reason
+    from scripts.content_gen.agent import agent_candidates, agent_candidates_hi
+    from scripts.content_gen.catalog import ONBOARDING_SLUGS, event_cards
+    from scripts.content_gen.taxonomy import QUIZ_ONLY_SLUGS
 
-    need = max(per_category, MIN_LIVE)
+    requested = jobs if jobs is not None else [
+        {"category": slug, "language": lang, "count": per_category}
+        for slug in ONBOARDING_SLUGS
+        for lang in ("en", "hi")
+    ]
     freshness_hours = max(1, int(round(window_hours)))
     by_category = (insights or {}).get("byCategory") or {}
-
-    # Avoid sets stay language-local so EN/HI never dedupe against each other.
-    seen_en: set[str] = set()
-    seen_hi: set[str] = set()
-    for moment in previous:
-        prompt = str(moment.get("prompt") or "").strip()
-        if not prompt:
-            continue
-        lang = str(moment.get("contentLang") or moment.get("content_lang") or "en").lower()
-        if lang == "hi":
-            seen_hi.add(prompt)
-        else:
-            seen_en.add(prompt)
-    for row in (insights or {}).get("moments") or []:
-        prompt = str(row.get("prompt") or "").strip()
-        if not prompt:
-            continue
-        lang = str(row.get("contentLang") or row.get("content_lang") or "en").lower()
-        if lang == "hi":
-            seen_hi.add(prompt)
-        else:
-            seen_en.add(prompt)
-
+    history = [published_prompt(row) for row in previous if row.get("prompt")]
     now = datetime.now(UTC)
     planned: list[dict[str, Any]] = []
-    for slug in ONBOARDING_SLUGS:
+    for job in requested:
+        slug, lang = pool(job)
+        need = int(job["count"])
         cat_insights = by_category.get(slug) or {}
-        for extra in cat_insights.get("avoidPrompts") or []:
-            text = str(extra).strip()
-            if text:
-                # Insights historically EN-biased; keep out of both avoid lists safely.
-                seen_en.add(text)
-
-        # --- English pool ---
-        avoid_en = list(seen_en)
-        print(f"AGENT en/{slug}: requesting {need} cards…", flush=True)
-        proposed_en = agent_candidates(
-            slug,
-            need,
-            avoid_prompts=avoid_en,
-            insights=cat_insights,
-            freshness_hours=freshness_hours,
-        )
-        proposed_en = fill_evergreen(slug, proposed_en, need)
-        proposed_en.extend(event_cards(slug, now=now))
-        clean_en = [c for c in proposed_en if _en_pure(c)]
-        if len(clean_en) < len(proposed_en):
-            print(
-                f"WARN en/{slug}: dropped {len(proposed_en) - len(clean_en)} impure English cards",
-                flush=True,
-            )
-        added_en = 0
-        for card in clean_en:
-            if card.prompt in seen_en:
-                continue
-            is_event = bool(card.brief_id)
-            if not is_event and added_en >= need:
-                continue
-            planned.append(_card_row(card, content_lang="en", window_ends=window_ends))
-            seen_en.add(card.prompt)
-            if not is_event:
-                added_en += 1
-        print(f"AGENT en/{slug}: kept {added_en} (+events)", flush=True)
-
-        # --- Hindi pool (original generation — not localization) ---
-        avoid_hi = list(seen_hi)
-        print(f"AGENT hi/{slug}: requesting {need} cards…", flush=True)
-        proposed_hi = agent_candidates_hi(
-            slug,
-            need,
-            avoid_prompts=avoid_hi,
-            insights=cat_insights,
-            freshness_hours=freshness_hours,
-        )
-        # Do NOT fill_evergreen — English bank would mix into the Hindi pool.
-        clean_hi = [c for c in proposed_hi if _hi_pure(c)]
-        if len(clean_hi) < len(proposed_hi):
-            print(
-                f"WARN hi/{slug}: dropped {len(proposed_hi) - len(clean_hi)} impure Hindi cards",
-                flush=True,
-            )
-        added_hi = 0
-        for card in clean_hi:
-            if card.prompt in seen_hi:
-                continue
-            if added_hi >= need:
-                continue
-            planned.append(_card_row(card, content_lang="hi", window_ends=window_ends))
-            seen_hi.add(card.prompt)
-            added_hi += 1
-        print(f"AGENT hi/{slug}: kept {added_hi}", flush=True)
-
-        # Find-the-difference spice from optional image pack (no LLM image invention).
+        # Bound prompting/name blacklisting to recent prompts in this pool;
+        # the publication preflight still checks full history across categories.
+        avoid = [
+            str(row["prompt"]) for row in previous
+            if row.get("prompt") and pool(row) == (slug, lang)
+        ][:40]
+        generate = agent_candidates_hi if lang == "hi" else agent_candidates
+        pure = _hi_pure if lang == "hi" else _en_pure
+        print(f"AGENT {lang}/{slug}: requesting {need} cards…", flush=True)
         try:
-            from scripts.content_gen.ftd_spice import ftd_spice_for
-
-            for ftd in ftd_spice_for(slug, limit=2):
-                planned.append(ftd)
-        except Exception as exc:  # noqa: BLE001
-            print(f"WARN ftd/{slug}: {exc}", flush=True)
+            proposed = generate(
+                slug,
+                need,
+                avoid_prompts=avoid,
+                insights=cat_insights,
+                freshness_hours=freshness_hours,
+            )
+            if lang == "en":
+                proposed = [*proposed, *event_cards(slug, now=now)]
+        except Exception as exc:  # noqa: BLE001 — isolate one model/job failure
+            if errors is None:
+                raise
+            errors[(slug, lang)] = f"{type(exc).__name__}: {exc}"
+            print(f"FAIL generation {lang}/{slug}: {exc}", flush=True)
+            continue
+        added = 0
+        for card in proposed:
+            if card.category_slug != slug or not pure(card):
+                continue
+            if slug in QUIZ_ONLY_SLUGS and card.scoring_mode != "correct_option":
+                continue
+            row = _card_row(card, content_lang=lang, window_ends=window_ends)
+            reason = duplicate_reason(
+                prompt=row["prompt"], language=lang, concept=row["contentConceptId"],
+                topic_id=None, history=history,
+            )
+            if reason:
+                print(f"SKIP {reason} {lang}/{slug}: {row['prompt'][:60]}", flush=True)
+                continue
+            planned.append(row)
+            history.append(published_prompt(row))
+            added += 1
+            if added >= need:
+                break
+        print(f"AGENT {lang}/{slug}: kept {added}/{need}", flush=True)
     return planned
 
 
+def claim_cms_requests(*, api_url: str, headers: dict[str, str]) -> list[dict[str, Any]]:
+    response = req("POST", f"{api_url}/v1/admin/cms/generation/requests/claim", headers=headers, body={})
+    requests = response.get("requests")
+    if response.get("available") is not True or not isinstance(requests, list):
+        raise RuntimeError("CMS generation queue is unavailable")
+    if requests:
+        print(f"CMS requests claimed: {len(requests)}", flush=True)
+    return requests
+
+
+class RefreshOutcome:
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.jobs: list[dict[str, Any]] = []
+        self.targets: dict[tuple[str, str], int] = {}
+        self.published: list[dict[str, Any]] = []
+        self.rejected: Counter[tuple[str, str]] = Counter()
+        self.generation_errors: dict[tuple[str, str], str] = {}
+        self.errors: list[str] = []
+        self.previous: list[dict[str, Any]] = []
+
+
+def finish_records(outcome: RefreshOutcome, *, api_url: str, headers: dict[str, str]) -> bool:
+    published = Counter(pool(row) for row in outcome.published)
+    ok = not outcome.errors
+    for job in outcome.jobs:
+        key = pool(job)
+        actual = published[key]
+        requested = int(job["count"])
+        rejected = outcome.rejected[key]
+        error = outcome.generation_errors.get(key)
+        status = "published" if actual == requested and not rejected and not error else (
+            "partial" if actual else "failed"
+        )
+        ok &= status == "published"
+        notes = f"requested={requested} shortfall={max(0, requested - actual)} reason={job.get('reason')}"
+        if error:
+            notes += f" generation_error={error}"
+        try:
+            result = req(
+                "POST",
+                f"{api_url}/v1/admin/content/generation-runs/{job['runId']}/finish",
+                headers=headers,
+                body={"status": status, "published": actual, "rejected": rejected, "notes": notes[:500]},
+            )
+            if result.get("status") != status:
+                raise RuntimeError(f"Unacknowledged status {status}: {result}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"FAIL generation job finish {job['runId']}: {exc}", flush=True)
+            ok = False
+    return ok
+
+
+def finish_cms_requests(
+    outcome: RefreshOutcome, *, api_url: str, headers: dict[str, str], ok: bool
+) -> bool:
+    finished = ok
+    for request in outcome.requests:
+        kind = request.get("kind")
+        # A category top-up is not a regeneration of an editor's specific
+        # rejected candidate. Claiming it must not mark that review regenerated.
+        detail = None
+        if kind == "regeneration":
+            detail = "The demand refresh cannot target a specific rejected candidate."
+        elif kind not in {"plan", "refresh"}:
+            detail = f"Unsupported CMS request kind: {kind}"
+        status = "completed" if ok and detail is None else "failed"
+        finished &= status == "completed"
+        try:
+            result = req(
+                "POST",
+                f"{api_url}/v1/admin/cms/generation/requests/{request['id']}/finish",
+                headers=headers,
+                body={
+                    "status": status,
+                    "result": {
+                        "kind": kind,
+                        "handledBy": "refresh_feed_content",
+                        "detail": detail or ("Refresh did not complete" if not ok else None),
+                        "published": len(outcome.published),
+                        "jobs": len(outcome.jobs),
+                    },
+                },
+            )
+            if result.get("status") != status:
+                raise RuntimeError(f"Unacknowledged CMS status {status}: {result}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"FAIL CMS request finish {request.get('id')}: {exc}", flush=True)
+            finished = False
+    return finished
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Publish a fresh feed batch, then retire the previous live feed")
+    parser = argparse.ArgumentParser(description="Top up feed inventory, preserving the previous working feed")
     parser.add_argument("--api-url", default="https://majaa-production.up.railway.app")
     parser.add_argument("--admin-key", default="dev-admin-key")
-    parser.add_argument("--count", type=int, default=12, help="Optional meme/image moments (agent fills the feed)")
-    parser.add_argument("--per-category", type=int, default=20, help="Fresh agent cards per category (fills the live feed)")
+    parser.add_argument("--count", type=int, help=argparse.SUPPRESS)  # legacy options in internal runbooks
+    parser.add_argument("--per-category", type=int, default=8, help="Dry-run target per category and language")
     parser.add_argument(
         "--window-hours",
         type=float,
         default=4.0,
-        help="Agent freshness horizon and default endsAt for timed event cards (not a live-feed TTL)",
+        help="Agent freshness horizon and fallback expiry for briefs without an explicit window",
     )
     parser.add_argument("--include-images", dest="include_images", action="store_true", default=True)
     parser.add_argument("--no-images", dest="include_images", action="store_false")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--skip-retire", action="store_true")
     args = parser.parse_args()
-
-    if not os.environ.get("OPENAI_API_KEY", "").strip():
-        print("OPENAI_API_KEY is not set. Add it to the environment before generating.")
-        return 1
+    if args.per_category < 1:
+        parser.error("--per-category must be positive")
 
     api_url = args.api_url.rstrip("/")
     headers = {
@@ -546,16 +709,75 @@ def main() -> int:
         "Accept": "application/json",
         "X-Admin-Key": args.admin_key,
     }
+    outcome = RefreshOutcome()
+    try:
+        refresh(args, api_url=api_url, headers=headers, outcome=outcome)
+    except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 — finalize already-claimed jobs
+        outcome.errors.append(f"{type(exc).__name__}: {exc}")
 
+    published = Counter(pool(row) for row in outcome.published)
+    for key, target in outcome.targets.items():
+        if published[key] < target:
+            outcome.errors.append(f"{key[1]}/{key[0]}: published {published[key]}/{target}")
+    for error in outcome.errors:
+        print(f"FAIL refresh: {error}", flush=True)
+
+    ok = not (outcome.errors or outcome.generation_errors or outcome.rejected)
+    if not args.dry_run:
+        records_ok = finish_records(outcome, api_url=api_url, headers=headers)
+        ok = records_ok and ok
+
+    retired = 0
+    created = len(outcome.published)
+    if created:
+        if ok and not args.skip_retire:
+            eligible = retirement_candidates(outcome.previous, outcome.published)
+            retired = retire_moments(eligible, api_url=api_url, headers=headers, dry_run=args.dry_run)
+            ok = retired == len(eligible)
+        elif not ok:
+            print("Refresh incomplete; leaving previously published feed untouched.", flush=True)
+    elif outcome.previous:
+        print(f"Nothing published; keeping the {len(outcome.previous)} prior moments.")
+    if not args.dry_run:
+        ok = finish_cms_requests(outcome, api_url=api_url, headers=headers, ok=ok)
+    print(
+        f"Publication: published={created} rejected={sum(outcome.rejected.values())} "
+        f"requested={sum(outcome.targets.values())} retired={retired} "
+        f"result={'success' if ok else 'incomplete'} dry_run={args.dry_run}",
+        flush=True,
+    )
+    return 0 if ok else 1
+
+
+def refresh(
+    args: argparse.Namespace, *, api_url: str, headers: dict[str, str], outcome: RefreshOutcome
+) -> None:
     cats = req("GET", f"{api_url}/v1/categories", headers={"Accept": "application/json"})
-    by_slug = {c["slug"]: c["id"] for c in cats.get("categories", [])}
+    by_slug = {c["slug"]: c["id"] for c in cats["categories"]}
     missing = LIVE_CATEGORIES - set(by_slug)
     if missing:
-        raise SystemExit(f"Missing categories on API: {', '.join(sorted(missing))}")
+        raise RuntimeError(f"Missing categories on API: {', '.join(sorted(missing))}")
 
-    # Snapshot the old batch now but retire it only after the new one is live, so a cancelled
-    # or failed run never leaves the feed empty.
-    previous = [] if args.skip_retire else list_live(api_url=api_url, headers=headers)
+    # One authoritative history snapshot (all statuses/languages), including when
+    # retirement is disabled. Never run blind if the history API is unavailable.
+    history = req("GET", f"{api_url}/v1/admin/moments", headers=headers)["moments"]
+    if not isinstance(history, list):
+        raise RuntimeError("Invalid moment history response")
+    outcome.previous = [
+        row for row in history
+        if row.get("status") == "live"
+        or (row.get("status") == "closed" and row.get("endsAt"))
+    ]
+    if not args.dry_run:
+        outcome.requests = claim_cms_requests(api_url=api_url, headers=headers)
+        try:
+            from scripts.content_gen.news_trends import refresh_live_trends
+
+            trend_counts = refresh_live_trends()
+            filled = ", ".join(f"{slug}={n}" for slug, n in sorted(trend_counts.items()) if n)
+            print(f"Live trends: {filled or 'none fetched'}", flush=True)
+        except Exception as exc:  # noqa: BLE001 — news fetch must not block a refresh
+            print(f"WARN live trends: {exc}", flush=True)
     insights = fetch_insights(api_url=api_url, headers=headers)
     print(
         f"Insights: {insights.get('count', 0)} recent moments, "
@@ -563,46 +785,101 @@ def main() -> int:
     )
 
     starts = datetime.now(UTC)
-    ends = starts + timedelta(hours=args.window_hours)
+    # Only time-sensitive cards use this fallback expiration.
+    ends = starts + timedelta(hours=36)
     stamp = starts.strftime("%Y%m%d%H%M")
 
-    try:
-        agent_batch = plan_agent_batch(
-            previous,
-            per_category=args.per_category,
-            window_ends=ends,
-            window_hours=args.window_hours,
-            insights=insights,
+    if args.dry_run:
+        outcome.targets = {(slug, lang): args.per_category for slug in LIVE_CATEGORIES for lang in ("en", "hi")}
+    else:
+        ingest_topics(api_url=api_url, headers=headers, now=starts)
+        limits = [
+            request["details"]["maxCalls"] for request in outcome.requests
+            if request.get("kind") in {"plan", "refresh"}
+            and (request.get("details") or {}).get("maxCalls") is not None
+        ]
+        plan = req(
+            "POST",
+            f"{api_url}/v1/admin/content/generation-plan",
+            headers=headers,
+            body={"maxCalls": min(limits)} if limits else {},
         )
-    except Exception as exc:  # noqa: BLE001 — missing key or a failed model call must not retire the feed
-        print(f"Agent generation failed: {exc}")
-        return 1
+        jobs = plan.get("jobs")
+        if not isinstance(jobs, list):
+            raise RuntimeError("Generation planner did not return jobs")
+        for job in jobs:
+            slug, lang = pool(job)
+            count = job.get("count")
+            run_id = job.get("runId")
+            if not isinstance(run_id, str) or not run_id or type(count) is not int or count < 1:
+                raise RuntimeError(f"Invalid generation job: {job}")
+            outcome.jobs.append(job)
+            if slug not in LIVE_CATEGORIES or job.get("language") not in {"en", "hi"} or (slug, lang) in outcome.targets:
+                raise RuntimeError(f"Invalid or duplicate generation pool: {job}")
+            outcome.targets[(slug, lang)] = count
+        print(
+            f"Demand plan: {len(jobs)} category/language jobs, "
+            f"estimated cost ${plan.get('estimatedCostUsd', 0)}",
+            flush=True,
+        )
+    if not outcome.targets:
+        print("No generation jobs claimed; skipping AI generation.", flush=True)
 
+    refresh_games(args, api_url=api_url, headers=headers, outcome=outcome)
+    if not outcome.targets:
+        return
+    if not os.environ.get("OPENAI_API_KEY", "").strip():
+        raise RuntimeError("OPENAI_API_KEY is not set")
+    agent_batch = plan_agent_batch(
+        history,
+        per_category=args.per_category,
+        window_ends=ends,
+        window_hours=args.window_hours,
+        insights=insights,
+        jobs=None if args.dry_run else outcome.jobs,
+        errors=outcome.generation_errors,
+    )
+
+    from app.modules.content.duplicates import duplicate_reason, shared_concept
+    from app.modules.content.lifecycle import policy_for
+    from app.modules.content.quality import Candidate, evaluate_candidate
     from scripts.content_gen.agent import off_category_topic_issue, volatile_fact_issue
+    from scripts.content_gen.news_trends import trailer_polls, youtube_id
 
-    # Agent batch is the feed (separate EN + HI pools). Memes stay English-only spice.
-    meme_batch = []
-    for raw in build_batch(args.count, include_images=args.include_images):
-        row = dict(raw)
-        row["contentLang"] = "en"
-        # Strip accidental Hindi fields so meme spice never mixes into EN cards.
-        row.pop("promptHi", None)
-        row.pop("prompt_hi", None)
-        options = []
-        for opt in row.get("options") or []:
-            if isinstance(opt, dict):
-                cleaned = {k: v for k, v in opt.items() if k not in {"labelHi", "label_hi"}}
-                options.append(cleaned)
-            else:
-                options.append(opt)
-        row["options"] = options
-        meme_batch.append(row)
-    batch = agent_batch + meme_batch
+    trailers = []
+    try:
+        for item in trailer_polls(now=starts):
+            item["contentConceptId"] = shared_concept(item["conceptKey"], item["prompt"])
+            trailers.append(item)
+    except Exception as exc:  # noqa: BLE001 — text generation can still publish
+        outcome.errors.append(f"Trailer preparation: {exc}")
 
-    created = 0
-    failed = 0
-    for raw in batch:
+    history_prompts = [published_prompt(row) for row in history if row.get("prompt")]
+    job_ids = {pool(job): job["runId"] for job in outcome.jobs}
+    published: Counter[tuple[str, str]] = Counter()
+    # Allow fresh media inside the requested count, rather than counting a
+    # previously published trailer or adding extra cards to a full pool.
+    for raw in [*trailers, *agent_batch]:
+        key = pool(raw)
+        if published[key] >= outcome.targets.get(key, 0):
+            continue
         moment = raw
+        reason = duplicate_reason(
+            prompt=raw["prompt"], language=key[1], concept=raw.get("contentConceptId"),
+            topic_id=raw.get("topicId"), history=history_prompts,
+        )
+        if reason:
+            print(f"SKIP {reason} {key[1]}/{key[0]}: {raw['prompt'][:60]}", flush=True)
+            continue
+        ends_at = parse_timestamp(raw.get("endsAt"))
+        if raw.get("endsAt") and (ends_at is None or ends_at <= datetime.now(UTC)):
+            outcome.rejected[key] += 1
+            print(f"SKIP expired or invalid window: {raw['prompt'][:60]}", flush=True)
+            continue
+        if raw.get("promptVideoUrl") and not youtube_id(raw["promptVideoUrl"]):
+            outcome.rejected[key] += 1
+            print(f"SKIP unplayable video URL: {raw['prompt'][:60]}", flush=True)
+            continue
         needs_images = bool(raw.get("promptImage")) or any(
             isinstance(o, dict) and o.get("image") for o in (raw.get("options") or [])
         )
@@ -617,7 +894,7 @@ def main() -> int:
                 stamp=stamp,
             )
             if not hydrated:
-                failed += 1
+                outcome.rejected[key] += 1
                 print(f"SKIP image moment (hydrate failed): {raw.get('prompt', '')[:50]}")
                 continue
             moment = hydrated
@@ -627,7 +904,7 @@ def main() -> int:
         if is_quiz and not moment.get("briefId"):
             blocked = volatile_fact_issue(str(moment.get("prompt") or ""))
             if blocked:
-                failed += 1
+                outcome.rejected[key] += 1
                 print(f"SKIP unvalidated quiz ({blocked}): {moment.get('prompt', '')[:60]}")
                 continue
 
@@ -637,13 +914,52 @@ def main() -> int:
             _option_labels(moment),
         )
         if topic_issue:
-            failed += 1
+            outcome.rejected[key] += 1
             print(
                 f"SKIP off-topic ({topic_issue}): {moment.get('categorySlug')} — "
                 f"{str(moment.get('prompt') or '')[:60]}"
             )
             continue
 
+        option_rows = [
+            opt if isinstance(opt, dict) else {"label": str(opt), "isCorrect": False}
+            for opt in (moment.get("options") or [])
+        ]
+        evaluation = evaluate_candidate(
+            Candidate(
+                prompt=str(moment.get("prompt") or ""),
+                options=option_rows,
+                category=str(moment.get("categorySlug") or ""),
+                language=str(moment.get("contentLang") or "en"),
+                content_format=moment.get("contentFormat"),
+                scoring_mode=str(moment.get("scoringMode") or "none"),
+                tags=list(moment.get("tags") or []),
+                content_class=moment.get("contentClass"),
+                source_reference=moment.get("sourceReference"),
+                brief_id=moment.get("briefId"),
+                concept_id=moment.get("contentConceptId"),
+                concept_key=moment.get("conceptKey"),
+                explanation=moment.get("explanation"),
+                verification_status=moment.get("verificationStatus"),
+                self_reported_score=moment.get("qualityScore"),
+            )
+        )
+        if evaluation.outcome == "rejected":
+            outcome.rejected[key] += 1
+            print(
+                f"SKIP quality {evaluation.outcome} ({evaluation.overall_score}: "
+                f"{', '.join(evaluation.rejection_reasons) or 'review'}): "
+                f"{str(moment.get('prompt') or '')[:60]}"
+            )
+            continue
+        minimum = policy_for(str(moment.get("categorySlug") or "")).min_quality
+        if evaluation.overall_score / 100 < minimum:
+            outcome.rejected[key] += 1
+            print(f"SKIP low quality ({evaluation.overall_score}): {str(moment.get('prompt') or '')[:60]}")
+            continue
+
+        if key in job_ids:
+            moment["generationBatchId"] = job_ids[key]
         cat_id = by_slug[moment["categorySlug"]]
         ok = publish_moment(
             api_url=api_url,
@@ -654,22 +970,82 @@ def main() -> int:
             dry_run=args.dry_run,
         )
         if ok:
-            created += 1
+            published[key] += 1
+            outcome.published.append(moment)
+            history_prompts.append(published_prompt(moment))
         else:
-            failed += 1
+            outcome.rejected[key] += 1
 
-    retired = 0
-    if created:
-        retired = retire_moments(previous, api_url=api_url, headers=headers, dry_run=args.dry_run)
-    elif previous:
-        print(f"Nothing published; keeping the {len(previous)} live moments.")
 
-    print(
-        f"\nRefresh done: retired={retired} created={created} failed={failed} "
-        f"per_category={args.per_category} count_target={args.count} "
-        f"images={args.include_images} dry_run={args.dry_run}"
+def parse_timestamp(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def ingest_topics(*, api_url: str, headers: dict[str, str], now: datetime) -> None:
+    from scripts.content_gen.catalog import load_trends, trends_for
+
+    all_trends = load_trends()
+    topic_rows = [
+        {
+            "category": slug,
+            "name": row["topic"],
+            "sourceType": row.get("source") or "manual",
+            "sourceReference": row.get("sourceReference"),
+            "sourcePublishedAt": row.get("sourcePublishedAt"),
+            "eventEndsAt": row.get("expiresAt"),
+            "contentClass": row.get("contentClass") or ("trending" if row.get("source") == "rss" else None),
+            "topicKey": row.get("topicKey"),
+        }
+        for slug in sorted(LIVE_CATEGORIES)
+        for row in trends_for(slug, now=now, rows=all_trends.get(slug, []))
+    ]
+    for offset in range(0, len(topic_rows), 500):
+        batch = topic_rows[offset:offset + 500]
+        result = req("POST", f"{api_url}/v1/admin/content/topics", headers=headers, body={"topics": batch})
+        if len(result.get("topics") or []) != len(batch):
+            raise RuntimeError("Only part of the topic ingestion batch was acknowledged")
+    print(f"Topics persisted: {len(topic_rows)}", flush=True)
+
+
+def refresh_games(
+    args: argparse.Namespace, *, api_url: str, headers: dict[str, str], outcome: RefreshOutcome
+) -> None:
+    from scripts.content_gen.game_reserve import prepared_reserve_items
+    from scripts.content_gen.game_trends import live_choice_items
+
+    publishers = (
+        ("Live game pairs", lambda: (live_choice_items(), [])),
+        ("Game reserve", prepared_reserve_items),
     )
-    return 0 if failed == 0 or created > 0 else 1
+    for name, prepare in publishers:
+        try:
+            items, rejected = prepare()
+            if rejected:
+                outcome.errors.extend(f"{name}: {reason}" for reason in rejected)
+            if not items or args.dry_run:
+                print(f"{name} prepared: {len(items)} items", flush=True)
+                continue
+            result = req(
+                "POST",
+                f"{api_url}/v1/admin/content/items",
+                headers=headers,
+                body={"items": items, "partial": True},
+            )
+            server_rejected = result["rejected"]
+            if result.get("upserted") != len(items) or server_rejected != []:
+                outcome.errors.append(
+                    f"{name} published {result.get('upserted')}/{len(items)}: {server_rejected}"
+                )
+            else:
+                print(f"{name} published: {len(items)} items", flush=True)
+        except Exception as exc:  # noqa: BLE001 — attempted independently of the feed
+            outcome.errors.append(f"{name}: {exc}")
 
 
 if __name__ == "__main__":

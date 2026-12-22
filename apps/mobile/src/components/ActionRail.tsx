@@ -13,9 +13,9 @@ import Animated, {
 import { formatCount } from "../api";
 import { useLanguage } from "../context/LanguageContext";
 import { prefersReducedMotion } from "../game/ui/feedback";
-import { shareAppInvite } from "../lib/shareInvite";
-import { colors, spacing } from "../theme/colors";
-import { type } from "../theme/typography";
+import { colors, feedSpec, spacing } from "../theme/colors";
+import { feedCard } from "../theme/typography";
+import { FEED_CHROME } from "../lib/feedLayout";
 
 type Props = {
   likes: number;
@@ -37,6 +37,7 @@ type Item = {
   key: string;
   icon: ComponentProps<typeof Ionicons>["name"];
   iconColor?: string;
+  count?: number;
   a11y: string;
   onPress?: () => void;
   disabled?: boolean;
@@ -55,10 +56,9 @@ export function ActionRail({
   onShare,
   shareDisabled,
   shareLoading,
-  onChallenge,
   playingCount,
 }: Props) {
-  const { t } = useLanguage();
+  const { t, fonts: ui } = useLanguage();
   const heartScale = useSharedValue(1);
 
   useEffect(() => {
@@ -75,7 +75,8 @@ export function ActionRail({
     {
       key: "like",
       icon: liked ? "heart" : "heart-outline",
-      iconColor: liked ? colors.pink : "rgba(255,255,255,0.8)",
+      iconColor: liked ? colors.pink : feedSpec.muted,
+      count: likes,
       a11y: `${liked ? "Unlike" : "Like"}, ${likes} likes`,
       onPress: onToggleLike,
       selected: liked,
@@ -83,25 +84,20 @@ export function ActionRail({
     {
       key: "comment",
       icon: "chatbubble-outline",
-      iconColor: "rgba(255,255,255,0.8)",
+      iconColor: feedSpec.muted,
+      count: comments,
       a11y: `${t("comments")}, ${comments}`,
       onPress: onComments,
     },
     {
       key: "share",
       icon: "share-outline",
-      iconColor: "rgba(255,255,255,0.8)",
+      iconColor: feedSpec.muted,
+      count: shares,
       a11y: `Share, ${shares} shares`,
       onPress: onShare,
       disabled: !onShare || shareDisabled || shareLoading,
       loading: shareLoading,
-    },
-    {
-      key: "challenge",
-      icon: "person-add-outline",
-      iconColor: "rgba(255,255,255,0.8)",
-      a11y: t("challengeFriend"),
-      onPress: onChallenge ?? (() => void shareAppInvite(undefined, "action_rail")),
     },
   ];
 
@@ -130,9 +126,14 @@ export function ActionRail({
               <ActivityIndicator color={colors.paper} size="small" />
             ) : (
               <Animated.View style={item.key === "like" ? heartStyle : undefined}>
-                <Ionicons name={item.icon} size={20} color={item.iconColor ?? colors.paper} />
+                <Ionicons name={item.icon} size={22} color={item.iconColor ?? colors.paper} />
               </Animated.View>
             )}
+            {item.count != null ? (
+              <Text style={[feedCard.engagement, styles.count, { fontFamily: ui.displayMedium }]} numberOfLines={1}>
+                {formatCount(item.count)}
+              </Text>
+            ) : null}
           </Pressable>
         ))}
       </View>
@@ -149,7 +150,7 @@ export function ActionRail({
               <Text style={styles.avatarText}>R</Text>
             </View>
           </View>
-          <Text style={[type.micro, styles.playingLabel]}>+{formatCount(playingCount)} playing</Text>
+          <Text style={[feedCard.engagement, styles.playingLabel, { fontFamily: ui.displayMedium }]}>+{formatCount(playingCount)} playing</Text>
         </View>
       ) : null}
     </View>
@@ -161,21 +162,25 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 8,
-    marginTop: 24,
+    paddingHorizontal: 4,
+    marginTop: FEED_CHROME.railMarginTop,
     marginBottom: 8,
     gap: spacing.sm,
   },
   actions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 16,
   },
   item: {
-    width: 36,
-    height: 36,
+    minHeight: 32,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 6,
+  },
+  count: {
+    color: feedSpec.muted,
   },
   itemDisabled: { opacity: 0.55 },
   playing: {
@@ -193,7 +198,7 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: colors.background,
+    borderColor: feedSpec.screen,
     marginLeft: -8,
     alignItems: "center",
     justifyContent: "center",
@@ -207,9 +212,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   playingLabel: {
-    color: "rgba(255,255,255,0.7)",
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: "500",
+    color: feedSpec.muted,
   },
 });

@@ -161,7 +161,16 @@ export function createTapEngine(spec: TapEngineSpec): GameEngine<TapState, TapAc
     };
   }
 
+  function reactionTimeout(s: TapState): ReduceResult<TapState> {
+    return {
+      state: { ...s, roundOver: true, reactionMs: null, streak: 0, misses: s.misses + 1, attempts: s.attempts + 1, lives: loseLife(s) },
+      outcome: { correct: false, responseMs: s.roundEnd - (s.goAt ?? s.roundEnd), mistakes: 1 },
+      events: [{ name: "tap_too_slow" }],
+    };
+  }
+
   function reactionTap(s: TapState, now: number): ReduceResult<TapState> {
+    if (now >= s.roundEnd) return reactionTimeout(s);
     if (s.goAt === null || now < s.goAt) {
       return {
         state: { ...s, falseStart: true, roundOver: true, streak: 0, misses: s.misses + 1, attempts: s.attempts + 1, lives: loseLife(s) },
@@ -300,6 +309,8 @@ export function createTapEngine(spec: TapEngineSpec): GameEngine<TapState, TapAc
 
     reduce(s, a, { now }) {
       if (s.mode === "reaction") return reactionTap(s, now);
+      // The next tick closes the field and settles escapes; late inputs cannot change its score.
+      if (now >= s.roundEnd) return { state: s };
       if (a.id === null) return miss(s);
       const t = s.targets.find((x) => x.id === a.id)!;
       if (now < t.at || now > t.at + t.ttl + HIT_GRACE_MS) return miss(s, t.id);
@@ -310,12 +321,7 @@ export function createTapEngine(spec: TapEngineSpec): GameEngine<TapState, TapAc
     tick(s, { now }) {
       if (s.roundOver) return { state: s };
       if (s.mode === "reaction") {
-        if (now < s.roundEnd) return { state: s };
-        return {
-          state: { ...s, roundOver: true, reactionMs: null, streak: 0, misses: s.misses + 1, attempts: s.attempts + 1, lives: loseLife(s) },
-          outcome: { correct: false, responseMs: s.roundEnd - (s.goAt ?? s.roundEnd), mistakes: 1 },
-          events: [{ name: "tap_too_slow" }],
-        };
+        return now < s.roundEnd ? { state: s } : reactionTimeout(s);
       }
       const expired = s.targets.filter((t) => !s.done.includes(t.id) && now > t.at + t.ttl + HIT_GRACE_MS);
       let next = s;
@@ -344,7 +350,18 @@ export function createTapEngine(spec: TapEngineSpec): GameEngine<TapState, TapAc
     hints: () => [],
 
     rebaseRound(s, now) {
-      if (s.mode === "reaction" || s.roundOver) return s;
+      if (s.roundOver) return s;
+      if (s.mode === "reaction") {
+        const delta = now - s.roundStart;
+        if (!delta) return s;
+        return {
+          ...s,
+          roundStart: s.roundStart + delta,
+          roundEnd: s.roundEnd + delta,
+          goAt: s.goAt === null ? null : s.goAt + delta,
+          cueAt: s.cueAt === null ? null : s.cueAt + delta,
+        };
+      }
       const previewNow = s.targets.length ? Math.min(...s.targets.map((t) => t.at)) : s.roundStart;
       const delta = now - previewNow;
       if (!delta) return s;

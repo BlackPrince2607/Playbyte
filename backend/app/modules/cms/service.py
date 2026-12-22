@@ -9,11 +9,13 @@ from app.common.errors import AppError
 from app.infrastructure.postgres.models import (
     AuditLog,
     ContentTag,
+    ContentTopic,
     Moment,
     MomentApproval,
     MomentOption,
     MomentTag,
 )
+from app.modules.content.lifecycle import aware, topic_is_active
 
 
 async def create_moment(
@@ -29,6 +31,7 @@ async def create_moment(
     starts_at: datetime | None = None,
     ends_at: datetime | None = None,
     prompt_image_key: str | None = None,
+    prompt_video_url: str | None = None,
     scoring_mode: str = "none",
     tag_slugs: list[str] | None = None,
     prompt_hi: str | None = None,
@@ -58,6 +61,11 @@ async def create_moment(
         raise AppError("invalid", "Pulse cards need 2–4 options.", 422)
     if moment_type == "reaction" and len(normalized) != 2:
         raise AppError("invalid", "Reaction cards need exactly 2 options.", 422)
+    if len({option["sortOrder"] for option in normalized}) != len(normalized):
+        raise AppError("invalid", "Option sort orders must be unique.", 422)
+    starts_at, ends_at = aware(starts_at), aware(ends_at)
+    if starts_at and ends_at and ends_at <= starts_at:
+        raise AppError("invalid", "The end time must be after the start time.", 422)
 
     for opt in normalized:
         label = (opt.get("label") or "").strip()
@@ -66,7 +74,7 @@ async def create_moment(
             raise AppError("invalid", "Each option needs text and/or an image.", 422)
         opt["label"] = label or None
 
-    tags = tag_slugs or []
+    tags = list(dict.fromkeys(tag_slugs or []))
     knowledge_tags = {"quiz", "trivia"}
     is_quiz = bool(knowledge_tags & set(tags)) or scoring_mode == "correct_option"
     if is_quiz:
@@ -74,6 +82,8 @@ async def create_moment(
         correct_count = sum(1 for o in normalized if o.get("isCorrect"))
         if correct_count != 1:
             raise AppError("invalid", "Quiz moments need exactly one correct option.", 422)
+        if len(normalized) != 4:
+            raise AppError("invalid", "Trivia and quiz cards need exactly 4 options.", 422)
         # Puzzle/maths skill cards keep the "quiz" badge; topic knowledge uses "trivia".
         prefer_quiz_badge = "quiz" in tags and "trivia" not in tags
         tags = [t for t in tags if t not in knowledge_tags]
@@ -102,6 +112,7 @@ async def create_moment(
         prompt_hi=hi,
         content_lang=lang,
         prompt_image_key=prompt_image_key,
+        prompt_video_url=(prompt_video_url or "").strip() or None,
         scoring_mode=scoring_mode,
         content_format=fmt,
         content_type=ctype,
@@ -146,14 +157,63 @@ async def transition_moment(
     target: str,
     actor_id: UUID | None,
 ) -> Moment:
-    m = await session.get(Moment, moment_id, options=[selectinload(Moment.options)])
+    m = await session.get(Moment, moment_id, options=[selectinload(Moment.options)], with_for_update=True)
     if m is None:
         raise AppError("not_found", "Moment not found.", 404)
     from app.modules.moments.state import can_go_live, can_transition
 
     if not can_transition(m.status, target):
         raise AppError("invalid_state", f"Cannot move from {m.status} to {target}.", 409)
+    if target in {"scheduled", "ready", "live"}:
+        tag_slugs = set(
+            await session.scalars(
+                select(ContentTag.slug)
+                .join(MomentTag, MomentTag.tag_id == ContentTag.id)
+                .where(MomentTag.moment_id == m.id)
+            )
+        )
+        if m.scoring_mode == "correct_option" or tag_slugs & {"quiz", "trivia"}:
+            options = list(m.options or [])
+            if len(options) != 4 or sum(bool(option.is_correct) for option in options) != 1:
+                raise AppError(
+                    "invalid",
+                    "Trivia and quiz cards need exactly 4 options and exactly one correct answer.",
+                    422,
+                )
+            from app.modules.content.factual import factual_issue
+
+            factual_problem = factual_issue(getattr(m, "prompt", "") or "", options, knowledge=True)
+            if factual_problem:
+                raise AppError(
+                    "invalid",
+                    f"Trivia and quiz cards must have one factually correct answer ({factual_problem}).",
+                    422,
+                )
+        from app.modules.content.verification import publication_block, verify_moment
+
+        details = m.quality_details if isinstance(getattr(m, "quality_details", None), dict) else {}
+        from app.modules.content.verification import stored_retrieved_evidence
+
+        verification = verify_moment(
+            getattr(m, "prompt", "") or "",
+            list(m.options or []),
+            scoring_mode=m.scoring_mode,
+            content_format=getattr(m, "content_format", None),
+            tags=list(tag_slugs),
+            evidence=stored_retrieved_evidence(details),
+            claimed_status=details.get("verificationStatus"),
+        )
+        block = publication_block(verification)
+        if block:
+            raise AppError("invalid", f"Content cannot be published until verification passes ({block}).", 422)
+        m.quality_details = {**details, "verification": verification.to_dict(), "verificationStatus": verification.status}
+        if verification.status == "verified":
+            m.last_verified_at = datetime.now(UTC)
     if target == "live":
+        if m.topic_id is not None:
+            topic = await session.get(ContentTopic, m.topic_id)
+            if topic is None or not topic_is_active(topic.topic_status, topic.expires_at):
+                raise AppError("topic_inactive", "This moment's topic is no longer active.", 409)
         approvals = list(await session.scalars(select(MomentApproval).where(MomentApproval.moment_id == m.id)))
         ok, reason = can_go_live(
             restricted_topic=m.restricted_topic,

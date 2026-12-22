@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, BackHandler, Pressable, StyleSheet, Text, View } from "react-native";
-import { isApiError } from "../../api";
+import { api, isApiError } from "../../api";
 import { musicForEngine } from "../../audio/catalog";
 import { setMusicDucked, setMusicScene } from "../../audio/sound";
 import { ErrorState } from "../../components/ErrorState";
+import { HintCoinsModal, HintConfirmModal } from "../../components/HintCoinModals";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { ScreenLoading } from "../../components/ScreenLoading";
 import { WalletSheet } from "../../components/WalletSheet";
@@ -13,10 +14,11 @@ import { useLanguage } from "../../context/LanguageContext";
 import { localizeGame } from "../../i18n/games";
 import { fill } from "../../i18n/strings";
 import { capture } from "../../lib/analytics";
-import { FREE_HINTS_PER_DAY, hintCoinCost } from "../../lib/economy";
+import { hintCoinCost } from "../../lib/economy";
 import { hasSeenEngineHowTo, markEngineHowToSeen } from "../../lib/howtoStorage";
 import { spendHint } from "../../lib/walletApi";
-import { colors, radius, spacing } from "../../theme/colors";
+import type { Hint } from "../core/types";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { type } from "../../theme/typography";
 import { ContentBundle } from "../content/types";
 import { missingContent } from "../content/query";
@@ -39,6 +41,16 @@ import { HintPriceContext } from "./kit";
 import { Confetti, Countdown, FlashOverlay } from "./motion";
 import { EngineModule } from "./types";
 import { useEngineTicks } from "./useEngineTicks";
+
+async function loadSharedAvoidIds(engine: string, variation: string): Promise<string[]> {
+  const local = await recentIdsStore.get(engine, variation).catch(() => [] as string[]);
+  try {
+    const shared = await api<{ itemIds?: string[] }>("/v1/content/exposures");
+    return [...new Set([...local, ...(shared.itemIds ?? [])])];
+  } catch {
+    return local;
+  }
+}
 
 type Props = {
   card: GameCard;
@@ -196,7 +208,7 @@ function SdkSession({ gameKey, title, definition, restore, seed, sharedSeed, due
       const avoidIds =
         restore || sharedSeed
           ? undefined
-          : await recentIdsStore.get(def.engine, def.variation).catch(() => [] as string[]);
+          : await loadSharedAvoidIds(def.engine, def.variation);
       const clock = createClock({ paused: true, elapsedMs: restore?.activeElapsedMs });
       const runner = new SessionRunner({
         engine: mod.engine,
@@ -292,6 +304,9 @@ function ActiveSession({
   const [levelUp, setLevelUp] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const pendingHint = useRef<{ id: string; key: string } | null>(null);
+  const [confirmHint, setConfirmHint] = useState<Hint | null>(null);
+  const [hintBusy, setHintBusy] = useState(false);
+  const [coinError, setCoinError] = useState<{ hint: Hint; cost: number } | null>(null);
   const finished = useRef(false);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
@@ -338,8 +353,6 @@ function ActiveSession({
     if (quickStart) runner.start();
     else setCounting(true);
   }, [quickStart, runner, definition.engine]);
-
-  const freeLeft = wallet?.freeHintsLeft ?? FREE_HINTS_PER_DAY;
 
   const persist = useCallback(() => {
     void sessionStore.save({ ...runner.serialize(), title }).catch(() => {});
@@ -401,6 +414,10 @@ function ActiveSession({
       const seen = usedIdsFromState(snap.state);
       if (seen.length) {
         void recentIdsStore.record(definition.engine, definition.variation, seen).catch(() => {});
+        void api("/v1/content/exposures", {
+          method: "POST",
+          body: JSON.stringify({ itemIds: seen, gameKey, status: "COMPLETED" }),
+        }).catch(() => {});
       }
     }
     const r = snap.result;
@@ -455,6 +472,8 @@ function ActiveSession({
   );
 
   const openMenu = useCallback(() => {
+    const status = runner.getSnapshot().status;
+    if (status === "completed" || status === "abandoned") return;
     runner.pause();
     persist();
     setMenuOpen(true);
@@ -466,6 +485,7 @@ function ActiveSession({
   }, [runner]);
 
   const quit = useCallback(() => {
+    if (runner.getSnapshot().status === "completed") return;
     capture("game_abandoned", {
       game_id: gameKey,
       elapsed_seconds: Math.round(runner.durationMs / 1000),
@@ -493,63 +513,82 @@ function ActiveSession({
   const dispatch = useCallback((a: unknown) => runner.dispatch(a), [runner]);
   const requestHint = useCallback(
     (id: string) => {
-      void (async () => {
-        const cost = hintCoinCost(definition.engine, id);
-        const hintNumber = Math.max(1, snap.hints.findIndex((h) => h.id === id) + 1);
-        const isFree = cost == null || freeLeft > 0;
-        capture("hint_viewed", {
-          game_id: gameKey,
-          hint_number: hintNumber,
-          is_free: isFree,
-        });
+      const hint = runner.getSnapshot().hints.find((h) => h.id === id);
+      if (!hint) return;
+      const cost = hintCoinCost(definition.engine, id);
+      const hintNumber = Math.max(1, snap.hints.findIndex((h) => h.id === id) + 1);
+      capture("hint_viewed", {
+        game_id: gameKey,
+        hint_number: hintNumber,
+        is_free: false,
+      });
 
-        if (!isSignedIn) {
-          capture("wallet_opened", {
-            entry_point: "game_hint",
-            reason: "sign_in_required",
-            game_id: gameKey,
-          });
-          setShopOpen(true);
-          return;
-        }
-        const key =
-          pendingHint.current?.id === id
-            ? pendingHint.current.key
-            : `${runner.sessionId}:${id}:${Date.now()}`;
-        pendingHint.current = { id, key };
-        try {
-          const res = await spendHint(definition.engine, id, key);
-          pendingHint.current = null;
-          applyWallet(res);
-          runner.useHint(id);
-          capture("hint_unlocked", {
-            game_id: gameKey,
-            coin_cost: res.coinsSpent,
-            balance_after: res.balance,
-          });
-          if (res.coinsSpent > 0) {
-            capture("coin_spent", {
-              amount: res.coinsSpent,
-              reason: "hint",
-              item_id: id,
-            });
-          }
-        } catch (e) {
-          const refused = isApiError(e) && (e.code === "insufficient_coins" || e.status === 422);
-          if (refused) pendingHint.current = null;
-          if (isApiError(e) && e.code === "insufficient_coins") {
-            capture("wallet_opened", {
-              entry_point: "game_hint",
-              reason: "insufficient_coins",
-              game_id: gameKey,
-            });
-            setShopOpen(true);
-          }
-        }
-      })();
+      if (!isSignedIn) {
+        capture("wallet_opened", {
+          entry_point: "game_hint",
+          reason: "sign_in_required",
+          game_id: gameKey,
+        });
+        setShopOpen(true);
+        return;
+      }
+      if (cost != null && wallet && wallet.balance < cost) {
+        setCoinError({ hint, cost });
+        return;
+      }
+      setConfirmHint(hint);
     },
-    [applyWallet, definition.engine, freeLeft, gameKey, isSignedIn, runner, snap.hints],
+    [definition.engine, gameKey, isSignedIn, runner, snap.hints, wallet],
   );
+
+  const spendConfirmedHint = useCallback(async () => {
+    if (!confirmHint || hintBusy) return;
+    const id = confirmHint.id;
+    const live = runner.getSnapshot();
+    if (live.status !== "playing" || !live.hints.some((h) => h.id === id)) {
+      setConfirmHint(null);
+      return;
+    }
+    setHintBusy(true);
+    const key =
+      pendingHint.current?.id === id
+        ? pendingHint.current.key
+        : `${runner.sessionId}:${id}:${Date.now()}`;
+    pendingHint.current = { id, key };
+    try {
+      const res = await spendHint(definition.engine, id, key);
+      pendingHint.current = null;
+      applyWallet(res);
+      runner.useHint(id);
+      capture("hint_unlocked", {
+        game_id: gameKey,
+        coin_cost: res.coinsSpent,
+        balance_after: res.balance,
+      });
+      if (res.coinsSpent > 0) {
+        capture("coin_spent", {
+          amount: res.coinsSpent,
+          reason: "hint",
+          item_id: id,
+        });
+      }
+      setConfirmHint(null);
+    } catch (e) {
+      const refused = isApiError(e) && (e.code === "insufficient_coins" || e.status === 422);
+      if (refused) pendingHint.current = null;
+      if (isApiError(e) && e.code === "insufficient_coins") {
+        capture("wallet_opened", {
+          entry_point: "game_hint",
+          reason: "insufficient_coins",
+          game_id: gameKey,
+        });
+        setConfirmHint(null);
+        setCoinError({ hint: confirmHint, cost: hintCoinCost(definition.engine, id) ?? 0 });
+      }
+    } finally {
+      setHintBusy(false);
+    }
+  }, [applyWallet, confirmHint, definition.engine, gameKey, hintBusy, runner]);
 
   if (snap.error) {
     return (
@@ -563,7 +602,7 @@ function ActiveSession({
   const variationTitle = meta.variations.find((v) => v.id === definition.variation)?.title;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.ink }}>
+    <View style={{ flex: 1, backgroundColor: feedSpec.screen }}>
       <GameFrame
         title={title}
         subtitle={variationTitle?.toUpperCase()}
@@ -575,8 +614,6 @@ function ActiveSession({
         <HintPriceContext.Provider
           value={{
             engine: definition.engine,
-            freeLeft,
-            freeText: t("hintFree"),
             coinText: (cost) => fill(t("hintCoinPrice"), { cost }),
           }}
         >
@@ -600,7 +637,7 @@ function ActiveSession({
         </View>
       ) : null}
       {howtoOpen && HowTo ? <HowTo onDone={finishHowTo} title={title} /> : null}
-      {counting ? (
+      {counting && !menuOpen ? (
         <Countdown
           onDone={() => {
             setCounting(false);
@@ -624,13 +661,29 @@ function ActiveSession({
           </View>
         </View>
       ) : null}
+      <HintConfirmModal
+        hint={confirmHint}
+        engine={definition.engine}
+        busy={hintBusy}
+        onCancel={() => setConfirmHint(null)}
+        onConfirm={() => void spendConfirmedHint()}
+      />
+      <HintCoinsModal
+        error={coinError}
+        balance={wallet?.balance ?? 0}
+        onCancel={() => setCoinError(null)}
+        onEarn={() => {
+          setCoinError(null);
+          setShopOpen(true);
+        }}
+      />
       <WalletSheet visible={shopOpen} onClose={() => setShopOpen(false)} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, backgroundColor: colors.ink, padding: spacing.lg, justifyContent: "center", gap: spacing.md },
+  center: { flex: 1, backgroundColor: feedSpec.screen, padding: spacing.lg, justifyContent: "center", gap: spacing.md },
   toast: {
     position: "absolute",
     top: "40%",

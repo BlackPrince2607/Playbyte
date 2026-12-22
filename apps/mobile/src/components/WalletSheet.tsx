@@ -101,12 +101,10 @@ export function WalletSheet({ visible, onClose, onSignIn }: Props) {
     void refreshWallet();
   }, [visible, isSignedIn, refreshWallet]);
 
-  const hintsLeft = wallet?.freeHintsLeft ?? 0;
-  const hintsCap = wallet?.freeHintsPerDay ?? 1;
   const gamesDone = wallet?.gamesRewarded ?? 0;
-  const gamesCap = wallet?.gamesRewardCap ?? 8;
+  const gamesCap = wallet?.gamesRewardCap ?? 5;
   const pollsDone = wallet?.momentsRewarded ?? 0;
-  const pollsCap = wallet?.momentsRewardCap ?? 10;
+  const pollsCap = wallet?.momentsRewardCap ?? 5;
 
   return (
     <BottomSheetShell visible={visible} onClose={onClose} title={t("walletTitle")}>
@@ -144,9 +142,9 @@ export function WalletSheet({ visible, onClose, onSignIn }: Props) {
               <ProgressRow
                 icon="bulb-outline"
                 iconColor="#F5C842"
-                title={t("progressFreeHints")}
-                ratio={fill(t("progressRatio"), { done: hintsLeft, cap: hintsCap })}
-                detail={fill(t("hintsLeftToday"), { count: hintsLeft })}
+                title={t("progressHints")}
+                ratio={fill(t("hintPriceRange"), { low: 10, high: 20 })}
+                detail={t("hintSpendDetail")}
                 fonts={ui}
               />
               <ProgressRow

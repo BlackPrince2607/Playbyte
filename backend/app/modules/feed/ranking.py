@@ -31,6 +31,8 @@ class FeedCursor:
     game_offset: int
     # Next mix slot (0=trivia, 1=game, 2=poll). Older 6-part cursors restart at trivia.
     phase: int = 0
+    # Start of this scrolling session, Unix microseconds (older cursors: seconds).
+    session_start: int = 0
 
     def encode(self) -> str:
         return ".".join(str(v) for v in astuple(self))
@@ -41,11 +43,14 @@ class FeedCursor:
             values = [int(v) for v in raw.split(".")]
         except ValueError:
             return None
-        if len(values) not in (6, 7) or min(values) < 0:
+        if len(values) not in (6, 7, 8) or min(values) < 0:
             return None
         if len(values) == 6:
             values.append(0)
-        if values[6] > 2:
+        if len(values) == 7:
+            values.append(0)
+        # Reject unrepresentable Unix timestamps before datetime.fromtimestamp.
+        if values[6] > 2 or values[7] > 253402300799999999:
             return None
         return cls(*values)
 
@@ -70,7 +75,7 @@ def fill_page(
     show at most once per page; when a stream runs out it reshuffles with a new seed. The cursor
     is None only when there is nothing left to show at all.
     """
-    q_seed, q_offset, p_seed, p_offset, g_seed, g_offset, phase = astuple(cursor)
+    q_seed, q_offset, p_seed, p_offset, g_seed, g_offset, phase, session_start = astuple(cursor)
     phase %= len(_MIX_CYCLE)
     quizzes = rank_quizzes(q_seed)
     polls = rank_polls(p_seed)
@@ -91,17 +96,12 @@ def fill_page(
     ) -> tuple[RankedItem | None, int, int, list[RankedItem]]:
         if not (pool - used):
             return None, seed, offset, rows
-        # Finish the current pass, then at most one reshuffle — same pool, new order.
-        for _ in range(2):
-            while offset < len(rows):
-                item = rows[offset]
-                offset += 1
-                if item.id not in exclude and item.id not in used:
-                    return item, seed, offset, rows
-            seed, offset = new_seed(), 0
-            rows = rank(seed)
-            if not rows:
-                break
+        # Finish the current pass. The stream ends there so later pages do not repeat cards.
+        while offset < len(rows):
+            item = rows[offset]
+            offset += 1
+            if item.id not in exclude and item.id not in used:
+                return item, seed, offset, rows
         return None, seed, offset, rows
 
     def next_game() -> RankedItem | None:
@@ -109,10 +109,7 @@ def fill_page(
         if games_shown >= len(games) or not games:
             return None
         if g_offset >= len(games):
-            g_seed, g_offset = new_seed(), 0
-            games = rank_games(g_seed)
-            if not games:
-                return None
+            return None
         g = games[g_offset]
         g_offset += 1
         return g
@@ -150,7 +147,111 @@ def fill_page(
 
     if not page:
         return page, None
-    return page, FeedCursor(q_seed, q_offset, p_seed, p_offset, g_seed, g_offset, phase % len(_MIX_CYCLE))
+    moments_left = q_offset < len(quizzes) or p_offset < len(polls)
+    games_left = g_offset < len(games)
+    if not moments_left and not games_left:
+        return page, None
+    return page, FeedCursor(
+        q_seed, q_offset, p_seed, p_offset, g_seed, g_offset, phase % len(_MIX_CYCLE), session_start
+    )
+
+
+def fill_priority_page(
+    *,
+    groups: list[tuple[list[RankedItem], list[RankedItem], list[RankedItem]]],
+    cursor: FeedCursor,
+    limit: int,
+    skip_ids: set[str] | None = None,
+) -> tuple[list[RankedItem], FeedCursor | None]:
+    """Serve priority groups in order, mixing trivia, games, and polls inside each group.
+
+    Offsets count positions in the concatenated group streams, so a later page continues
+    the same order and does not return cards from earlier pages.
+    """
+    q_seed, q_offset, p_seed, p_offset, g_seed, g_offset, phase, session_start = astuple(cursor)
+    sequence: list[RankedItem] = []
+    used: set[str] = set()
+    for quizzes, polls, games in groups:
+        queues = [list(quizzes), list(games), list(polls)]
+        slot = 0
+        while any(queues):
+            index = slot % 3
+            slot += 1
+            if not queues[index]:
+                continue
+            item = queues[index].pop(0)
+            key = f"{item.kind}:{item.id}"
+            if key in used:
+                continue
+            used.add(key)
+            sequence.append(item)
+    start = min(q_offset, len(sequence))
+    skipped = skip_ids or set()
+    page: list[RankedItem] = []
+    next_offset = start
+    while next_offset < len(sequence) and len(page) < limit:
+        item = sequence[next_offset]
+        next_offset += 1
+        if item.kind == "moment" and item.id in skipped:
+            continue
+        page.append(item)
+    if not page or next_offset >= len(sequence):
+        return page, None
+    return page, FeedCursor(q_seed, next_offset, p_seed, p_offset, g_seed, g_offset, phase, session_start)
+
+
+def diversify(items: list[RankedItem], category_of: Callable[[RankedItem], str], topic_of: Callable[[RankedItem], str]) -> list[RankedItem]:
+    """Limit consecutive cards from one category to two and show each topic once."""
+    pending = list(items)
+    out: list[RankedItem] = []
+    seen_topics: set[str] = set()
+    while pending:
+        pick = 0
+        for index, item in enumerate(pending):
+            topic = topic_of(item)
+            if topic and topic in seen_topics:
+                continue
+            category = category_of(item)
+            if len(out) >= 2 and category_of(out[-1]) == category and category_of(out[-2]) == category:
+                continue
+            pick = index
+            break
+        else:
+            # Every remaining card repeats a topic or would extend a category run.
+            remaining = [item for item in pending if not topic_of(item) or topic_of(item) not in seen_topics]
+            if not remaining:
+                break
+            relaxed = None
+            for index, item in enumerate(pending):
+                if item in remaining:
+                    relaxed = index
+                    break
+            if relaxed is None:
+                break
+            pick = relaxed
+        item = pending.pop(pick)
+        topic = topic_of(item)
+        if topic:
+            seen_topics.add(topic)
+        out.append(item)
+    return out
+
+
+def weighted_score(
+    *,
+    freshness: float,
+    interest: float,
+    engagement: float,
+    diversity: float,
+    personalization: float,
+) -> float:
+    return (
+        0.30 * freshness
+        + 0.20 * interest
+        + 0.20 * engagement
+        + 0.15 * diversity
+        + 0.15 * personalization
+    )
 
 
 def rotate_games[T](games: list[T], engine_of: Callable[[T], str | None], rng: random.Random) -> list[T]:

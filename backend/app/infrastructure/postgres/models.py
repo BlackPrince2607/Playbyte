@@ -2,7 +2,6 @@ from datetime import date, datetime
 from uuid import UUID
 
 from sqlalchemy import (
-    ARRAY,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -17,7 +16,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ENUM, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, ENUM, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -171,6 +170,7 @@ class Moment(Base):
     prompt_hi: Mapped[str | None] = mapped_column(Text)
     content_lang: Mapped[str] = mapped_column(Text, default="en")
     prompt_image_key: Mapped[str | None] = mapped_column(Text)
+    prompt_video_url: Mapped[str | None] = mapped_column(Text)
     scoring_mode: Mapped[str] = mapped_column(scoring_mode, default="none")
     content_format: Mapped[str | None] = mapped_column(Text)
     content_type: Mapped[str | None] = mapped_column(Text)
@@ -179,6 +179,16 @@ class Moment(Base):
     created_by: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    topic_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("content_topics.id", ondelete="SET NULL"))
+    content_concept_id: Mapped[str | None] = mapped_column(Text)
+    generation_batch_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("generation_runs.id", ondelete="SET NULL")
+    )
+    source_reference: Mapped[str | None] = mapped_column(Text)
+    quality_score: Mapped[float | None] = mapped_column(Float)
+    quality_details: Mapped[dict | None] = mapped_column(JSONB)
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    content_class: Mapped[str | None] = mapped_column(Text)
 
     options: Mapped[list["MomentOption"]] = relationship(back_populates="moment")
     category: Mapped[Category] = relationship()
@@ -382,6 +392,8 @@ class ContentItem(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    content_concept_id: Mapped[str | None] = mapped_column(Text)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ContentPack(Base):
@@ -484,6 +496,25 @@ class MomentShare(Base):
     )
     channel: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MomentView(Base):
+    __tablename__ = "moment_views"
+    __table_args__ = _one_actor_args("moment_views")
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    moment_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("moments.id", ondelete="CASCADE"))
+    user_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
+    guest_session_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("guest_sessions.id", ondelete="CASCADE")
+    )
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    interaction_status: Mapped[str] = mapped_column(Text, default="SEEN")
+    first_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    skipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    impression_count: Mapped[int] = mapped_column(Integer, default=1)
 
 
 class MomentComment(Base):
@@ -742,6 +773,8 @@ class UserStreak(Base):
     best_count: Mapped[int] = mapped_column(Integer, default=0)
     last_active_date: Mapped[date | None] = mapped_column(Date)
     freezes: Mapped[int] = mapped_column(Integer, default=0)
+    lost_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    lost_on: Mapped[date | None] = mapped_column(Date)
     milestones: Mapped[list[int]] = mapped_column(ARRAY(Integer), default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -756,3 +789,127 @@ class IapPurchase(Base):
     product_id: Mapped[str] = mapped_column(Text)
     coins: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ContentCategoryPolicy(Base):
+    __tablename__ = "content_category_policies"
+
+    category_slug: Mapped[str] = mapped_column(Text, primary_key=True)
+    validity_hours: Mapped[int | None] = mapped_column(Integer)
+    expiry_mode: Mapped[str] = mapped_column(Text, default="time")
+    min_quality: Mapped[float] = mapped_column(Float, default=0.5)
+    evergreen_allowed: Mapped[bool] = mapped_column(Boolean, default=False)
+    min_inventory: Mapped[int] = mapped_column(Integer, default=6)
+    target_inventory: Mapped[int] = mapped_column(Integer, default=12)
+    max_inventory: Mapped[int] = mapped_column(Integer, default=24)
+    generation_batch_size: Mapped[int] = mapped_column(Integer, default=4)
+    category_priority: Mapped[float] = mapped_column(Float, default=1)
+    cooldown_hours: Mapped[int] = mapped_column(Integer, default=4)
+    freshness_hours: Mapped[int | None] = mapped_column(Integer)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GenerationRun(Base):
+    __tablename__ = "generation_runs"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    status: Mapped[str] = mapped_column(Text, default="running")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    candidates: Mapped[int] = mapped_column(Integer, default=0)
+    published: Mapped[int] = mapped_column(Integer, default=0)
+    rejected: Mapped[int] = mapped_column(Integer, default=0)
+    notes: Mapped[str | None] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(Text)
+    language: Mapped[str | None] = mapped_column(Text)
+    trigger_reason: Mapped[str | None] = mapped_column(Text)
+    estimated_cost_usd: Mapped[float | None] = mapped_column(Float)
+    model_calls: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ContentTopic(Base):
+    __tablename__ = "content_topics"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    topic_key: Mapped[str] = mapped_column(Text, unique=True)
+    topic_name: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(Text)
+    source_type: Mapped[str] = mapped_column(Text)
+    source_reference: Mapped[str | None] = mapped_column(Text)
+    source_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    discovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    topic_status: Mapped[str] = mapped_column(Text, default="DISCOVERED")
+    freshness_score: Mapped[float] = mapped_column(Float, default=0)
+    relevance_score: Mapped[float] = mapped_column(Float, default=0)
+    content_class: Mapped[str] = mapped_column(Text, default="opinion")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ContentTopicHistory(Base):
+    __tablename__ = "content_topic_history"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    topic_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("content_topics.id", ondelete="CASCADE"))
+    source_reference: Mapped[str | None] = mapped_column(Text)
+    headline: Mapped[str] = mapped_column(Text)
+    source_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GenerationRejection(Base):
+    __tablename__ = "generation_rejections"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    generation_run_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("generation_runs.id", ondelete="SET NULL")
+    )
+    category: Mapped[str | None] = mapped_column(Text)
+    language: Mapped[str | None] = mapped_column(Text)
+    prompt: Mapped[str | None] = mapped_column(Text)
+    stage: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    quality_score: Mapped[float | None] = mapped_column(Float)
+    details: Mapped[dict | None] = mapped_column(JSONB)
+    payload: Mapped[dict | None] = mapped_column(JSONB)
+    review_status: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ContentItemExposure(Base):
+    __tablename__ = "content_item_exposures"
+    __table_args__ = (
+        CheckConstraint(
+            "(user_id IS NULL) <> (guest_session_id IS NULL)",
+            name="content_item_exposures_one_actor",
+        ),
+        Index(
+            "content_item_exposures_user_uidx",
+            "content_item_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("user_id IS NOT NULL"),
+        ),
+        Index(
+            "content_item_exposures_guest_uidx",
+            "content_item_id",
+            "guest_session_id",
+            unique=True,
+            postgresql_where=text("guest_session_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    content_item_id: Mapped[str] = mapped_column(Text, ForeignKey("content_items.id", ondelete="CASCADE"))
+    content_concept_id: Mapped[str | None] = mapped_column(Text)
+    game_key: Mapped[str | None] = mapped_column(Text)
+    user_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
+    guest_session_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("guest_sessions.id", ondelete="CASCADE")
+    )
+    exposure_status: Mapped[str] = mapped_column(Text, default="SEEN")
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

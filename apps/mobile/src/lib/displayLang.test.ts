@@ -11,6 +11,7 @@ describe("displayCopy", () => {
   it("keeps Hindi and drops Latin halves in Hindi mode", () => {
     assert.equal(displayCopy("एक्साइटेड!", "hi"), "एक्साइटेड!");
     assert.equal(displayCopy("Excited! / एक्साइटेड!", "hi"), "एक्साइटेड!");
+    assert.equal(displayCopy("क्या आपको 'King' का ट्रेलर पसंद आया?", "hi"), "क्या आपको 'King' का ट्रेलर पसंद आया?");
   });
 
   it("never falls back to the other language", () => {

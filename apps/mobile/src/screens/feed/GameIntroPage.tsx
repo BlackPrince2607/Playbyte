@@ -17,7 +17,7 @@ import { fill } from "../../i18n/strings";
 import { capture } from "../../lib/analytics";
 import { createChallenge } from "../../lib/challenges";
 import { lineHeightFor } from "../../lib/promptSize";
-import { colors, radius, spacing } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { feedCard, type } from "../../theme/typography";
 
 const TAG_EMOJI: Record<string, string> = {
@@ -141,8 +141,6 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
 
   return (
     <View style={[styles.page, { height }]}>
-      <LinearGradient colors={["rgba(255,77,141,0.12)", "transparent", colors.background]} style={StyleSheet.absoluteFill} />
-      <View style={styles.glowOrb} />
       <Animated.View
         entering={isActive && !prefersReducedMotion() ? FadeInDown.duration(280) : undefined}
         style={styles.card}
@@ -225,10 +223,10 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
             <Text style={styles.editorialBadgeText}>{item.title.slice(0, 1).toUpperCase()}</Text>
           </View>
           <View style={styles.editorialCopy}>
-            <Text style={[styles.editorialTitle, { fontFamily: ui.bodyBold }]} numberOfLines={1}>
+            <Text style={[styles.editorialTitle, { fontFamily: ui.display }]} numberOfLines={1}>
               {item.title}
             </Text>
-            <Text style={[styles.editorialSubtitle, { fontFamily: ui.bodyMedium }]} numberOfLines={1}>
+            <Text style={[styles.editorialSubtitle, { fontFamily: ui.displaySemiBold }]} numberOfLines={1}>
               {tag}
             </Text>
           </View>
@@ -250,25 +248,16 @@ export function GameIntroPage({ item: raw, height, onStart, onChallengeStart, on
 
 const styles = StyleSheet.create({
   page: {
-    backgroundColor: colors.background,
+    backgroundColor: feedSpec.screen,
     paddingHorizontal: spacing.margin,
     paddingTop: 100,
     justifyContent: "center",
   },
-  glowOrb: {
-    position: "absolute",
-    top: 80,
-    right: -40,
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    backgroundColor: "rgba(198,255,61,0.12)",
-  },
   card: {
-    backgroundColor: colors.card,
-    borderRadius: 28,
+    backgroundColor: feedSpec.card,
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: "rgba(42, 27, 78, 0.9)",
+    borderColor: feedSpec.cardBorder,
     paddingHorizontal: 24,
     paddingVertical: 28,
     gap: spacing.sm,
@@ -329,8 +318,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: colors.lime,
   },
-  editorialBadgeText: { color: colors.background, fontSize: 16, fontWeight: "700" },
+  editorialBadgeText: { color: feedSpec.screen, fontSize: 16, fontWeight: "700" },
   editorialCopy: { flex: 1, minWidth: 0, gap: 2 },
-  editorialTitle: { color: colors.paper, ...feedCard.editorialTitle, fontWeight: "700" },
-  editorialSubtitle: { color: "rgba(255,255,255,0.6)", ...feedCard.editorialSubtitle },
+  editorialTitle: { color: feedSpec.text, ...feedCard.editorialTitle },
+  editorialSubtitle: { color: feedSpec.muted, ...feedCard.editorialSubtitle },
 });

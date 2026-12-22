@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
+import { AuthGate } from "@/components/cms/AuthGate";
 import "./globals.css";
 
 const spaceGrotesk = Space_Grotesk({
@@ -21,8 +22,8 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "MAJA CMS",
-  description: "Editorial tools for Maja moments",
+  title: "MAJA Editorial CMS",
+  description: "Internal content review, quality monitoring and editorial audits",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -31,7 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body
         className={`${spaceGrotesk.variable} ${inter.variable} ${jetbrains.variable} min-h-screen antialiased`}
       >
-        {children}
+        <AuthGate>{children}</AuthGate>
       </body>
     </html>
   );

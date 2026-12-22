@@ -51,7 +51,7 @@ import { shareAppInvite } from "../../lib/shareInvite";
 import { useLanguage } from "../../context/LanguageContext";
 import { fill } from "../../i18n/strings";
 import { BattleResultScreen } from "../battle/BattleResultScreen";
-import { colors, radius, spacing } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 
 type Props = {
@@ -1237,7 +1237,7 @@ function IconButton({
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.background },
+  wrap: { flex: 1, backgroundColor: feedSpec.screen },
   inner: { paddingHorizontal: spacing.margin, paddingBottom: spacing.xl },
   center: {
     flex: 1,

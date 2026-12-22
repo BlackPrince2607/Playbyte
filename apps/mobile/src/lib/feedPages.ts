@@ -1,9 +1,13 @@
 import type { FeedItem, FeedMoment } from "../api";
 
-const baseKey = (item: FeedItem) => (item.type === "moment" ? `m:${item.id}` : `g:${item.key}`);
+const baseKey = (item: FeedItem) =>
+  item.type === "moment" ? `m:${item.id}` : item.type === "feed_break" ? `b:${item.id}` : `g:${item.key}`;
 
 /** How many items back a moment must be before it may show again; the server loops through moments forever. */
 export const MOMENT_REPEAT_GAP = 20;
+
+/** Matches the server fresh window: cards that started in the last day are current live trends. */
+export const FEED_FRESH_MS = 24 * 3600_000;
 
 /** Cards kept loaded ahead of the viewer; a feed page takes a few swipes to arrive, so fetching starts this early. */
 export const FEED_PREFETCH_AHEAD = 8;
@@ -11,13 +15,29 @@ export const FEED_PREFETCH_AHEAD = 8;
 /** Matches the server fill_page cycle: trivia → game → poll → repeat. */
 const MIX_CYCLE = ["quiz", "game", "poll"] as const;
 
-function isQuizMoment(item: FeedMoment): boolean {
+function isQuizMoment(item: FeedItem): boolean {
+  if (item.type !== "moment") return false;
   if (item.scoringMode === "correct_option") return true;
   return item.tags?.some((t) => t.slug === "quiz" || t.slug === "trivia") ?? false;
 }
 
+function isPlayedMoment(item: FeedItem): boolean {
+  return item.type === "moment" && Boolean(item.myOptionId || item.feedTier === "played");
+}
+
+/** Unplayed card from the current live-trend window. */
+export function isCurrentUnplayed(item: FeedItem, now = Date.now()): boolean {
+  if (item.type !== "moment" || isPlayedMoment(item)) return false;
+  if (item.feedTier === "backlog") return false;
+  if (item.feedTier === "fresh") return true;
+  if (!item.startsAt) return item.feedTier !== "seen";
+  const starts = Date.parse(item.startsAt);
+  return Number.isFinite(starts) && now - starts <= FEED_FRESH_MS;
+}
+
 function feedSlot(item: FeedItem): (typeof MIX_CYCLE)[number] {
   if (item.type === "mini_game") return "game";
+  if (item.type === "feed_break") return "poll";
   if (isQuizMoment(item)) return "quiz";
   return "poll";
 }
@@ -71,21 +91,59 @@ export function remixFeedCadence(
 }
 
 /**
- * Push polls/quizzes the viewer already answered to the end so reopen / cache paint
- * leads with fresh cards, then re-mix the unanswered head so trivia/games stay early.
+ * Lead with current live cards the viewer has not seen, then ones they saw but skipped.
+ * Older unplayed cards follow, and already-played cards stay last.
  */
 export function prioritizeUnansweredFeed(
   items: FeedItem[],
   startSlot: (typeof MIX_CYCLE)[number] = "quiz",
 ): FeedItem[] {
-  const head: FeedItem[] = [];
+  void startSlot;
+  const unseen: FeedItem[] = [];
+  const seen: FeedItem[] = [];
   const answered: FeedItem[] = [];
+  const seenIds = new Set<string>();
   for (const item of items) {
-    if (item.type === "moment" && item.myOptionId) answered.push(item);
-    else head.push(item);
+    if (item.type === "feed_break") continue;
+    if (item.type === "mini_game") {
+      unseen.push(item);
+      continue;
+    }
+    if (item.type !== "moment" || seenIds.has(item.id)) continue;
+    seenIds.add(item.id);
+    if (isPlayedMoment(item)) {
+      if (!isQuizMoment(item)) answered.push(item);
+      continue;
+    }
+    if (item.feedTier === "seen") seen.push(item);
+    else unseen.push(item);
   }
-  if (!answered.length) return remixFeedCadence(items, startSlot);
-  return [...remixFeedCadence(head, startSlot), ...answered];
+  return [...unseen, ...seen, ...answered];
+}
+
+/**
+ * Place the caught-up tick after every unplayed moment, including older backlog
+ * and skipped cards, and before cards the viewer already played.
+ * `hasMore` means another page can still load, so the feed is not exhausted.
+ */
+export function insertCaughtUpBreak(items: FeedItem[], hasMore = false): FeedItem[] {
+  const cleaned = items.filter((item) => item.type !== "feed_break");
+  if (hasMore) return cleaned;
+  let lastUnplayed = -1;
+  let sawMoment = false;
+  cleaned.forEach((item, index) => {
+    if (item.type !== "moment") return;
+    sawMoment = true;
+    if (!isPlayedMoment(item)) lastUnplayed = index;
+  });
+  if (!sawMoment) return cleaned;
+  if (lastUnplayed === cleaned.length - 1) return cleaned;
+  const at = lastUnplayed + 1;
+  // Keep games that directly follow the last unplayed moment ahead of the marker.
+  let end = at;
+  while (end < cleaned.length && cleaned[end]?.type === "mini_game") end += 1;
+  if (end >= cleaned.length) return cleaned;
+  return [...cleaned.slice(0, end), { type: "feed_break", id: "caught-up" }, ...cleaned.slice(end)];
 }
 
 /**
@@ -99,7 +157,7 @@ export function alignFeedPage(current: FeedItem[], page: FeedItem[]): FeedItem[]
 /** Appends the next feed page: moments shown within the last few items are skipped, and a game never follows itself. */
 export function appendFeedPage(current: FeedItem[], page: FeedItem[]): FeedItem[] {
   const seenMoments = new Set(
-    current.slice(-MOMENT_REPEAT_GAP).flatMap((i) => (i.type === "moment" ? [i.id] : [])),
+    current.flatMap((i) => (i.type === "moment" ? [i.id] : [])),
   );
   const added: FeedItem[] = [];
   let last = current[current.length - 1];
@@ -113,20 +171,26 @@ export function appendFeedPage(current: FeedItem[], page: FeedItem[]): FeedItem[
   return added.length ? [...current, ...added] : current;
 }
 
+/** Reposition the caught-up marker only if the viewer hasn't reached it yet. */
+export function updateCaughtUpBreak(items: FeedItem[], viewerIndex: number, hasMore = false): FeedItem[] {
+  const marker = items.findIndex((item) => item.type === "feed_break");
+  if (marker >= 0 && marker <= viewerIndex) return items;
+  const updated = insertCaughtUpBreak(items, hasMore);
+  // Inserting a marker into the visited prefix would change the visible card's index.
+  return updated.findIndex((item) => item.type === "feed_break") <= viewerIndex ? items : updated;
+}
+
 /**
- * Soft refresh: keep the in-progress feed and stitch the new page onto the end so fresh
- * questions appear after a swipe or two. Returns null when the server has no moments but
- * the viewer still does — never collapse an active feed to games-only.
- * If the viewer is already stuck on games-only (stale cache / empty pool) and the server
- * has moments again, replace with that page instead of burying polls behind a games pile.
+ * Keep the visible card and the history behind it, including mounted game keys.
+ * Put newly arrived cards after it; leave a usable tail in place if nothing new arrived.
  */
-export function continueFeedRefresh(current: FeedItem[], page: FeedItem[]): FeedItem[] | null {
-  if (!current.length) return null;
-  const pageHasMoments = page.some((i) => i.type === "moment");
-  const currentHasMoments = current.some((i) => i.type === "moment");
-  if (!pageHasMoments && currentHasMoments) return null;
-  if (!currentHasMoments && pageHasMoments) return page;
-  return appendFeedPage(current, page);
+export function continueFeedRefresh(current: FeedItem[], page: FeedItem[], viewerIndex: number): FeedItem[] {
+  if (!current.length) return insertCaughtUpBreak(page);
+  const end = Math.min(current.length, Math.max(0, viewerIndex) + 1);
+  const prefix = current.slice(0, end);
+  const next = appendFeedPage(prefix, page);
+  if (!next.slice(end).some((item) => item.type === "moment")) return current;
+  return updateCaughtUpBreak(next, end - 1);
 }
 
 /** List keys that stay stable as pages are appended, even though games repeat across pages. */

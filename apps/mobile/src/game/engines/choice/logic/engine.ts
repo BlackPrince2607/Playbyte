@@ -193,7 +193,8 @@ export function createChoiceEngine(spec: ChoiceEngineSpec): GameEngine<ChoiceSta
       const items = selectItems(ctx.content, { types: ["choice_pair"], categories: categoriesFor(ctx.def) });
       let pairs = items.map(pairFromItem).filter((p): p is ChoicePair => p !== null);
       if (v.mode === "predict") pairs = pairs.map((p) => ({ ...p, difficulty: splitDifficulty(p.split) }));
-      const pool = samplePreferFresh(pairs, ctx.avoidIds ?? [], rng, poolCap);
+      // Retain seen pairs so an exhausted history can still start a round.
+      const pool = samplePreferFresh(pairs, ctx.avoidIds ?? [], rng, poolCap, true);
       const total = Math.min(rounds(ctx.def), Math.max(1, pool.length));
       return {
         v: 1,

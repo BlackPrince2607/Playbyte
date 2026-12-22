@@ -161,15 +161,24 @@ export type FeedMoment = {
   cardType: string;
   prompt: string;
   promptImageUrl?: string | null;
+  promptVideoUrl?: string | null;
   scoringMode?: string;
   tags?: ContentTag[];
   category: { slug: string; name: string } | null;
   status?: string;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  feedTier?: "fresh" | "backlog" | "seen" | "played" | null;
   options: FeedMomentOption[];
   myOptionId: string | null;
   result: CrowdSnapshot | null;
   friends?: { displayName: string; avatarKey: string | null; optionId: string }[];
   engagement?: MomentEngagement;
+};
+
+export type FeedBreak = {
+  type: "feed_break";
+  id: "caught-up";
 };
 
 export type MomentEngagement = { likes: number; shares: number; comments: number; likedByMe: boolean };
@@ -195,7 +204,7 @@ export type FeedGame = {
   engagement?: MomentEngagement;
 };
 
-export type FeedItem = FeedMoment | FeedGame;
+export type FeedItem = FeedMoment | FeedGame | FeedBreak;
 
 export type RespondResult = {
   responseId: string;

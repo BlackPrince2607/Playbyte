@@ -30,6 +30,8 @@ type Props = {
   momentId?: string;
   /** Mini-game thread. When set, comments load from the game endpoints. */
   gameKey?: string;
+  /** Stable analytics id for a feed moment, such as trivia, quiz, or poll. */
+  analyticsGameId?: string;
   visible: boolean;
   onClose: () => void;
   isSignedIn: boolean;
@@ -40,7 +42,8 @@ type Props = {
 const errorText = (e: unknown, fallback: string) =>
   isApiError(e) ? e.userMessage : e instanceof Error ? e.message : fallback;
 
-export function CommentsSheet({ momentId = "", gameKey, visible, onClose, isSignedIn, onSignIn, onTotalChange }: Props) {
+export function CommentsSheet({ momentId = "", gameKey, analyticsGameId, visible, onClose, isSignedIn, onSignIn, onTotalChange }: Props) {
+  const commentGameId = gameKey ?? analyticsGameId ?? "moment";
   const mounted = useMountedRef();
   const insets = useSafeAreaInsets();
   const [comments, setComments] = useState<MomentComment[]>([]);
@@ -138,7 +141,7 @@ export function CommentsSheet({ momentId = "", gameKey, visible, onClose, isSign
       setDraft("");
       capture("moment_comment_posted", {
         moment_id: gameKey ? null : momentId,
-        game_id: gameKey ?? null,
+        game_id: commentGameId,
         comment_id: res.comment.id,
       });
     } catch (e) {
@@ -162,7 +165,7 @@ export function CommentsSheet({ momentId = "", gameKey, visible, onClose, isSign
             applyTotal(res.total);
             capture("moment_comment_deleted", {
               moment_id: gameKey ? null : momentId,
-        game_id: gameKey ?? null,
+        game_id: commentGameId,
               comment_id: c.id,
             });
           } catch (e) {
@@ -184,7 +187,7 @@ export function CommentsSheet({ momentId = "", gameKey, visible, onClose, isSign
             await reportComment(c.id);
             capture("moment_comment_reported", {
               moment_id: gameKey ? null : momentId,
-        game_id: gameKey ?? null,
+        game_id: commentGameId,
               comment_id: c.id,
             });
             Alert.alert("Thanks", "We'll take a look.");

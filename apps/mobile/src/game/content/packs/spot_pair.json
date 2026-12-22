@@ -1145,6 +1145,550 @@
         ]
       },
       "status": "approved"
+    },
+    {
+      "id": "spot.shapes.bedroom_1",
+      "type": "spot_pair",
+      "categories": [
+        "shapes"
+      ],
+      "difficulty": 0.8,
+      "popularity": 0.5,
+      "media": [
+        {
+          "kind": "image",
+          "url": "asset:spot/shapes_bedroom_1_left",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture A"
+        },
+        {
+          "kind": "image",
+          "url": "asset:spot/shapes_bedroom_1_right",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture B"
+        }
+      ],
+      "attributes": {
+        "title": "Bedroom",
+        "aspect": 0.625,
+        "leftUrl": "asset:spot/shapes_bedroom_1_left",
+        "rightUrl": "asset:spot/shapes_bedroom_1_right",
+        "diffs": [
+          {
+            "id": "d1",
+            "kind": "missing",
+            "x": 0.1569,
+            "y": 0.175,
+            "hw": 0.0664,
+            "hh": 0.0582
+          },
+          {
+            "id": "d2",
+            "kind": "color",
+            "x": 0.8831,
+            "y": 0.5463,
+            "hw": 0.0714,
+            "hh": 0.055
+          },
+          {
+            "id": "d3",
+            "kind": "color",
+            "x": 0.6231,
+            "y": 0.57,
+            "hw": 0.0651,
+            "hh": 0.055
+          },
+          {
+            "id": "d4",
+            "kind": "color",
+            "x": 0.5869,
+            "y": 0.4194,
+            "hw": 0.055,
+            "hh": 0.055
+          }
+        ]
+      },
+      "status": "approved"
+    },
+    {
+      "id": "spot.shapes.studio_1",
+      "type": "spot_pair",
+      "categories": [
+        "shapes"
+      ],
+      "difficulty": 0.95,
+      "popularity": 0.4,
+      "media": [
+        {
+          "kind": "image",
+          "url": "asset:spot/shapes_studio_1_left",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture A"
+        },
+        {
+          "kind": "image",
+          "url": "asset:spot/shapes_studio_1_right",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture B"
+        }
+      ],
+      "attributes": {
+        "title": "Art studio",
+        "aspect": 0.625,
+        "leftUrl": "asset:spot/shapes_studio_1_left",
+        "rightUrl": "asset:spot/shapes_studio_1_right",
+        "diffs": [
+          {
+            "id": "d1",
+            "kind": "color",
+            "x": 0.3113,
+            "y": 0.1119,
+            "hw": 0.0783,
+            "hh": 0.0676
+          },
+          {
+            "id": "d2",
+            "kind": "color",
+            "x": 0.23,
+            "y": 0.3425,
+            "hw": 0.055,
+            "hh": 0.0582
+          },
+          {
+            "id": "d3",
+            "kind": "color",
+            "x": 0.1225,
+            "y": 0.1294,
+            "hw": 0.0683,
+            "hh": 0.0551
+          },
+          {
+            "id": "d4",
+            "kind": "color",
+            "x": 0.7431,
+            "y": 0.5637,
+            "hw": 0.055,
+            "hh": 0.0582
+          },
+          {
+            "id": "d5",
+            "kind": "color",
+            "x": 0.8969,
+            "y": 0.4044,
+            "hw": 0.055,
+            "hh": 0.055
+          }
+        ]
+      },
+      "status": "approved"
+    },
+    {
+      "id": "spot.city.harbor_1",
+      "type": "spot_pair",
+      "categories": [
+        "city"
+      ],
+      "difficulty": 0.8,
+      "popularity": 0.5,
+      "media": [
+        {
+          "kind": "image",
+          "url": "asset:spot/city_harbor_1_left",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture A"
+        },
+        {
+          "kind": "image",
+          "url": "asset:spot/city_harbor_1_right",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture B"
+        }
+      ],
+      "attributes": {
+        "title": "Harbor",
+        "aspect": 0.625,
+        "leftUrl": "asset:spot/city_harbor_1_left",
+        "rightUrl": "asset:spot/city_harbor_1_right",
+        "diffs": [
+          {
+            "id": "d1",
+            "kind": "color",
+            "x": 0.46,
+            "y": 0.3325,
+            "hw": 0.0658,
+            "hh": 0.0995
+          },
+          {
+            "id": "d2",
+            "kind": "color",
+            "x": 0.775,
+            "y": 0.4244,
+            "hw": 0.055,
+            "hh": 0.0551
+          },
+          {
+            "id": "d3",
+            "kind": "color",
+            "x": 0.85,
+            "y": 0.1775,
+            "hw": 0.057,
+            "hh": 0.055
+          },
+          {
+            "id": "d4",
+            "kind": "color",
+            "x": 0.3625,
+            "y": 0.57,
+            "hw": 0.055,
+            "hh": 0.055
+          }
+        ]
+      },
+      "status": "approved"
+    },
+    {
+      "id": "spot.city.plaza_1",
+      "type": "spot_pair",
+      "categories": [
+        "city"
+      ],
+      "difficulty": 0.95,
+      "popularity": 0.4,
+      "media": [
+        {
+          "kind": "image",
+          "url": "asset:spot/city_plaza_1_left",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture A"
+        },
+        {
+          "kind": "image",
+          "url": "asset:spot/city_plaza_1_right",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture B"
+        }
+      ],
+      "attributes": {
+        "title": "City plaza",
+        "aspect": 0.625,
+        "leftUrl": "asset:spot/city_plaza_1_left",
+        "rightUrl": "asset:spot/city_plaza_1_right",
+        "diffs": [
+          {
+            "id": "d1",
+            "kind": "color",
+            "x": 0.8738,
+            "y": 0.3844,
+            "hw": 0.0995,
+            "hh": 0.0626
+          },
+          {
+            "id": "d2",
+            "kind": "color",
+            "x": 0.1931,
+            "y": 0.0725,
+            "hw": 0.0739,
+            "hh": 0.062
+          },
+          {
+            "id": "d3",
+            "kind": "color",
+            "x": 0.1456,
+            "y": 0.3306,
+            "hw": 0.0751,
+            "hh": 0.055
+          },
+          {
+            "id": "d4",
+            "kind": "missing",
+            "x": 0.055,
+            "y": 0.1713,
+            "hw": 0.055,
+            "hh": 0.055
+          }
+        ]
+      },
+      "status": "approved"
+    },
+    {
+      "id": "spot.garden.pond_1",
+      "type": "spot_pair",
+      "categories": [
+        "garden"
+      ],
+      "difficulty": 0.8,
+      "popularity": 0.5,
+      "media": [
+        {
+          "kind": "image",
+          "url": "asset:spot/garden_pond_1_left",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture A"
+        },
+        {
+          "kind": "image",
+          "url": "asset:spot/garden_pond_1_right",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture B"
+        }
+      ],
+      "attributes": {
+        "title": "Garden pond",
+        "aspect": 0.625,
+        "leftUrl": "asset:spot/garden_pond_1_left",
+        "rightUrl": "asset:spot/garden_pond_1_right",
+        "diffs": [
+          {
+            "id": "d1",
+            "kind": "color",
+            "x": 0.7438,
+            "y": 0.0725,
+            "hw": 0.0732,
+            "hh": 0.062
+          },
+          {
+            "id": "d2",
+            "kind": "color",
+            "x": 0.3588,
+            "y": 0.3756,
+            "hw": 0.0732,
+            "hh": 0.0564
+          },
+          {
+            "id": "d3",
+            "kind": "color",
+            "x": 0.535,
+            "y": 0.3031,
+            "hw": 0.0832,
+            "hh": 0.055
+          },
+          {
+            "id": "d4",
+            "kind": "color",
+            "x": 0.735,
+            "y": 0.5244,
+            "hw": 0.0582,
+            "hh": 0.055
+          },
+          {
+            "id": "d5",
+            "kind": "color",
+            "x": 0.4225,
+            "y": 0.5125,
+            "hw": 0.057,
+            "hh": 0.055
+          }
+        ]
+      },
+      "status": "approved"
+    },
+    {
+      "id": "spot.garden.veggie_1",
+      "type": "spot_pair",
+      "categories": [
+        "garden"
+      ],
+      "difficulty": 0.95,
+      "popularity": 0.4,
+      "media": [
+        {
+          "kind": "image",
+          "url": "asset:spot/garden_veggie_1_left",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture A"
+        },
+        {
+          "kind": "image",
+          "url": "asset:spot/garden_veggie_1_right",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture B"
+        }
+      ],
+      "attributes": {
+        "title": "Vegetable garden",
+        "aspect": 0.625,
+        "leftUrl": "asset:spot/garden_veggie_1_left",
+        "rightUrl": "asset:spot/garden_veggie_1_right",
+        "diffs": [
+          {
+            "id": "d1",
+            "kind": "color",
+            "x": 0.8931,
+            "y": 0.075,
+            "hw": 0.0751,
+            "hh": 0.0683
+          },
+          {
+            "id": "d2",
+            "kind": "color",
+            "x": 0.6981,
+            "y": 0.365,
+            "hw": 0.0651,
+            "hh": 0.0683
+          },
+          {
+            "id": "d3",
+            "kind": "color",
+            "x": 0.1437,
+            "y": 0.0656,
+            "hw": 0.0732,
+            "hh": 0.0626
+          },
+          {
+            "id": "d4",
+            "kind": "color",
+            "x": 0.6994,
+            "y": 0.1719,
+            "hw": 0.0564,
+            "hh": 0.0564
+          }
+        ]
+      },
+      "status": "approved"
+    },
+    {
+      "id": "spot.space.rocket_1",
+      "type": "spot_pair",
+      "categories": [
+        "space"
+      ],
+      "difficulty": 0.8,
+      "popularity": 0.5,
+      "media": [
+        {
+          "kind": "image",
+          "url": "asset:spot/space_rocket_1_left",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture A"
+        },
+        {
+          "kind": "image",
+          "url": "asset:spot/space_rocket_1_right",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture B"
+        }
+      ],
+      "attributes": {
+        "title": "Rocket launch",
+        "aspect": 0.625,
+        "leftUrl": "asset:spot/space_rocket_1_left",
+        "rightUrl": "asset:spot/space_rocket_1_right",
+        "diffs": [
+          {
+            "id": "d1",
+            "kind": "missing",
+            "x": 0.7806,
+            "y": 0.2462,
+            "hw": 0.0601,
+            "hh": 0.055
+          },
+          {
+            "id": "d2",
+            "kind": "missing",
+            "x": 0.4906,
+            "y": 0.2744,
+            "hw": 0.0576,
+            "hh": 0.055
+          },
+          {
+            "id": "d3",
+            "kind": "missing",
+            "x": 0.6212,
+            "y": 0.275,
+            "hw": 0.057,
+            "hh": 0.055
+          },
+          {
+            "id": "d4",
+            "kind": "color",
+            "x": 0.1344,
+            "y": 0.4306,
+            "hw": 0.0589,
+            "hh": 0.055
+          },
+          {
+            "id": "d5",
+            "kind": "color",
+            "x": 0.0994,
+            "y": 0.0744,
+            "hw": 0.055,
+            "hh": 0.055
+          }
+        ]
+      },
+      "status": "approved"
+    },
+    {
+      "id": "spot.space.moon_1",
+      "type": "spot_pair",
+      "categories": [
+        "space"
+      ],
+      "difficulty": 0.95,
+      "popularity": 0.4,
+      "media": [
+        {
+          "kind": "image",
+          "url": "asset:spot/space_moon_1_left",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture A"
+        },
+        {
+          "kind": "image",
+          "url": "asset:spot/space_moon_1_right",
+          "w": 800,
+          "h": 500,
+          "alt": "Picture B"
+        }
+      ],
+      "attributes": {
+        "title": "Moon base",
+        "aspect": 0.625,
+        "leftUrl": "asset:spot/space_moon_1_left",
+        "rightUrl": "asset:spot/space_moon_1_right",
+        "diffs": [
+          {
+            "id": "d1",
+            "kind": "color",
+            "x": 0.8087,
+            "y": 0.1056,
+            "hw": 0.0595,
+            "hh": 0.0576
+          },
+          {
+            "id": "d2",
+            "kind": "color",
+            "x": 0.925,
+            "y": 0.4462,
+            "hw": 0.055,
+            "hh": 0.055
+          },
+          {
+            "id": "d3",
+            "kind": "color",
+            "x": 0.1625,
+            "y": 0.4431,
+            "hw": 0.055,
+            "hh": 0.055
+          }
+        ]
+      },
+      "status": "approved"
     }
   ]
 }

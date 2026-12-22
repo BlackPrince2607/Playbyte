@@ -26,7 +26,7 @@ import type {
 } from "./types";
 
 export const QUIZ_DIMENSIONS: (DimensionSpec & { key: keyof QuizParams })[] = [
-  { key: "optionCount", label: "Answer options", easy: 3, hard: 5 },
+  { key: "optionCount", label: "Answer options", easy: 4, hard: 4 },
   { key: "similarity", label: "Distractor similarity", easy: 0.15, hard: 0.85 },
   { key: "targetDifficulty", label: "Item difficulty", easy: 0.15, hard: 0.85 },
   { key: "timeLimitMs", label: "Time per question (ms)", easy: 15_000, hard: 7_000 },
@@ -66,8 +66,10 @@ export function defaultToPool(item: ContentItem): PoolItem | null {
 /** Standard question: the item's clues, its answer plus generated distractors, shuffled. */
 export function defaultBuild(prompt: string) {
   return ({ item, pool, params, rng }: BuildContext): QuizQuestion | null => {
-    const wrong = pickDistractors(item, pool, Math.max(1, params.optionCount - 1), params.similarity, rng);
-    if (!wrong.length) return null;
+    // Multiple-choice trivia always offers exactly four options.
+    const optionCount = 4;
+    const wrong = pickDistractors(item, pool, optionCount - 1, params.similarity, rng);
+    if (wrong.length !== optionCount - 1) return null;
     return {
       id: item.id,
       prompt,
@@ -167,7 +169,10 @@ export function createQuizEngine(spec: QuizEngineSpec): GameEngine<QuizState, Qu
         const items = selectItems(ctx.content, { types: s.types, categories: categoriesFor(ctx.def, s) });
         const toPool = s.toPool ?? defaultToPool;
         const mapped = items.map(toPool).filter((p): p is PoolItem => p !== null);
-        pool = samplePreferFresh(mapped, ctx.avoidIds ?? [], rng, poolCap);
+        // Keep seen items in the pool. They stay available as answer options, and as
+        // questions once every unseen item has been played. Dropping them left small
+        // packs (Cricket in Emoji has 12) unable to build a question.
+        pool = samplePreferFresh(mapped, ctx.avoidIds ?? [], rng, poolCap, true);
       }
       const total = s.procedural ? rounds(ctx.def) : Math.min(rounds(ctx.def), Math.max(1, pool.length));
       const used = s.procedural ? [] : seedUsedFromRecent(pool.map((p) => p.id), ctx.avoidIds ?? [], total);
@@ -209,7 +214,7 @@ export function createQuizEngine(spec: QuizEngineSpec): GameEngine<QuizState, Qu
       } else {
         const build = strategy.build ?? defaultBuild(strategy.prompt);
         const tried = new Set(used);
-        for (let attempt = 0; attempt < 12 && !q; attempt++) {
+        for (let attempt = 0; attempt < Math.max(12, s.pool.length) && !q; attempt++) {
           const item = pickItem(s.pool, tried, params.targetDifficulty, rng);
           if (!item) break;
           tried.add(item.id);

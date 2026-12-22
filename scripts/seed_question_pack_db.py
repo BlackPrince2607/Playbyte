@@ -119,8 +119,16 @@ async def seed(pack_path: Path, *, go_live: bool, dry_run: bool) -> int:
             if m["type"] == "pulse" and not (2 <= len(opts) <= 4):
                 raise SystemExit(f"Pulse needs 2–4 options: {m['prompt']}")
             if scoring == "correct_option":
+                from app.modules.content.factual import factual_issue
+
+                factual_problem = factual_issue(m["prompt"], opts, knowledge=True)
+                if factual_problem:
+                    print(f"SKIP (factual) {m['categorySlug']}: {factual_problem} — {m['prompt'][:60]}")
+                    continue
                 if sum(1 for o in opts if o["isCorrect"]) != 1:
                     raise SystemExit(f"Quiz needs one correct option: {m['prompt']}")
+                if len(opts) != 4:
+                    raise SystemExit(f"Trivia and quiz need exactly 4 options: {m['prompt']}")
 
             if dry_run:
                 print(f"[dry-run] {m['categorySlug']}: {m['prompt']}")
@@ -134,13 +142,27 @@ async def seed(pack_path: Path, *, go_live: bool, dry_run: bool) -> int:
                 print(f"SKIP (already live) {m['categorySlug']}: {m['prompt'][:60]}")
                 continue
 
+            from app.modules.content.verification import publication_block, verify_moment
+
+            verification = verify_moment(
+                m["prompt"],
+                opts,
+                scoring_mode=scoring,
+                tags=tag_slugs,
+                evidence=m.get("evidence"),
+                claimed_status=m.get("verificationStatus"),
+            )
+            verification_block = publication_block(verification)
+            if go_live and verification_block:
+                print(f"HOLD (verification) {m['categorySlug']}: {verification_block} — {m['prompt'][:60]}")
             row = Moment(
                 type=m["type"],
                 category_id=cat.id,
                 prompt=m["prompt"],
                 scoring_mode=scoring,
                 restricted_topic=m.get("restrictedTopic", "none"),
-                status="live" if go_live else "draft",
+                status="live" if go_live and not verification_block else "draft",
+                quality_details={"verification": verification.to_dict(), "verificationStatus": verification.status},
                 starts_at=starts,
                 ends_at=ends,
             )

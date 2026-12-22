@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     admin,
+    admin_cms,
     app_config,
     catalog,
     challenges,
@@ -34,6 +35,7 @@ api_router.include_router(matches.router)
 api_router.include_router(leaderboards.router)
 api_router.include_router(reports.router)
 api_router.include_router(admin.router)
+api_router.include_router(admin_cms.router)
 api_router.include_router(catalog.router)
 api_router.include_router(content.router)
 api_router.include_router(events.router)

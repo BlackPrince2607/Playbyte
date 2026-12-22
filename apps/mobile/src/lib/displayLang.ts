@@ -6,6 +6,7 @@ const DEVANAGARI_G = /[\u0900-\u097F]+/g;
 const ARABIC_G = /[\u0600-\u06FF]+/g;
 const MULTI_SPACE = /\s{2,}/g;
 const HAS_LATIN = /[A-Za-z0-9]/;
+const QUOTED = /["'‘’“”]([^"'‘’“”]{1,48})["'‘’“”]/g;
 
 /** True if the string contains Devanagari (Hindi script). */
 export function hasDevanagari(text: string): boolean {
@@ -36,7 +37,15 @@ export function displayCopy(text: string | null | undefined, lang: AppLang): str
     }
     // Drop Latin-only bilingual halves like "Excited! / एक्साइटेड".
     cleaned = cleaned.replace(/\s*[|/·]+\s*/g, " ");
+    const quoted: string[] = [];
+    cleaned = cleaned.replace(QUOTED, (chunk) => {
+      quoted.push(chunk);
+      return ` ⟦${quoted.length - 1}⟧ `;
+    });
     cleaned = cleaned.replace(/(?:^|\s)[A-Za-z][A-Za-z0-9''!?.%&-]{0,40}(?=\s|$)/g, " ");
+    quoted.forEach((chunk, i) => {
+      cleaned = cleaned.replace(`⟦${i}⟧`, chunk);
+    });
     cleaned = tidy(cleaned);
     return hasDevanagari(cleaned) ? cleaned : "";
   }

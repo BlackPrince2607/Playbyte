@@ -1,7 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { CrowdSnapshot, FeedItem, FeedMoment } from "../api";
 
-const KEY = "maja_local_responses";
+const keyFor = (ownerId: string) => `maja_local_responses:${ownerId}`;
+let pendingWrite = Promise.resolve();
+
+/** A definitive 4xx must undo an optimistic pick instead of replaying it on every refresh. */
+export function canQueueMomentVote(status?: number): boolean {
+  return status === undefined || status === 0 || status === 408 || status === 429 || status >= 500;
+}
 
 /** Bump the chosen option so poll % bars update before the server round-trip. */
 export function scoreLocalVote(moment: FeedMoment, optionId: string): FeedMoment {
@@ -38,9 +44,9 @@ export function withLocalAnswers(items: FeedItem[], answers: Record<string, stri
   });
 }
 
-export async function getLocalResponses(): Promise<Record<string, string>> {
+export async function getLocalResponses(ownerId: string): Promise<Record<string, string>> {
   try {
-    const raw = await AsyncStorage.getItem(KEY);
+    const raw = await AsyncStorage.getItem(keyFor(ownerId));
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const out: Record<string, string> = {};
@@ -53,16 +59,24 @@ export async function getLocalResponses(): Promise<Record<string, string>> {
   }
 }
 
-export async function saveLocalResponse(momentId: string, optionId: string): Promise<void> {
-  const current = await getLocalResponses();
-  if (current[momentId] === optionId) return;
-  current[momentId] = optionId;
-  await AsyncStorage.setItem(KEY, JSON.stringify(current));
+export function saveLocalResponse(ownerId: string, momentId: string, optionId: string): Promise<void> {
+  const write = pendingWrite.then(async () => {
+    const current = await getLocalResponses(ownerId);
+    if (current[momentId] === optionId) return;
+    current[momentId] = optionId;
+    await AsyncStorage.setItem(keyFor(ownerId), JSON.stringify(current));
+  });
+  pendingWrite = write.catch(() => {});
+  return write;
 }
 
-export async function removeLocalResponse(momentId: string): Promise<void> {
-  const current = await getLocalResponses();
-  if (!(momentId in current)) return;
-  delete current[momentId];
-  await AsyncStorage.setItem(KEY, JSON.stringify(current));
+export function discardLocalResponse(ownerId: string, momentId: string, optionId: string): Promise<void> {
+  const write = pendingWrite.then(async () => {
+    const current = await getLocalResponses(ownerId);
+    if (current[momentId] !== optionId) return;
+    delete current[momentId];
+    await AsyncStorage.setItem(keyFor(ownerId), JSON.stringify(current));
+  });
+  pendingWrite = write.catch(() => {});
+  return write;
 }

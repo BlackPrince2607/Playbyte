@@ -1,14 +1,17 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { LinearGradient } from "expo-linear-gradient";
 import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { FeedGame } from "../../api";
+import { api, FeedGame, isApiError } from "../../api";
+import { HintCoinsModal, HintConfirmModal } from "../../components/HintCoinModals";
 import { GameFeedSocial } from "../../components/GameFeedSocial";
 import { TimerPill } from "../../components/MajaLogo";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { ScreenLoading } from "../../components/ScreenLoading";
+import { WalletSheet } from "../../components/WalletSheet";
+import { useApp } from "../../context/AppContext";
+import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
 import type { ContentBundle } from "../../game/content/types";
 import { missingContent } from "../../game/content/query";
@@ -27,25 +30,27 @@ import { gameBus, levelStore, newSessionId, recentIdsStore } from "../../game/pl
 import { SessionRunner } from "../../game/session/runner";
 import type { CompletedPlay } from "../../game/session/types";
 import { feedback } from "../../game/ui/feedback";
-import { Confetti, FlashOverlay, usePop } from "../../game/ui/motion";
+import { Confetti, usePop } from "../../game/ui/motion";
 import type { EngineModule } from "../../game/ui/types";
 import { useEngineTicks } from "../../game/ui/useEngineTicks";
+import type { Hint } from "../../game/core/types";
+import { localizeChrome } from "../../i18n/chrome";
 import { localizeGame } from "../../i18n/games";
 import { fill } from "../../i18n/strings";
 import { capture, gamePlayProps } from "../../lib/analytics";
+import { hintCoinCost } from "../../lib/economy";
+import { FEED_CHROME, feedContentTop } from "../../lib/feedLayout";
+import { feedHintChipLabel } from "../../lib/feedHelp";
 import { inlineFeedSeed } from "../../lib/feedPages";
+import { feedGameInstructions } from "../../lib/feedInstructions";
 import { markEngineHowToSeen } from "../../lib/howtoStorage";
-import { colors, radius, spacing } from "../../theme/colors";
+import { spendHint } from "../../lib/walletApi";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { feedCard, type } from "../../theme/typography";
 import { completionHandoffPlan } from "./completionHandoff";
+import { GameBlurbHowTo } from "./GameBlurbHowTo";
 
 export { isInlineFeedGame } from "../../game/inlineFeed";
-
-/** Clears absolute FeedTopBar (avatar row ~40 + padding). */
-const FEED_TOP_CLEARANCE = 56;
-
-/** Soft-start the count-up clock after landing; scroll stays free until first input. */
-const AUTO_TIMER_MS = 2500;
 
 /** @deprecated Prefer `isInlineFeedGame` — kept for FeedScreen import stability. */
 export const isInlineGuessGame = isInlineFeedGame;
@@ -54,6 +59,10 @@ type Props = {
   item: FeedGame;
   height: number;
   isActive: boolean;
+  /** False while the feed is mid-swipe so a stray touch cannot start the round. */
+  inputEnabled?: boolean;
+  /** Current scroll guard, checked when the player acts. */
+  inputOpen?: () => boolean;
   /** Stable FlatList key for this occurrence (`g:flag`, `g:flag:1`, …). */
   cardKey: string;
   /** Replace-only feed epoch — swipe-away must not mint a new preview seed. */
@@ -87,6 +96,8 @@ export function GuessFeedPage({
   item: raw,
   height,
   isActive,
+  inputEnabled = true,
+  inputOpen,
   cardKey,
   feedRevision,
   onComplete,
@@ -127,7 +138,11 @@ export function GuessFeedPage({
   useEffect(() => {
     if (isActive) {
       const prev = bootRef.current;
-      if (prev.phase === "ready" && prev.clock.paused) prev.clock.resume();
+      // Preview time must not advance the session clock. Resume only a session that already started.
+      if (prev.phase === "ready" && prev.clock.paused) {
+        const status = prev.runner.getSnapshot().status;
+        if (status === "playing" || status === "roundOver") prev.clock.resume();
+      }
       return;
     }
     const prev = bootRef.current;
@@ -142,6 +157,8 @@ export function GuessFeedPage({
     }
 
     const live = status === "playing" || status === "roundOver" || status === "paused";
+    // A card that is off screen must not keep running its round clock.
+    if (live) prev.clock.pause();
     const timer = setTimeout(() => {
       const latest = bootRef.current;
       if (latest.phase !== "ready") return;
@@ -164,8 +181,7 @@ export function GuessFeedPage({
   }, [isActive, raw.key]);
 
   useEffect(() => {
-    if (!isActive) return;
-
+    // Mounted neighbour cards load before they scroll into view, so a swipe does not reveal a loader.
     const prev = bootRef.current;
     if (
       prev.phase === "ready" &&
@@ -265,10 +281,7 @@ export function GuessFeedPage({
   }, [isActive, raw.key]);
 
   return (
-    <View style={[styles.page, { height, paddingTop: insets.top + FEED_TOP_CLEARANCE }]}>
-      <LinearGradient colors={["rgba(255,77,141,0.10)", "transparent", colors.background]} style={StyleSheet.absoluteFill} />
-      <View style={styles.glow} />
-
+    <View style={[styles.page, { height, paddingTop: feedContentTop(insets.top) }]}>
       <View style={styles.card}>
         {boot.phase === "loading" || boot.phase === "idle" ? (
           <ScreenLoading label={t("loadingGame")} style={{ flex: 1, backgroundColor: "transparent" }} />
@@ -286,12 +299,18 @@ export function GuessFeedPage({
         ) : null}
         {boot.phase === "ready" ? (
           <ActiveGuess
+            key={boot.runner.sessionId}
             boot={boot}
             gameKey={raw.key}
+            title={item.title}
+            blurb={item.blurb}
             isActive={isActive}
+            inputEnabled={inputEnabled}
+            inputOpen={inputOpen}
             onComplete={onComplete}
             onRestart={restartPreview}
             onPlayingChange={onPlayingChange}
+            onSignIn={onSignIn}
             onElapsedSec={setElapsedSec}
             onCommitted={() => {
               committedRef.current = true;
@@ -305,13 +324,17 @@ export function GuessFeedPage({
       <View style={styles.editorial}>
         <View style={styles.editorialLeft}>
           <View style={styles.editorialBadge}>
-            <Text style={styles.editorialBadgeText}>{item.title.slice(0, 1).toUpperCase()}</Text>
+            {tag === "MUSIC" ? (
+              <Ionicons name="musical-notes" size={20} color={feedSpec.screen} />
+            ) : (
+              <Text style={styles.editorialBadgeText}>{item.title.slice(0, 1).toUpperCase()}</Text>
+            )}
           </View>
           <View style={styles.editorialCopy}>
-            <Text style={[styles.editorialTitle, { fontFamily: ui.bodyBold }]} numberOfLines={1}>
+            <Text style={[styles.editorialTitle, { fontFamily: ui.display }]} numberOfLines={1}>
               {item.title}
             </Text>
-            <Text style={[styles.editorialSubtitle, { fontFamily: ui.bodyMedium }]} numberOfLines={1}>
+            <Text style={[styles.editorialSubtitle, { fontFamily: ui.displaySemiBold }]} numberOfLines={1}>
               {tag}
             </Text>
           </View>
@@ -325,26 +348,37 @@ export function GuessFeedPage({
 function ActiveGuess({
   boot,
   gameKey,
+  title,
+  blurb,
   isActive,
+  inputEnabled,
+  inputOpen,
   onComplete,
   onRestart,
   onPlayingChange,
   onElapsedSec,
   onCommitted,
+  onSignIn,
 }: {
   boot: ReadyBoot;
   gameKey: string;
+  title: string;
+  blurb: string;
   isActive: boolean;
+  inputEnabled: boolean;
+  inputOpen?: () => boolean;
   onComplete?: (play: CompletedPlay) => void;
   onRestart: () => void;
   onPlayingChange?: (playing: boolean) => void;
   onElapsedSec?: (sec: number) => void;
   onCommitted?: () => void;
+  onSignIn?: () => void;
 }) {
-  const { t, fonts: ui } = useLanguage();
+  const { t, language, fonts: ui } = useLanguage();
+  const { isSignedIn } = useAuth();
+  const { wallet, applyWallet } = useApp();
   const { runner, clock, mod, definition, content } = boot;
   const EngineView = mod.View;
-  const HowTo = mod.HowTo;
   const quiet = !!mod.quietOutcomes;
   const snap = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
   const scorePop = usePop(snap.score);
@@ -357,6 +391,11 @@ function ActiveGuess({
   /** First real input — lock feed + mark committed play. Soft timer alone does not lock. */
   const [engaged, setEngaged] = useState(false);
   const [howToOpen, setHowToOpen] = useState(false);
+  const [pendingHint, setPendingHint] = useState<Hint | null>(null);
+  const [hintBusy, setHintBusy] = useState(false);
+  const [coinError, setCoinError] = useState<{ hint: Hint; cost: number } | null>(null);
+  const [shopOpen, setShopOpen] = useState(false);
+  const hintKey = useRef<string | null>(null);
   const now = useCallback(() => clock.now(), [clock]);
 
   const sessionLive =
@@ -366,7 +405,7 @@ function ActiveGuess({
     snap.status === "completed";
   // Keep the feed locked through "completed" until the result handoff fires — unlocking
   // earlier re-rendered the parent and used to clear the onComplete timeout.
-  const lockFeed = engaged && sessionLive;
+  const lockFeed = engaged && sessionLive && !snap.error;
 
   useEffect(() => {
     startedRef.current = false;
@@ -415,16 +454,17 @@ function ActiveGuess({
     [runner],
   );
 
-  // Land → after a beat, start the count-up clock. Scroll stays free until first input.
-  useEffect(() => {
-    if (!isActive || snap.status !== "ready") return;
-    const id = setTimeout(() => beginClock("auto"), AUTO_TIMER_MS);
-    return () => clearTimeout(id);
-  }, [isActive, snap.status, boot.sessionKey, beginClock]);
+  const holdPreview =
+    definition.engine === "tap" ||
+    definition.engine === "tap_dont_tap" ||
+    definition.engine === "lane_dash";
+  const reactionStart = definition.engine === "tap" && definition.variation === "reaction";
+  // Every inline session waits for the first input, so time spent viewing the card is not play time.
+  const previewWaiting = !engaged;
 
   // Drive bottom TimerPill from session clock (0 → more). Ranking uses the same durationMs.
   useEffect(() => {
-    if (!isActive || snap.status === "ready" || snap.status === "abandoned") {
+    if (!isActive || snap.status === "ready" || snap.status === "abandoned" || previewWaiting) {
       onElapsedSec?.(0);
       return;
     }
@@ -432,32 +472,86 @@ function ActiveGuess({
     push();
     const id = setInterval(push, 250);
     return () => clearInterval(id);
-  }, [isActive, snap.status, clock, onElapsedSec, boot.sessionKey]);
-
-  const holdPreview =
-    (definition.engine === "tap" && definition.variation !== "reaction") ||
-    definition.engine === "tap_dont_tap" ||
-    definition.engine === "lane_dash";
+  }, [isActive, snap.status, clock, onElapsedSec, boot.sessionKey, previewWaiting]);
 
   const dispatch = useCallback(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (action: any) => {
+      if ((!inputEnabled || (inputOpen && !inputOpen())) && !engaged) return { accepted: false as const, reason: "feed-scroll" };
+      const startingReaction = reactionStart && !engaged && runner.getSnapshot().status === "ready";
       beginClock("input");
       if (holdPreview && !engaged) runner.rebaseToNow();
       if (!engaged) setEngaged(true);
+      // The tap that starts Reaction begins the wait for green; it is not a reaction response.
+      if (startingReaction) return { accepted: true as const };
       return runner.dispatch(action);
     },
-    [runner, beginClock, engaged, holdPreview],
+    [runner, beginClock, engaged, holdPreview, inputEnabled, inputOpen, reactionStart],
   );
 
   const requestHint = useCallback(
     (id: string) => {
-      beginClock("input");
-      if (!engaged) setEngaged(true);
-      runner.useHint(id);
+      if ((!inputEnabled || (inputOpen && !inputOpen())) && !engaged) return;
+      const hint = runner.getSnapshot().hints.find((h) => h.id === id);
+      if (!hint) return;
+      if (!isSignedIn) {
+        onSignIn?.();
+        return;
+      }
+      const cost = hintCoinCost(definition.engine, id);
+      if (cost != null && wallet && wallet.balance < cost) {
+        setCoinError({ hint, cost });
+        return;
+      }
+      setPendingHint(hint);
     },
-    [runner, beginClock, engaged],
+    [runner, inputEnabled, inputOpen, engaged, isSignedIn, onSignIn, definition.engine, wallet],
   );
+
+  const confirmHint = useCallback(async () => {
+    if (!pendingHint || hintBusy) return;
+    const id = pendingHint.id;
+    setHintBusy(true);
+    beginClock("input");
+    if (!engaged) setEngaged(true);
+    const key = hintKey.current ?? `${runner.sessionId}:${id}:${Date.now()}`;
+    hintKey.current = key;
+    try {
+      const available = runner.getSnapshot();
+      if (available.status === "ready") beginClock("input");
+      const live = runner.getSnapshot();
+      if (live.status !== "playing" || !live.hints.some((h) => h.id === id)) {
+        setPendingHint(null);
+        return;
+      }
+      const res = await spendHint(definition.engine, id, key);
+      hintKey.current = null;
+      applyWallet(res);
+      const applied = runner.useHint(id);
+      if (!applied.accepted && __DEV__) console.warn("[hint] charged but not applied", applied.reason);
+      capture("hint_unlocked", {
+        game_id: gameKey,
+        coin_cost: res.coinsSpent,
+        balance_after: res.balance,
+      });
+      if (res.coinsSpent > 0) {
+        capture("coin_spent", { amount: res.coinsSpent, reason: "hint", item_id: id });
+      }
+      setPendingHint(null);
+    } catch (e) {
+      const refused = isApiError(e) && (e.code === "insufficient_coins" || e.status === 422);
+      if (refused) hintKey.current = null;
+      if (isApiError(e) && e.code === "insufficient_coins") {
+        const cost = hintCoinCost(definition.engine, id) ?? 0;
+        setPendingHint(null);
+        setCoinError({ hint: pendingHint, cost });
+      }
+    } finally {
+      setHintBusy(false);
+    }
+  }, [pendingHint, hintBusy, beginClock, engaged, runner, definition.engine, applyWallet, gameKey]);
+
+  const instructionBody = feedGameInstructions(blurb, t("playInstructionsTip"));
 
   const openInstructions = useCallback(() => {
     capture("game_instructions_opened", {
@@ -465,12 +559,8 @@ function ActiveGuess({
       game_type: definition.engine,
       source: "guess_feed",
     });
-    if (HowTo) {
-      setHowToOpen(true);
-      return;
-    }
-    Alert.alert(t("instructions"), t("playInstructionsTip"));
-  }, [HowTo, t, definition.engine, gameKey]);
+    setHowToOpen(true);
+  }, [definition.engine, gameKey]);
 
   const dismissHowTo = useCallback(() => {
     setHowToOpen(false);
@@ -484,7 +574,7 @@ function ActiveGuess({
   // Only engines that declare tickMs (e.g. memory flip unlock). No deadline-driven auto-timeout.
   const tickMs = mod.engine.meta.tickMs ?? 0;
   const tick = useCallback(() => runner.tick(), [runner]);
-  const ticking = !!isActive && snap.status === "playing" && !!tickMs && !(holdPreview && !engaged);
+  const ticking = isActive && !snap.error && snap.status === "playing" && !!tickMs && !previewWaiting;
   useEngineTicks(ticking, tickMs, tick);
 
   useEffect(() => {
@@ -513,6 +603,10 @@ function ActiveGuess({
       const seen = usedIdsFromState(snap.state);
       if (seen.length) {
         void recentIdsStore.record(definition.engine, definition.variation, seen).catch(() => {});
+        void api("/v1/content/exposures", {
+          method: "POST",
+          body: JSON.stringify({ itemIds: seen, gameKey, status: "COMPLETED" }),
+        }).catch(() => {});
       }
     }
     const r = snap.result;
@@ -539,6 +633,8 @@ function ActiveGuess({
   }, [snap.status]);
 
   const leave = useCallback(() => {
+    // Keep the finished card alive until the delayed result handoff.
+    if (runner.getSnapshot().status === "completed") return;
     capture("game_abandoned", {
       game_id: gameKey,
       elapsed_seconds: Math.round(runner.durationMs / 1000),
@@ -547,6 +643,20 @@ function ActiveGuess({
     onRestart();
   }, [runner, gameKey, onRestart]);
 
+  if (snap.error) {
+    return (
+      <View style={styles.errorBox}>
+        <Text style={[type.bodyLg, { color: colors.paper, textAlign: "center", fontFamily: ui.bodyBold }]}>
+          {t("somethingWrong")}
+        </Text>
+        <Text style={[type.bodySm, { color: colors.lilac, textAlign: "center", fontFamily: ui.body }]}>
+          {t("gameStopped")}
+        </Text>
+        <PrimaryButton label={t("retry")} onPress={leave} style={{ marginTop: spacing.md }} />
+      </View>
+    );
+  }
+
   const total = snap.totalRounds;
   const showRound = total == null || total > 1;
   const roundLabel = total
@@ -554,32 +664,38 @@ function ActiveGuess({
     : fill(t("roundOnly"), { round: Math.max(1, snap.round) });
   // Round/streak chrome is independent of the soft timer — show as soon as the card is mounted.
   const showHudChrome = snap.status !== "abandoned";
+  const hintsOpen = snap.status === "ready" || snap.status === "playing";
+  const playInput = inputEnabled || engaged;
 
   return (
     <View style={styles.playRoot}>
       <View style={styles.hud}>
         {showHudChrome && showRound ? (
-          <Text style={[type.micro, { color: colors.lilac, fontFamily: ui.bodyMedium }]}>{roundLabel}</Text>
+          <View style={styles.progressPill}>
+            <Text style={[styles.progressText, { fontFamily: ui.displaySemiBold }]} numberOfLines={1}>
+              {roundLabel.replace("/", " / ")}
+            </Text>
+          </View>
         ) : (
           <View style={styles.hudSpacer} />
         )}
         <View style={styles.hudRight}>
-          <Animated.Text style={[type.statsSm, scorePop, { color: colors.lime, fontFamily: ui.bodyBold }]}>
-            {snap.score}
-          </Animated.Text>
+          <Text style={[styles.scoreLabel, { fontFamily: ui.bodyMedium }]}>{t("statScore")}</Text>
+          <Animated.Text style={[styles.scoreValue, scorePop, { fontFamily: ui.bodyBold }]}>{snap.score}</Animated.Text>
           <Pressable
             onPress={leave}
+            disabled={snap.status === "completed"}
             accessibilityRole="button"
             accessibilityLabel={t("leaveTrivia")}
             hitSlop={10}
-            style={({ pressed }) => [styles.leaveBtn, pressed && { opacity: 0.85 }]}
+            style={({ pressed }) => [styles.leaveBtn, engaged && styles.leaveBtnPlaying, pressed && { opacity: 0.85 }]}
           >
-            <Ionicons name="close" size={16} color={colors.pinkSoft} />
+            <Ionicons name="close" size={16} color="rgba(245,240,255,0.72)" />
           </Pressable>
         </View>
       </View>
 
-      <View style={styles.playfield}>
+      <View style={styles.playfield} pointerEvents={playInput ? "auto" : "none"}>
         <InlinePlayErrorBoundary onReset={onRestart} title={t("couldntStart")} retryLabel={t("retry")}>
           <EngineView
             snapshot={snap}
@@ -591,40 +707,100 @@ function ActiveGuess({
             content={content}
             resolveAsset={resolveAsset}
             compact
-            allowReadyAnswer
+            hideHints
+            allowReadyAnswer={playInput}
             previewFrozen={holdPreview && !engaged}
+            yieldFeedScroll={!engaged}
           />
         </InlinePlayErrorBoundary>
       </View>
 
       {snap.status === "completed" ? null : (
-        <View style={styles.helpRow}>
+        <View style={styles.helpRow} pointerEvents={playInput ? "auto" : "none"}>
+          {hintsOpen
+            ? snap.hints.map((hint) => (
+                <FeedHintChip
+                  key={hint.id}
+                  hint={hint}
+                  label={localizeChrome(feedHintChipLabel(hint.id, hint.label), language)}
+                  fontFamily={ui.displayMedium}
+                  onPress={() => requestHint(hint.id)}
+                />
+              ))
+            : null}
           <Pressable
             onPress={openInstructions}
             accessibilityRole="button"
-            accessibilityLabel={t("instructions")}
+            accessibilityLabel={t("rulesChip")}
             hitSlop={8}
             style={({ pressed }) => [styles.helpChip, pressed && { opacity: 0.85 }]}
           >
-            <Ionicons name="book-outline" size={14} color={colors.paper} />
-            <Text style={[type.micro, { color: colors.paper, fontFamily: ui.bodyMedium }]}>{t("instructions")}</Text>
+            <Ionicons name="help-circle-outline" size={14} color={feedSpec.lavender} />
+            <Text style={[styles.helpLabel, { fontFamily: ui.displayMedium }]} numberOfLines={1}>
+              {t("rulesChip")}
+            </Text>
           </Pressable>
         </View>
       )}
 
-      {quiet ? null : (
-        <FlashOverlay seq={snap.lastOutcome?.seq} color={snap.lastOutcome?.correct ? colors.lime : colors.pink} />
-      )}
       <Confetti active={snap.status === "completed"} />
 
-      {HowTo ? (
-        <Modal visible={howToOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={dismissHowTo}>
-          <View style={{ flex: 1, backgroundColor: colors.background }}>
-            <HowTo onDone={dismissHowTo} />
-          </View>
-        </Modal>
-      ) : null}
+      <GameBlurbHowTo
+        visible={howToOpen}
+        title={title}
+        blurb={instructionBody}
+        extra={snap.hints.length ? t("hintRulesLine") : undefined}
+        onDone={dismissHowTo}
+      />
+      <HintConfirmModal
+        hint={pendingHint}
+        engine={definition.engine}
+        busy={hintBusy}
+        onCancel={() => setPendingHint(null)}
+        onConfirm={() => void confirmHint()}
+      />
+      <HintCoinsModal
+        error={coinError}
+        balance={wallet?.balance ?? 0}
+        onCancel={() => setCoinError(null)}
+        onEarn={() => {
+          setCoinError(null);
+          setShopOpen(true);
+        }}
+      />
+      <WalletSheet visible={shopOpen} onClose={() => setShopOpen(false)} onSignIn={onSignIn} />
     </View>
+  );
+}
+
+function hintIcon(id: string): "cut-outline" | "bulb-outline" {
+  return id === "fifty" ? "cut-outline" : "bulb-outline";
+}
+
+function FeedHintChip({
+  hint,
+  label,
+  fontFamily,
+  onPress,
+}: {
+  hint: Hint;
+  label: string;
+  fontFamily: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={8}
+      style={({ pressed }) => [styles.helpChip, pressed && { opacity: 0.85 }]}
+    >
+      <Ionicons name={hintIcon(hint.id)} size={14} color={feedSpec.lavender} />
+      <Text style={[styles.helpLabel, { fontFamily }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -662,29 +838,20 @@ class InlinePlayErrorBoundary extends Component<
 
 const styles = StyleSheet.create({
   page: {
-    backgroundColor: colors.background,
-    paddingHorizontal: spacing.margin,
-    paddingBottom: spacing.sm,
-  },
-  glow: {
-    position: "absolute",
-    top: 72,
-    right: -36,
-    width: 160,
-    height: 160,
-    borderRadius: 80,
-    backgroundColor: "rgba(255,77,141,0.1)",
+    backgroundColor: feedSpec.screen,
+    paddingHorizontal: FEED_CHROME.pagePadH,
+    paddingBottom: FEED_CHROME.pagePadBottom,
   },
   card: {
     flex: 1,
     minHeight: 0,
-    backgroundColor: colors.card,
-    borderRadius: 28,
+    backgroundColor: feedSpec.card,
+    borderRadius: FEED_CHROME.cardRadius,
     borderWidth: 1,
-    borderColor: "rgba(42, 27, 78, 0.9)",
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 12,
+    borderColor: feedSpec.cardBorder,
+    paddingHorizontal: FEED_CHROME.cardPadH,
+    paddingTop: FEED_CHROME.cardPadTop,
+    paddingBottom: FEED_CHROME.cardPadBottom,
     overflow: "hidden",
   },
   editorial: {
@@ -692,7 +859,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.sm,
-    marginTop: 14,
+    marginTop: FEED_CHROME.editorialMarginTop,
   },
   editorialLeft: { flexDirection: "row", alignItems: "center", gap: 12, flex: 1, minWidth: 0 },
   editorialBadge: {
@@ -703,45 +870,69 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: colors.lime,
   },
-  editorialBadgeText: { color: colors.background, fontSize: 16, fontWeight: "700" },
+  editorialBadgeText: { color: feedSpec.screen, fontSize: 16, fontWeight: "700" },
   editorialCopy: { flex: 1, minWidth: 0, gap: 2 },
-  editorialTitle: { color: colors.paper, ...feedCard.editorialTitle, fontWeight: "700" },
-  editorialSubtitle: { color: "rgba(255,255,255,0.6)", ...feedCard.editorialSubtitle },
+  editorialTitle: { color: feedSpec.text, ...feedCard.editorialTitle },
+  editorialSubtitle: { color: feedSpec.muted, ...feedCard.editorialSubtitle },
   errorBox: { flex: 1, justifyContent: "center", gap: spacing.sm, paddingHorizontal: spacing.sm },
-  playRoot: { flex: 1, minHeight: 0 },
+  playRoot: { flex: 1, minHeight: 0, gap: FEED_CHROME.cardGap },
   hud: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
-    marginBottom: spacing.sm,
     minHeight: 32,
     paddingHorizontal: spacing.xs,
   },
+  hudLabel: { lineHeight: 14, includeFontPadding: false },
   hudRight: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: spacing.sm },
   hudSpacer: { width: 28 },
+  progressPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    backgroundColor: feedSpec.well,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.10)",
+  },
+  progressText: { color: feedSpec.lavender, ...feedCard.progress },
+  scoreLabel: { color: "rgba(255,255,255,0.50)", fontSize: 11, letterSpacing: 0.8, textTransform: "uppercase" },
+  scoreValue: { color: colors.lime, fontSize: 18, lineHeight: 22 },
   leaveBtn: {
-    width: 28,
-    height: 28,
+    width: 32,
+    height: 32,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.pill,
-    backgroundColor: "rgba(255,177,196,0.08)",
+    backgroundColor: "#342059",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.10)",
+  },
+  leaveBtnPlaying: {
+    backgroundColor: colors.pink,
+    borderColor: colors.pink,
   },
   helpRow: {
-    alignItems: "center",
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.xs,
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 8,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255,255,255,0.10)",
   },
   helpChip: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    justifyContent: "center",
+    gap: 4,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: radius.pill,
-    backgroundColor: "rgba(21,14,43,0.45)",
+    borderRadius: 9999,
+    backgroundColor: feedSpec.well,
     borderWidth: 1,
-    borderColor: "rgba(245,240,255,0.18)",
+    borderColor: feedSpec.helperBorder,
+    minWidth: 0,
   },
-  playfield: { flex: 1, minHeight: 0, overflow: "hidden" },
+  helpLabel: { color: feedSpec.lavender, ...feedCard.helper },
+  playfield: { flex: 1, minHeight: 0, overflow: "visible" },
 });

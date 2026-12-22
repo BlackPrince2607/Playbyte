@@ -12,6 +12,7 @@ import { useShake } from "../../../ui/motion";
 import { feedCanAct, type EngineViewProps } from "../../../ui/types";
 import { Cell, cellsOf, lineCells } from "../logic/grid";
 import type { WordSearchAction, WordSearchState } from "../logic/types";
+import { wordSearchBoardSide, wordSearchCellSize, wordSearchLetterSize } from "./boardSize";
 
 const FOUND_COLORS = ["rgba(198,255,61,0.45)", "rgba(255,77,141,0.45)", "rgba(127,219,255,0.45)", "rgba(255,216,77,0.5)", "rgba(178,141,255,0.5)"];
 const key = (r: number, c: number) => r * 100 + c;
@@ -21,6 +22,7 @@ function HintedCell({
   size,
   letter,
   fontSize,
+  fontFamily,
   bg,
   pending,
   pulse,
@@ -28,6 +30,7 @@ function HintedCell({
   size: number;
   letter: string;
   fontSize: number;
+  fontFamily: string;
   bg: string;
   pending: boolean;
   pulse: boolean;
@@ -47,7 +50,7 @@ function HintedCell({
         anim,
       ]}
     >
-      <Text style={[styles.letter, { fontSize }]}>{letter}</Text>
+      <Text style={[styles.letter, { fontSize, fontFamily }]}>{letter}</Text>
     </Animated.View>
   );
 }
@@ -76,15 +79,22 @@ export function WordSearchView({
   compact,
   hideHints,
   allowReadyAnswer,
+  yieldFeedScroll,
 }: EngineViewProps<WordSearchState, WordSearchAction>) {
-  const { t } = useLanguage();
+  const { t, fonts: ui } = useLanguage();
   const n = state.grid.length;
   const outerPad = compact ? 0 : spacing.margin;
-  const [containerWidth, setContainerWidth] = useState(0);
-  const onLayout = (e: LayoutChangeEvent) => setContainerWidth(e.nativeEvent.layout.width);
-  const usableWidth = Math.max(0, containerWidth - outerPad * 2);
-  const boardWidth = Math.min(usableWidth || (compact ? 400 : 480), compact ? 400 : 480);
-  const cell = n ? Math.max(1, Math.floor(boardWidth / n)) : 0;
+  const maxSide = compact ? 400 : 480;
+  const [boardBox, setBoardBox] = useState({ w: 0, h: 0 });
+  const onBoardLayout = (e: LayoutChangeEvent) => {
+    const w = e.nativeEvent.layout.width;
+    const h = e.nativeEvent.layout.height;
+    setBoardBox((prev) => (Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1 ? prev : { w, h }));
+  };
+  // Board slot sits inside the padded root, so its width is already usable.
+  const boardSide = wordSearchBoardSide(boardBox.w, boardBox.h, maxSide);
+  const cell = wordSearchCellSize(boardSide, n);
+  const letterSize = wordSearchLetterSize(cell);
   const [sel, setSelState] = useState<{ from: Cell; to: Cell } | null>(null);
   const [pending, setPendingState] = useState<Cell | null>(null);
   const startRef = useRef<Cell | null>(null);
@@ -157,6 +167,7 @@ export function WordSearchView({
   const selected = useMemo(() => new Set((sel ? (lineCells(sel.from, sel.to) ?? []) : []).map(([r, c]) => key(r, c))), [sel]);
 
   const cellAt = (x: number, y: number): Cell | null => {
+    if (!cell) return null;
     const r = Math.floor(y / cell);
     const c = Math.floor(x / cell);
     return r >= 0 && c >= 0 && r < n && c < n ? [r, c] : null;
@@ -206,8 +217,9 @@ export function WordSearchView({
   const pan = useMemo(
     () =>
       Gesture.Pan()
-        .minDistance(0)
+        .minDistance(yieldFeedScroll ? 10 : 0)
         .enabled(playing)
+        .failOffsetY(yieldFeedScroll ? [-18, 18] : [-10000, 10000])
         .onBegin((e) => handlers.current.begin(e.x, e.y))
         .onUpdate((e) => handlers.current.move(e.x, e.y))
         .onEnd(() => handlers.current.end())
@@ -218,7 +230,7 @@ export function WordSearchView({
         .runOnJS(true),
     // setSel only touches refs and state setters, which are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [playing],
+    [playing, yieldFeedScroll],
   );
 
   const doneWords = new Set(state.found.map((f) => f.word));
@@ -226,20 +238,26 @@ export function WordSearchView({
 
   return (
     <View
-      onLayout={onLayout}
       style={{
         flex: 1,
         alignItems: "center",
         paddingHorizontal: outerPad,
         gap: compact ? spacing.xs : spacing.md,
         minHeight: 0,
-        justifyContent: compact ? "center" : undefined,
       }}
     >
-      <Text style={[type.bodyLg, { color: colors.lilac }, compact && { fontSize: 15 }]} accessibilityRole="header">
-        Theme: <Text style={{ color: colors.paper, fontFamily: fonts.bodyBold }}>{state.theme}</Text>
+      <Text
+        style={[
+          type.bodyLg,
+          { color: colors.lilac, fontFamily: ui.body, textAlign: "center" },
+          compact && { fontSize: 15, lineHeight: 20 },
+        ]}
+        accessibilityRole="header"
+        numberOfLines={2}
+      >
+        Theme: <Text style={{ color: colors.paper, fontFamily: ui.bodyBold }}>{state.theme}</Text>
       </Text>
-      <View style={[styles.words, compact && styles.wordsCompact]}>
+      <View style={styles.words}>
         {wordList.map((p) => {
           const done = doneWords.has(p.word);
           const reveal = !state.hidden || done || state.roundOver;
@@ -252,7 +270,7 @@ export function WordSearchView({
                   type.metadata,
                   {
                     color: done ? colors.ink : colors.paper,
-                    fontFamily: fonts.bodyBold,
+                    fontFamily: ui.bodyBold,
                     textDecorationLine: done ? "line-through" : "none",
                     fontSize: compact ? 11 : undefined,
                   },
@@ -265,48 +283,53 @@ export function WordSearchView({
           );
         })}
       </View>
-      <GestureDetector gesture={pan}>
-        <Animated.View
-          style={[{ width: cell * n, height: cell * n }, styles.grid, shake]}
-          accessibilityLabel={`Letter grid, ${n} by ${n}. Drag across a word, or tap its first and last letters.`}
-        >
-          {state.grid.map((row, r) => (
-            <View key={r} style={{ flexDirection: "row" }}>
-              {Array.from(row).map((ch, c) => {
-                const k = key(r, c);
-                const bg = selected.has(k) ? "rgba(198,255,61,0.35)" : (found.get(k) ?? (missed.has(k) ? "rgba(255,77,141,0.25)" : "transparent"));
-                const isPending = !!(pending && pending[0] === r && pending[1] === c);
-                const isHinted = hintedStarts.has(k);
-                if (isHinted) {
-                  return (
-                    <HintedCell
-                      key={c}
-                      size={cell}
-                      letter={ch}
-                      fontSize={Math.max(14, cell * 0.5)}
-                      bg={bg}
-                      pending={isPending}
-                      pulse={freshHintKeys.has(k)}
-                    />
-                  );
-                }
-                return (
-                  <View
-                    key={c}
-                    style={[
-                      { width: cell, height: cell, backgroundColor: bg },
-                      styles.cell,
-                      isPending && { borderColor: colors.lime, borderWidth: 2 },
-                    ]}
-                  >
-                    <Text style={[styles.letter, { fontSize: Math.max(14, cell * 0.5) }]}>{ch}</Text>
-                  </View>
-                );
-              })}
-            </View>
-          ))}
-        </Animated.View>
-      </GestureDetector>
+      <View style={styles.boardSlot} onLayout={onBoardLayout}>
+        {cell > 0 ? (
+          <GestureDetector gesture={pan}>
+            <Animated.View
+              style={[{ width: cell * n, height: cell * n }, styles.grid, shake]}
+              accessibilityLabel={`Letter grid, ${n} by ${n}. Drag across a word, or tap its first and last letters.`}
+            >
+              {state.grid.map((row, r) => (
+                <View key={r} style={{ flexDirection: "row" }}>
+                  {Array.from(row).map((ch, c) => {
+                    const k = key(r, c);
+                    const bg = selected.has(k) ? "rgba(198,255,61,0.35)" : (found.get(k) ?? (missed.has(k) ? "rgba(255,77,141,0.25)" : "transparent"));
+                    const isPending = !!(pending && pending[0] === r && pending[1] === c);
+                    const isHinted = hintedStarts.has(k);
+                    if (isHinted) {
+                      return (
+                        <HintedCell
+                          key={c}
+                          size={cell}
+                          letter={ch}
+                          fontSize={letterSize}
+                          fontFamily={ui.bodyBold}
+                          bg={bg}
+                          pending={isPending}
+                          pulse={freshHintKeys.has(k)}
+                        />
+                      );
+                    }
+                    return (
+                      <View
+                        key={c}
+                        style={[
+                          { width: cell, height: cell, backgroundColor: bg },
+                          styles.cell,
+                          isPending && { borderColor: colors.lime, borderWidth: 2 },
+                        ]}
+                      >
+                        <Text style={[styles.letter, { fontSize: letterSize, fontFamily: ui.bodyBold }]}>{ch}</Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              ))}
+            </Animated.View>
+          </GestureDetector>
+        ) : null}
+      </View>
       {hideHints ? null : <HintBar hints={snapshot.hints} onHint={requestHint} />}
       {state.roundOver ? (
         <Text style={[type.bodyLg, { color: foundCount >= state.words.length ? colors.lime : colors.pink }]} accessibilityLiveRegion="polite">
@@ -323,8 +346,8 @@ const styles = StyleSheet.create({
   grid: { backgroundColor: colors.card, borderRadius: radius.md, overflow: "hidden", borderWidth: 1, borderColor: colors.line },
   cell: { alignItems: "center", justifyContent: "center", borderRadius: 6 },
   letter: { color: colors.paper, fontFamily: fonts.bodyBold },
-  words: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.xs },
-  wordsCompact: { maxHeight: 56, overflow: "hidden" },
+  words: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.xs, alignSelf: "stretch" },
+  boardSlot: { flex: 1, minHeight: 0, width: "100%", alignItems: "center", justifyContent: "center" },
   chip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.cardAlt },
   chipCompact: { paddingHorizontal: 8, paddingVertical: 4 },
   chipDone: { backgroundColor: colors.lime, borderColor: colors.lime },

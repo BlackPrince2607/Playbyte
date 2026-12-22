@@ -23,7 +23,7 @@
   "quiz": {
     "questionType": "which",
     "prompt": "Bookings opened on which day?",
-    "options": ["Thursday", "Monday", "Sunday"],
+    "options": ["Thursday", "Monday", "Sunday", "Wednesday"],
     "correct": "Thursday"
   }
 }

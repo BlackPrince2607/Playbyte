@@ -5,7 +5,7 @@ const INDIC = /[\u0900-\u0DFF]/;
 /** Scripts like Devanagari carry marks above and below the line, so they need extra line height to avoid clipping. */
 export function lineHeightFor(text: string, fontSize: number): number {
   // Latin 1.28 keeps wrapped display-bold lines from clipping under a tight card.
-  return Math.round(fontSize * (INDIC.test(text) ? 1.5 : 1.28));
+  return Math.round(fontSize * (INDIC.test(text) ? 1.5 : 1.375));
 }
 
 /** Lets `adjustsFontSizeToFit` shrink down to the locked floor, not stall at 85% of max. */

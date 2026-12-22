@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +17,6 @@ from scripts.content_gen.taxonomy import (  # noqa: E402
     FORMAT_THIS_OR_THAT,
     FORMAT_TRIVIA,
     KNOWLEDGE_FORMATS,
-    ONBOARDING_SLUGS,
     OPINION_FORMATS,
     QUIZ_ONLY_SLUGS,
     format_to_scoring_mode,
@@ -25,6 +24,9 @@ from scripts.content_gen.taxonomy import (  # noqa: E402
     formats_for,
     normalize_slug,
     types_for,
+)
+from scripts.content_gen.taxonomy import (
+    ONBOARDING_SLUGS as ONBOARDING_SLUGS,
 )
 
 MIN_LIVE = 8
@@ -71,6 +73,8 @@ _HINGLISH_LATIN_RE = re.compile(
 
 BRIEFS_DIR = Path(__file__).resolve().parent / "briefs"
 TRENDS_DIR = Path(__file__).resolve().parent / "trends"
+# India events are dated on the Asia/Kolkata calendar (UTC+05:30, no DST).
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def has_devanagari(text: str) -> bool:
@@ -138,6 +142,13 @@ class Card:
     event_date: str | None = None
     facts_used: list[str] = field(default_factory=list)
     prompt_hi: str | None = None
+    concept_key: str | None = None
+    source_reference: str | None = None
+    topic_name: str | None = None
+    content_class: str | None = None
+    quality_score: float | None = None
+    verification_status: str | None = None
+    evidence: list[dict[str, Any]] = field(default_factory=list)
 
     def option_labels(self) -> list[str]:
         return [str(o["label"]) for o in self.options]
@@ -390,137 +401,137 @@ POLLS: dict[str, tuple[Poll, ...]] = {
 
 QUIZZES: dict[str, tuple[Quiz, ...]] = {
     "boys-girls": (
-        _q("travel", "Aarav books nothing and takes the first bus toward the hills. Which travel vibe is that?", ("Spontaneous adventure — buy the ticket and go", "Planned itinerary — every hour booked", "Beach person — sunsets and slow days"), 0),
-        _q("fitness", "Meera lifts until the last set and skips the stretching mat. Which fitness vibe is that?", ("Heavy lifting — last set or it did not count", "Yoga and stretching — slow and steady", "Morning run — out the door before the city wakes"), 0),
-        _q("social", "Two friends, one table, home before midnight. Which social vibe is that?", ("Two close friends — one table is enough", "Big friend group — the more the louder", "Weekend party — stay out with the group"), 0),
-        _q("everyday", "The evening is a book, a quiet corner, and a hot cup. Which everyday vibe is that?", ("Books and coffee — a quiet corner", "Movies and popcorn — lights off", "Spend on experiences — the story is the point"), 0),
-        _q("work", "They quit the steady role to build a project that might fail. Which work vibe is that?", ("Risky dream project — build the thing", "Stable job — a clear ladder", "Work alone — headphones on"), 0),
-        _q("friendship", "A friend is upset, so they send a meme instead of a speech. Which friendship vibe is that?", ("Send a meme — say it without a speech", "Call them — hear the whole story", "Sort it out now — talk before you sleep"), 0),
+        _q("travel", "Aarav books nothing and takes the first bus toward the hills. Which travel vibe is that?", ("Spontaneous adventure — buy the ticket and go", "Planned itinerary — every hour booked", "Beach person — sunsets and slow days", "Staycation — a quiet weekend at home"), 0),
+        _q("fitness", "Meera lifts until the last set and skips the stretching mat. Which fitness vibe is that?", ("Heavy lifting — last set or it did not count", "Yoga and stretching — slow and steady", "Morning run — out the door before the city wakes", "Team sport — playing with a squad"), 0),
+        _q("social", "Two friends, one table, home before midnight. Which social vibe is that?", ("Two close friends — one table is enough", "Big friend group — the more the louder", "Weekend party — stay out with the group", "Solo night — time on your own"), 0),
+        _q("everyday", "The evening is a book, a quiet corner, and a hot cup. Which everyday vibe is that?", ("Books and coffee — a quiet corner", "Movies and popcorn — lights off", "Spend on experiences — the story is the point", "Night out — dinner and dancing"), 0),
+        _q("work", "They quit the steady role to build a project that might fail. Which work vibe is that?", ("Risky dream project — build the thing", "Stable job — a clear ladder", "Work alone — headphones on", "Creative freelance — projects of your own"), 0),
+        _q("friendship", "A friend is upset, so they send a meme instead of a speech. Which friendship vibe is that?", ("Send a meme — say it without a speech", "Call them — hear the whole story", "Sort it out now — talk before you sleep", "Give them space — check in later"), 0),
     ),
     "kpop": (
-        _q("concept", "A group returns in black outfits with a whisper chorus. Which concept is it?", ("Dark and cinematic — black outfits", "Fresh and bright — pastels, smile", "Title tracks — the big chorus only"), 0),
-        _q("playlist", "You skip the promoted single and loop the deep cuts. Which playlist habit is that?", ("B-sides — the songs they skip promoting", "Title tracks — the big chorus only", "Streaming party — refresh the view count"), 0),
-        _q("lightstick", "You know every fan chant and the colour of the official light. Which concert habit is that?", ("Lightstick up — you know every fan chant", "Phone away — you just want the live vocal", "Fancam loop — one member, all night"), 0),
-        _q("ost", "The songs written for a series are the…", ("Soundtrack", "Toss", "Headline"), 0),
-        _q("sub", "Translated lines on screen while you hear the original actors are…", ("Subtitles", "A derby", "A century"), 0),
+        _q("concept", "A group returns in black outfits with a whisper chorus. Which concept is it?", ("Dark and cinematic — black outfits", "Fresh and bright — pastels, smile", "Title tracks — the big chorus only", "Retro disco — bright suits and grooves"), 0),
+        _q("playlist", "You skip the promoted single and loop the deep cuts. Which playlist habit is that?", ("B-sides — the songs they skip promoting", "Title tracks — the big chorus only", "Streaming party — refresh the view count", "Covers — favourite songs by other artists"), 0),
+        _q("lightstick", "You know every fan chant and the colour of the official light. Which concert habit is that?", ("Lightstick up — you know every fan chant", "Phone away — you just want the live vocal", "Fancam loop — one member, all night", "Merch haul — collecting albums and goods"), 0),
+        _q("ost", "The songs written for a series are the…", ("Soundtrack", "Toss", "Headline", "Remix"), 0),
+        _q("sub", "Translated lines on screen while you hear the original actors are…", ("Subtitles", "A derby", "A century", "Dub"), 0),
     ),
     "football": (
-        _q("watch", "A sport uses a round ball and a goal, and outfield players may not handle the ball. Which sport is it?", ("Football", "Swimming", "Chess"), 0),
-        _q("derby", "Two local clubs play each other and the city splits. What is that match called?", ("A derby", "A friendly", "A trial"), 0),
+        _q("watch", "A sport uses a round ball and a goal, and outfield players may not handle the ball. Which sport is it?", ("Football", "Swimming", "Chess", "Cricket"), 0),
+        _q("derby", "Two local clubs play each other and the city splits. What is that match called?", ("A derby", "A friendly", "A trial", "A final"), 0),
     ),
     "cricket": (
-        _q("format", "A batter scores a hundred runs in one innings. What is that score called?", ("A century", "A duck", "A maiden"), 0),
-        _q("powerplay", "The fielding side is limited in how many fielders can be outside the circle at the start of a T20. What is that phase called?", ("The powerplay", "The death", "The toss"), 0),
+        _q("format", "A batter scores a hundred runs in one innings. What is that score called?", ("A century", "A duck", "A maiden", "A six"), 0),
+        _q("powerplay", "The fielding side is limited in how many fielders can be outside the circle at the start of a T20. What is that phase called?", ("The powerplay", "The death", "The toss", "The innings break"), 0),
     ),
     "bollywood": (
-        _q("interval", "The short break in the middle of a theatrical film in India is called the…", ("Interval", "Encore", "Overture"), 0),
-        _q("screen", "A film you leave the house to see on a large shared screen is a…", ("Theatre screening", "Dub", "Sequel"), 0),
-        _q("spoiler", "Telling the ending before someone has watched is a…", ("Spoiler", "Chorus", "Headline"), 0),
-        _q("rewatch", "Playing a film you have already finished is a…", ("Rewatch", "Debut", "Toss"), 0),
+        _q("interval", "The short break in the middle of a theatrical film in India is called the…", ("Interval", "Encore", "Overture", "Credits"), 0),
+        _q("screen", "A film you leave the house to see on a large shared screen is a…", ("Theatre screening", "Dub", "Sequel", "Premiere"), 0),
+        _q("spoiler", "Telling the ending before someone has watched is a…", ("Spoiler", "Chorus", "Headline", "Trailer"), 0),
+        _q("rewatch", "Playing a film you have already finished is a…", ("Rewatch", "Debut", "Toss", "Premiere"), 0),
     ),
     "music": (
-        _q("live", "A recording made in front of an audience, wrong notes included, is a…", ("Live album", "Studio album", "Playlist"), 0),
-        _q("playlist", "A short list of songs you queue on purpose is a…", ("Playlist", "Encore", "Ticket"), 0),
+        _q("live", "A recording made in front of an audience, wrong notes included, is a…", ("Live album", "Studio album", "Playlist", "Remix"), 0),
+        _q("playlist", "A short list of songs you queue on purpose is a…", ("Playlist", "Encore", "Ticket", "Album"), 0),
     ),
     "indian-foods": (
-        _q("chai", "Milk, tea, and spice simmered together is…", ("Chai", "Black coffee", "A smoothie"), 0),
-        _q("loyalty", "A spiced rice dish with meat or vegetables, claimed by many cities, is…", ("Biryani", "Toast", "Salad"), 0),
+        _q("chai", "Milk, tea, and spice simmered together is…", ("Chai", "Black coffee", "A smoothie", "Lassi"), 0),
+        _q("loyalty", "A spiced rice dish with meat or vegetables, claimed by many cities, is…", ("Biryani", "Toast", "Salad", "Pulao"), 0),
     ),
     "weather": (
-        _q("season", "The rainy season that fills Indian streets is the…", ("Monsoon", "Winter", "A drought"), 0),
-        _q("heat", "Water falling from a cloud is…", ("Rain", "Fog", "A breeze"), 0),
+        _q("season", "The rainy season that fills Indian streets is the…", ("Monsoon", "Winter", "A drought", "Summer"), 0),
+        _q("heat", "Water falling from a cloud is…", ("Rain", "Fog", "A breeze", "Snow"), 0),
     ),
     "tech": (
-        _q("os", "The mobile system made by Apple is…", ("iOS", "A browser", "A charger"), 0),
-        _q("privacy", "A prompt that asks if an app may use your camera is a…", ("Permission", "Playlist", "Derby"), 0),
-        _q("read", "A formal write-up of an experiment is a…", ("Paper", "Playlist", "Jersey"), 0),
-        _q("wonder", "The study of stars, planets, and what is beyond Earth is…", ("Space science", "Fashion", "A derby"), 0),
+        _q("os", "The mobile system made by Apple is…", ("iOS", "A browser", "A charger", "Android"), 0),
+        _q("privacy", "A prompt that asks if an app may use your camera is a…", ("Permission", "Playlist", "Derby", "Notification"), 0),
+        _q("read", "A formal write-up of an experiment is a…", ("Paper", "Playlist", "Jersey", "Abstract"), 0),
+        _q("wonder", "The study of stars, planets, and what is beyond Earth is…", ("Space science", "Fashion", "A derby", "Biology"), 0),
     ),
     "news": (
-        _q("check", "Comparing a viral claim with a named source is a…", ("Fact check", "Rumour", "Spoiler"), 0),
-        _q("habit", "The title line of a story, before the article, is the…", ("Headline", "Chorus", "Interval"), 0),
+        _q("check", "Comparing a viral claim with a named source is a…", ("Fact check", "Rumour", "Spoiler", "Headline"), 0),
+        _q("habit", "The title line of a story, before the article, is the…", ("Headline", "Chorus", "Interval", "Caption"), 0),
     ),
     "pop-culture": (
-        _q("meme", "A joke format copied across thousands of posts is a…", ("Meme", "Century", "Derby"), 0),
-        _q("audio", "A short sound everyone reuses on video is a…", ("Viral audio", "Headline", "Toss"), 0),
+        _q("meme", "A joke format copied across thousands of posts is a…", ("Meme", "Century", "Derby", "Headline"), 0),
+        _q("audio", "A short sound everyone reuses on video is a…", ("Viral audio", "Headline", "Toss", "Subtitle"), 0),
     ),
     "social": (
-        _q("seen", "Opening a chat so the sender can tell you read it is leaving them…", ("On seen", "On mute", "On stage"), 0),
-        _q("plans", "A plan made an hour before it starts is…", ("Short notice", "A century", "A sequel"), 0),
+        _q("seen", "Opening a chat so the sender can tell you read it is leaving them…", ("On seen", "On mute", "On stage", "On hold"), 0),
+        _q("plans", "A plan made an hour before it starts is…", ("Short notice", "A century", "A sequel", "Long-term plan"), 0),
     ),
     "casual": (
-        _q("snooze", "Tapping the alarm so it rings again in a few minutes is…", ("Snooze", "A powerplay", "A dub"), 0),
-        _q("sunday", "The day many people treat as a reset before the week is…", ("Sunday", "A toss", "An interval"), 0),
+        _q("snooze", "Tapping the alarm so it rings again in a few minutes is…", ("Snooze", "A powerplay", "A dub", "Alarm"), 0),
+        _q("sunday", "The day many people treat as a reset before the week is…", ("Sunday", "A toss", "An interval", "Friday"), 0),
     ),
     "entertainment": (
-        _q("spoiler", "Telling the ending before someone has watched is a…", ("Spoiler", "Chorus", "Headline"), 0),
-        _q("rewatch", "Playing a film you have already finished is a…", ("Rewatch", "Debut", "Toss"), 0),
+        _q("spoiler", "Telling the ending before someone has watched is a…", ("Spoiler", "Chorus", "Headline", "Trailer"), 0),
+        _q("rewatch", "Playing a film you have already finished is a…", ("Rewatch", "Debut", "Toss", "Premiere"), 0),
     ),
     "fashion": (
-        _q("fit", "The combination of clothes you leave the house in is an…", ("Outfit", "Playlist", "Innings"), 0),
-        _q("shoes", "The pair you wear on your feet is…", ("Shoes", "Subtitles", "A wicket"), 0),
+        _q("fit", "The combination of clothes you leave the house in is an…", ("Outfit", "Playlist", "Innings", "Accessory"), 0),
+        _q("shoes", "The pair you wear on your feet is…", ("Shoes", "Subtitles", "A wicket", "Gloves"), 0),
     ),
     "politics": (
-        _q("vote", "Marking a choice in an election is a…", ("Vote", "Encore", "Snooze"), 0),
-        _q("source", "The original document behind a claim is a…", ("Primary source", "Meme", "Dub"), 0),
+        _q("vote", "Marking a choice in an election is a…", ("Vote", "Encore", "Snooze", "Debate"), 0),
+        _q("source", "The original document behind a claim is a…", ("Primary source", "Meme", "Dub", "Opinion"), 0),
     ),
     "science": (
-        _q("read", "A formal write-up of an experiment is a…", ("Paper", "Playlist", "Jersey"), 0),
-        _q("wonder", "The study of stars, planets, and what is beyond Earth is…", ("Space science", "Fashion", "A derby"), 0),
+        _q("read", "A formal write-up of an experiment is a…", ("Paper", "Playlist", "Jersey", "Abstract"), 0),
+        _q("wonder", "The study of stars, planets, and what is beyond Earth is…", ("Space science", "Fashion", "A derby", "Biology"), 0),
     ),
     "health": (
-        _q("sleep", "The hours your body uses to recover at night are…", ("Sleep", "A comeback", "A headline"), 0),
-        _q("move", "Walking or training so your body works is…", ("Movement", "A spoiler", "A toss"), 0),
+        _q("sleep", "The hours your body uses to recover at night are…", ("Sleep", "A comeback", "A headline", "Exercise"), 0),
+        _q("move", "Walking or training so your body works is…", ("Movement", "A spoiler", "A toss", "Rest"), 0),
     ),
     "k-drama": (
-        _q("ost", "The songs written for a series are the…", ("Soundtrack", "Toss", "Headline"), 0),
-        _q("sub", "Translated lines on screen while you hear the original actors are…", ("Subtitles", "A derby", "A century"), 0),
+        _q("ost", "The songs written for a series are the…", ("Soundtrack", "Toss", "Headline", "Remix"), 0),
+        _q("sub", "Translated lines on screen while you hear the original actors are…", ("Subtitles", "A derby", "A century", "Dub"), 0),
     ),
     "gaming": (
-        _q("genre", "A game built around shooting from a first-person view is often called…", ("An FPS", "A puzzle", "A rhythm game"), 0),
-        _q("mode", "Playing against other people online is…", ("Multiplayer", "A cutscene", "A tutorial"), 0),
+        _q("genre", "A game built around shooting from a first-person view is often called…", ("An FPS", "A puzzle", "A rhythm game", "A racing game"), 0),
+        _q("mode", "Playing against other people online is…", ("Multiplayer", "A cutscene", "A tutorial", "Single-player"), 0),
     ),
     "math-puzzles": (
-        _q("number_puzzles", "What comes next: 2, 4, 8, 16, …?", ("32", "24", "20"), 0),
-        _q("patterns", "Which number does not belong: 3, 5, 7, 9, 11?", ("9", "5", "11"), 0),
-        _q("quick_calc", "A shirt costs ₹800. 25% off is…", ("₹600", "₹700", "₹500"), 0),
-        _q("logic_lite", "If all A are B, and this is A, then it is…", ("Definitely B", "Never B", "Maybe C"), 0),
+        _q("number_puzzles", "What comes next: 2, 4, 8, 16, …?", ("32", "24", "20", "18"), 0),
+        _q("patterns", "Which number does not belong: 3, 5, 7, 9, 11?", ("9", "5", "11", "3"), 0),
+        _q("quick_calc", "A shirt costs ₹800. 25% off is…", ("₹600", "₹700", "₹500", "₹650"), 0),
+        _q("logic_lite", "If all A are B, and this is A, then it is…", ("Definitely B", "Never B", "Maybe C", "Sometimes B"), 0),
     ),
     "logical-reasoning": (
-        _q("pattern", "What comes next: 1, 1, 2, 3, 5, …?", ("8", "6", "7"), 0),
-        _q("odd", "Which does not belong: square, circle, triangle, banana?", ("Banana", "Circle", "Square"), 0),
+        _q("pattern", "What comes next: 1, 1, 2, 3, 5, …?", ("8", "6", "7", "9"), 0),
+        _q("odd", "Which does not belong: square, circle, triangle, banana?", ("Banana", "Circle", "Square", "Triangle"), 0),
     ),
     "maths": (
-        _q("percent", "Half of 100 is…", ("50", "25", "75"), 0),
-        _q("order", "The next even number after 8 is…", ("10", "9", "7"), 0),
-        _q("arithmetic", "12 + 8 − 5 equals…", ("15", "16", "10"), 0),
-        _q("ratios", "A 2:1 mix of water to milk. For 2 cups milk you need…", ("4 cups water", "2 cups water", "1 cup water"), 0),
+        _q("percent", "Half of 100 is…", ("50", "25", "75", "40"), 0),
+        _q("order", "The next even number after 8 is…", ("10", "9", "7", "12"), 0),
+        _q("arithmetic", "12 + 8 − 5 equals…", ("15", "16", "10", "14"), 0),
+        _q("ratios", "A 2:1 mix of water to milk. For 2 cups milk you need…", ("4 cups water", "2 cups water", "1 cup water", "3 cups water"), 0),
     ),
     "mythology": (
-        _q("characters", "In the Ramayana, who is known for devotion and strength?", ("Hanuman", "Shakuni", "Duryodhana"), 0),
-        _q("events", "The Mahabharata war is set mainly around which place?", ("Kurukshetra", "Ayodhya", "Lanka"), 0),
-        _q("who", "Who is Sita's husband in the Ramayana?", ("Ram", "Lakshman", "Bharat"), 0),
+        _q("characters", "In the Ramayana, who is known for devotion and strength?", ("Hanuman", "Shakuni", "Duryodhana", "Ravana"), 0),
+        _q("events", "The Mahabharata war is set mainly around which place?", ("Kurukshetra", "Ayodhya", "Lanka", "Hastinapur"), 0),
+        _q("who", "Who is Sita's husband in the Ramayana?", ("Ram", "Lakshman", "Bharat", "Ravana"), 0),
     ),
     "tv-serials": (
-        _q("shows", "A long-running daily Indian family drama is often called a…", ("Soap / serial", "Short film", "News bulletin"), 0),
-        _q("cast", "The main romantic pair of a serial are usually called the…", ("Lead pair", "Guest anchors", "Umpires"), 0),
-        _q("which", "An episode that reveals a major secret is often called a…", ("Twist episode", "Friendly", "Interval"), 0),
+        _q("shows", "A long-running daily Indian family drama is often called a…", ("Soap / serial", "Short film", "News bulletin", "Documentary"), 0),
+        _q("cast", "The main romantic pair of a serial are usually called the…", ("Lead pair", "Guest anchors", "Umpires", "Supporting cast"), 0),
+        _q("which", "An episode that reveals a major secret is often called a…", ("Twist episode", "Friendly", "Interval", "Finale"), 0),
     ),
     "general-knowledge": (
-        _q("india", "India's national animal is the…", ("Tiger", "Lion", "Elephant"), 0),
-        _q("world", "The largest ocean on Earth is the…", ("Pacific", "Atlantic", "Indian"), 0),
-        _q("science_lite", "Water freezes at…", ("0°C", "100°C", "50°C"), 0),
+        _q("india", "India's national animal is the…", ("Tiger", "Lion", "Elephant", "Peacock"), 0),
+        _q("world", "The largest ocean on Earth is the…", ("Pacific", "Atlantic", "Indian", "Arctic"), 0),
+        _q("science_lite", "Water freezes at…", ("0°C", "100°C", "50°C", "-10°C"), 0),
     ),
     "word-puzzles": (
-        _q("anagrams", "Unscramble these letters to make a fruit: PLEAP", ("Apple", "Grape", "Mango"), 0),
-        _q("anagrams", "Rearrange EARTH to make a body part", ("Heart", "Ear", "Hair"), 0),
-        _q("anagrams", "Unscramble OCEHR to make a place to sing", ("Choir", "Horse", "Shore"), 0),
-        _q("missing_letters", "Fill in the blanks: C_FF__", ("Coffee", "Castle", "Circus"), 0),
-        _q("missing_letters", "Complete the word: T_G_R", ("Tiger", "Tower", "Tutor"), 0),
-        _q("synonyms", "Which word means almost the same as 'happy'?", ("Glad", "Angry", "Tired"), 0),
-        _q("synonyms", "Which word means almost the same as 'begin'?", ("Start", "Finish", "Pause"), 0),
-        _q("riddles", "I have keys but no locks, space but no room. What am I?", ("A keyboard", "A piano", "A map"), 0),
-        _q("riddles", "What has cities but no houses, and roads but no cars?", ("A map", "A dream", "A cloud"), 0),
+        _q("anagrams", "Unscramble these letters to make a fruit: PLEAP", ("Apple", "Grape", "Mango", "Peach"), 0),
+        _q("anagrams", "Rearrange EARTH to make a body part", ("Heart", "Ear", "Hair", "Hater"), 0),
+        _q("anagrams", "Unscramble OCEHR to make a place to sing", ("Choir", "Horse", "Shore", "Chorus"), 0),
+        _q("missing_letters", "Fill in the blanks: C_FF__", ("Coffee", "Castle", "Circus", "Copper"), 0),
+        _q("missing_letters", "Complete the word: T_G_R", ("Tiger", "Tower", "Tutor", "Taper"), 0),
+        _q("synonyms", "Which word means almost the same as 'happy'?", ("Glad", "Angry", "Tired", "Sad"), 0),
+        _q("synonyms", "Which word means almost the same as 'begin'?", ("Start", "Finish", "Pause", "Stop"), 0),
+        _q("riddles", "I have keys but no locks, space but no room. What am I?", ("A keyboard", "A piano", "A map", "A clock"), 0),
+        _q("riddles", "What has cities but no houses, and roads but no cars?", ("A map", "A dream", "A cloud", "A globe"), 0),
     ),
 }
 
@@ -796,6 +807,7 @@ def normalize_manual_trends(
                 "allowPrediction": "prediction" in allowed and event_status in {"upcoming", "live", "unknown"},
                 "sourceConfidence": str(row.get("sourceConfidence") or "high"),
                 "expiresAt": str(row.get("expiresAt") or "") or None,
+                "sourceReference": str(row.get("sourceReference") or "") or None,
                 "context": str(row.get("context") or row.get("topic") or ""),
                 "source": "manual_trends",
             }
@@ -824,12 +836,43 @@ def _brief_prediction_open(brief: dict[str, Any], prompt: str, now: datetime) ->
     return bool(_FORWARD_LOOKING_RE.search(prompt or ""))
 
 
+def brief_window_end(brief: dict[str, Any]) -> datetime | None:
+    """When a dated brief stops being current.
+
+    Active through the end of `eventDate` in India, then `freshnessHours` of afterglow.
+    Briefs without a date stay open until ops removes them.
+    """
+    raw = str(brief.get("eventDate") or "").strip()
+    if not raw:
+        return None
+    try:
+        day = date.fromisoformat(raw[:10])
+    except ValueError:
+        return None
+    hours = int(brief.get("freshnessHours") or 24)
+    end_local = datetime(day.year, day.month, day.day, 23, 59, 59, tzinfo=IST)
+    return (end_local + timedelta(hours=hours)).astimezone(UTC)
+
+
+def brief_is_active(brief: dict[str, Any], now: datetime | None = None) -> bool:
+    """False once the event window has passed — finished matches must leave the feed."""
+    now = now or datetime.now(UTC)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+    ends = brief_window_end(brief)
+    if ends is None:
+        return True
+    return now < ends
+
+
 def cards_from_brief(brief: dict[str, Any], now: datetime | None = None) -> list[Card]:
     """Emit only the formats the brief can support. Predictions need allowPrediction."""
     now = now or datetime.now(UTC)
+    if not brief_is_active(brief, now):
+        return []
     allowed = json.dumps(brief)
     hours = int(brief.get("freshnessHours") or 24)
-    ends = now + timedelta(hours=hours)
+    ends = brief_window_end(brief) or (now + timedelta(hours=hours))
     context = str(brief.get("context") or "")
     slug = normalize_slug(str(brief["category"]))
     event_date = str(brief.get("eventDate") or "")
@@ -848,6 +891,8 @@ def cards_from_brief(brief: dict[str, Any], now: datetime | None = None) -> list
             continue
         options = [str(o) for o in block.get("options") or []]
         if not (2 <= len(options) <= 4):
+            continue
+        if fmt == "quiz" and len(options) != 4:
             continue
         prompt = str(block.get("prompt") or "").strip()
         if not prompt:
@@ -893,14 +938,24 @@ def cards_from_brief(brief: dict[str, Any], now: datetime | None = None) -> list
     return cards
 
 
-def briefs_for(slug: str, briefs: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+def briefs_for(
+    slug: str,
+    briefs: list[dict[str, Any]] | None = None,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
     rows = load_briefs() if briefs is None else briefs
     key = normalize_slug(slug)
-    return [row for row in rows if normalize_slug(str(row.get("category") or "")) == key]
+    now = now or datetime.now(UTC)
+    return [
+        row
+        for row in rows
+        if normalize_slug(str(row.get("category") or "")) == key and brief_is_active(row, now)
+    ]
 
 
 def event_cards(slug: str, now: datetime | None = None, briefs: list[dict[str, Any]] | None = None) -> list[Card]:
+    now = now or datetime.now(UTC)
     cards: list[Card] = []
-    for brief in briefs_for(slug, briefs):
+    for brief in briefs_for(slug, briefs, now=now):
         cards.extend(cards_from_brief(brief, now=now))
     return cards

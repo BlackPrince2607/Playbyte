@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.errors import AppError
 from app.infrastructure.postgres.models import GamePlay, MiniGame, Profile, User
 from app.modules.games.scoring import clamp_score, min_plausible_duration_ms
-from app.modules.leaderboard.service import rank_rows
 from app.modules.leaderboard.daily_categories import daily_game_keys
+from app.modules.leaderboard.service import rank_rows
 from app.modules.matchmaking import bots as bot_ops
 
 SEED_TARGET = 24

@@ -167,6 +167,28 @@ describe("tap rules", () => {
     assert.equal(after.falseStart, false);
   });
 
+  it("reaction: a tap at the deadline before the next tick is also too slow", () => {
+    const { runner, clock } = start("reaction");
+    const s = runner.getSnapshot().state;
+    clock.advance(s.roundEnd - clock.now());
+    runner.dispatch({ type: "tap", id: null });
+    const after = runner.getSnapshot();
+    assert.equal(after.state.reactionMs, null);
+    assert.equal(after.state.hits, 0);
+    assert.equal(after.state.misses, 1);
+    assert.equal(after.lastOutcome?.correct, false);
+  });
+
+  it("rush: an empty tap after the deadline cannot lose a life between ticks", () => {
+    const { runner, clock } = start("rush", { lives: 3 });
+    const s = runner.getSnapshot().state;
+    clock.advance(s.roundEnd - clock.now());
+    runner.dispatch({ type: "tap", id: null });
+    assert.equal(runner.getSnapshot().state, s);
+    runner.tick();
+    assert.ok(runner.getSnapshot().state.roundOver);
+  });
+
   it("reaction points fall from 100 to 0 across the window", () => {
     assert.equal(reactionPoints(100, 1000), 100);
     assert.equal(reactionPoints(1000, 1000), 0);
@@ -176,6 +198,21 @@ describe("tap rules", () => {
   it("uses tap-specific scoring defaults", () => {
     const { runner } = start("rush");
     assert.deepEqual(runner.getSnapshot().state.cfg, TAP_SCORING);
+  });
+
+  it("rebases a reaction preview so waiting on the card does not use up the round", () => {
+    const { runner, clock } = start("reaction");
+    const before = runner.getSnapshot().state;
+    clock.advance((before.roundEnd - clock.now()) + 5_000);
+    runner.rebaseToNow();
+    const after = runner.getSnapshot().state;
+    const delta = clock.now() - before.roundStart;
+    assert.equal(after.roundStart, before.roundStart + delta);
+    assert.equal(after.roundEnd, before.roundEnd + delta);
+    assert.equal(after.goAt, before.goAt === null ? null : before.goAt + delta);
+    runner.tick();
+    assert.equal(runner.getSnapshot().state.roundOver, false);
+    assert.equal(runner.getSnapshot().status, "playing");
   });
 
   it("rebases a frozen rush preview so the opening target is hittable", () => {

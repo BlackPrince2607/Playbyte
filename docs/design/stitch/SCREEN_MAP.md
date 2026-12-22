@@ -9,11 +9,19 @@
 | Welcome to PLAY - Refined | `WelcomeScreen` | First launch | Floating cards + CTAs |
 | PLAY - Get Started (Refined) | `GetStartedScreen` | → language / games | Live Now carousel + invite CTA |
 | Choose Your Language - PLAY | `LanguageScreen` | Locale persist | Language grid |
-| Choose Your Interests - PLAY | `InterestsScreen` | `PUT /v1/me/interests` | 2-col cards |
-| PLAY - Refined Game Feed Layout | `FeedScreen` + `MomentFeedPage` | `GET /v1/feed` | Card shell + action rail |
+| Choose Your Interests - PLAY | `InterestsScreen` | `PUT /v1/me/interests` | 2-col cards. At least one category is required before Continue / Save. Feed moments and question games stay inside the saved picks. |
+| PLAY - Refined Game Feed Layout | `FeedScreen` + `MomentFeedPage` | `GET /v1/feed` | Card shell + action rail. Feed wordmark removed so small screens keep a full unclipped card. Trailer polls keep this shell and add an in-card video. After the fresh current-trend stretch, `CaughtUpFeedPage` marks the caught-up tick before older cards. |
 | PLAY - Social Poll Results | `MomentFeedPage` answered | respond + result poll | FriendChoiceStrip + % bars |
 | PLAY - Refined Trivia Quiz Feed | `MomentFeedPage` quiz | same | Quiz tags / correct states |
 | PLAY - Speed Puzzle Feed | `GameIntroPage` + inline `GuessFeedPage` | `/v1/games/:key/plays` | Same action rail as moment cards (like, comment, share, challenge) |
+| **Maja - Emoji Songs Quiz (Redesigned)** (`4b7e978d…`) | inline `GuessFeedPage` + `QuizView` | `/v1/games/:key/plays` | HUD pill + SCORE, left-aligned options, one-line Hint / 50/50 / Rules chips. Feed cards share `FEED_CHROME` edges with polls. Feed quiz styling follows the purple tech spec: Space Grotesk, screen `#1A0F2E`, card `#241740`, wells `#2C1D4D`, 24px card radius, inline engagement counts. |
+| **Maja - Emoji Songs Quiz: 50/50 / Hint / Rules / Insufficient Coins** | `FeedPlayModal` | wallet `spendHint` | Confirm before spending, in the feed and in full-screen games. Hint and 50/50 cost 10 coins, and every hint deducts its price from the coin balance. |
+| **1. First-Time Streak Pledge (Pop-up)** | `StreakPledgeModal` | local 7 / 21 day pledge | Offered once, including when closed. After it closes, the daily streak popup can follow. No backend challenge rewards. |
+| **2. Active Streak Dashboard (Clean)** / **2b. Streak Lost Dashboard (Clean)** | `StreakScreen` | local streak days + freeze | Flame count, weekly goal, Monday-start month calendar, legend, Rewards. Lost state shows Repair Streak. Help opens How Streaks Work. Opened as a screen with the back button. The design's Home / Streaks / Rewards / Profile bottom bar is omitted. |
+| **7. Rewards Screen** | `RewardsScreen` | streak milestone coin bonuses (days 7, 30, 100) | Opened from Rewards on the streak screen, with the back button returning to the streak screen. The design's bottom bar is omitted. Milestone cards show the coin bonuses the economy pays. Coupon and T-shirt rewards from the design are not offered. |
+| **5. Streak Lost & Repair** | `StreakScreen` repair view | `POST /v1/me/streak/repair` | Restores the streak lost earlier that day for 50 coins. The missed day is marked Repaired on the calendar. Requires migration `0023_streak_repair.sql`. |
+| **10. How Streaks Work (Bottom Sheet)** | `StreakScreen` help sheet | local explanation | Opened from the help icon. |
+| **11a / 11b Daily Launch streak pop-ups** | `StreakLaunchModal` | streak claim + freeze | Shown on the first open of each local day, including after the first-time pledge. Reopening later the same day does not show it again. Missed CTA restores the lost streak for 50 coins through `POST /v1/me/streak/repair`. |
 | PLAY - Post-Game Result | `PostGameResultScreen` | submitPlay percentile | XP/session tiles remapped (no public XP API) |
 | PLAY - Live Now (Refined) | `LiveNowScreen` (Compete) | feed moments | MajorityChip + compact avatars |
 | PLAY - Friends & Leaderboard | `FriendsScreen` | friends APIs | Live strip + invite + embedded ranks |
@@ -35,4 +43,7 @@
 - Leaderboard / invite UIs do not invent ranks or player counts.
 - Language preference is device-local; UI remains English until localization ships.
 - Notification toggles save preferences only — push delivery and inbox are deferred.
+- Feed drops the top Maja wordmark so each card can use the full column under the status bar.
+- Feed hint chips spend real coins instead of the mock 10-coin / −3 score labels.
+- A missed streak can be restored on the day it was lost for 50 coins. A freeze bought separately still covers one future missed day.
 - Deferred contracts: `docs/api-deferred-stitch.md`. Security: `docs/security-supabase-posture.md`.

@@ -211,7 +211,7 @@ export function FactView({ state, dispatch, snapshot, compact, allowReadyAnswer 
 
 const styles = StyleSheet.create({
   root: { flex: 1, paddingHorizontal: spacing.margin, paddingBottom: spacing.lg, gap: spacing.md },
-  rootCompact: { paddingHorizontal: 0, paddingBottom: spacing.sm, gap: spacing.sm },
+  rootCompact: { flex: 1, paddingHorizontal: 0, paddingBottom: spacing.sm, gap: spacing.sm, justifyContent: "center" },
   card: {
     minHeight: 260,
     borderRadius: radius.lg,
@@ -223,9 +223,11 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   cardCompact: {
+    flexGrow: 0,
     minHeight: 160,
     padding: spacing.md,
     gap: spacing.sm,
+    backgroundColor: "#2D1D4B",
   },
   emoji: { fontSize: 56 },
   statement: { ...feedCard.prompt, color: colors.paper, textAlign: "center" },

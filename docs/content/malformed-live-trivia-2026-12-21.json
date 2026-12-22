@@ -1,0 +1,1434 @@
+{
+  "readOnly": true,
+  "count": 42,
+  "records": [
+    {
+      "id": "7e735b54-f421-456c-a1f5-e56b69e7bb7e",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "The next even number after 8 is…",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:50:22.488441+00:00",
+      "updated_at": "2026-12-21T04:50:25.712316+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "maths",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "10",
+          "correct": true
+        },
+        {
+          "label": "9",
+          "correct": false
+        },
+        {
+          "label": "7",
+          "correct": false
+        }
+      ],
+      "tags": "quiz",
+      "responses": 1
+    },
+    {
+      "id": "8868f7d7-e17f-4c7b-b774-af063de5351a",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "12 + 8 − 5 equals…",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:50:18.627794+00:00",
+      "updated_at": "2026-12-21T04:50:21.825398+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "maths",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "15",
+          "correct": true
+        },
+        {
+          "label": "16",
+          "correct": false
+        },
+        {
+          "label": "10",
+          "correct": false
+        }
+      ],
+      "tags": "quiz",
+      "responses": 0
+    },
+    {
+      "id": "48008259-e68a-4782-bae4-2a25417c79c4",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "A 2:1 mix of water to milk. For 2 cups milk you need…",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:50:14.704679+00:00",
+      "updated_at": "2026-12-21T04:50:17.977548+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "maths",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "4 cups water",
+          "correct": true
+        },
+        {
+          "label": "2 cups water",
+          "correct": false
+        },
+        {
+          "label": "1 cup water",
+          "correct": false
+        }
+      ],
+      "tags": "quiz",
+      "responses": 0
+    },
+    {
+      "id": "79855388-40d7-4301-8a1e-a44926c9134d",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "I have keys but no locks, space but no room. What am I?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:49:42.322904+00:00",
+      "updated_at": "2026-12-21T04:49:45.542072+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "word-puzzles",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "A keyboard",
+          "correct": true
+        },
+        {
+          "label": "A piano",
+          "correct": false
+        },
+        {
+          "label": "A map",
+          "correct": false
+        }
+      ],
+      "tags": "quiz",
+      "responses": 0
+    },
+    {
+      "id": "13a40bea-f5a0-43ad-8355-37de0f9db277",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Unscramble these letters to make a fruit: PLEAP",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:49:38.399727+00:00",
+      "updated_at": "2026-12-21T04:49:41.661996+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "word-puzzles",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Apple",
+          "correct": true
+        },
+        {
+          "label": "Grape",
+          "correct": false
+        },
+        {
+          "label": "Mango",
+          "correct": false
+        }
+      ],
+      "tags": "quiz",
+      "responses": 0
+    },
+    {
+      "id": "37c749c3-8d25-4572-9d87-75d66875dc88",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Complete the word: T_G_R",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:49:34.486977+00:00",
+      "updated_at": "2026-12-21T04:49:37.745328+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "word-puzzles",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Tiger",
+          "correct": true
+        },
+        {
+          "label": "Tower",
+          "correct": false
+        },
+        {
+          "label": "Tutor",
+          "correct": false
+        }
+      ],
+      "tags": "quiz",
+      "responses": 0
+    },
+    {
+      "id": "1e7d3346-79a3-46b6-853b-e5ad96671d95",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "What has cities but no houses, and roads but no cars?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:49:30.023227+00:00",
+      "updated_at": "2026-12-21T04:49:33.536975+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "word-puzzles",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "A map",
+          "correct": true
+        },
+        {
+          "label": "A dream",
+          "correct": false
+        },
+        {
+          "label": "A cloud",
+          "correct": false
+        }
+      ],
+      "tags": "quiz",
+      "responses": 1
+    },
+    {
+      "id": "b0f5ca8e-1d00-4a83-91a4-0884428eae3c",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Which number does not belong: 3, 5, 7, 9, 11?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:48:52.850770+00:00",
+      "updated_at": "2026-12-21T04:48:56.101981+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "math-puzzles",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "9",
+          "correct": true
+        },
+        {
+          "label": "5",
+          "correct": false
+        },
+        {
+          "label": "11",
+          "correct": false
+        }
+      ],
+      "tags": "quiz",
+      "responses": 0
+    },
+    {
+      "id": "faa30b76-187c-45ac-952e-b8a76803b701",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "A shirt costs ₹800. 25% off is…",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:48:48.957725+00:00",
+      "updated_at": "2026-12-21T04:48:52.184383+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "math-puzzles",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "₹600",
+          "correct": true
+        },
+        {
+          "label": "₹700",
+          "correct": false
+        },
+        {
+          "label": "₹500",
+          "correct": false
+        }
+      ],
+      "tags": "quiz",
+      "responses": 0
+    },
+    {
+      "id": "d4632b51-0885-4dd7-aeb4-e73a6dfbf98a",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "If all A are B, and this is A, then it is…",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:48:45.028238+00:00",
+      "updated_at": "2026-12-21T04:48:48.296518+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "math-puzzles",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Definitely B",
+          "correct": true
+        },
+        {
+          "label": "Never B",
+          "correct": false
+        },
+        {
+          "label": "Maybe C",
+          "correct": false
+        }
+      ],
+      "tags": "quiz",
+      "responses": 0
+    },
+    {
+      "id": "17fda3d1-d04e-4d6c-ad94-c5df880fd9cc",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Translated lines on screen while you hear the original actors are…",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:44:16.645914+00:00",
+      "updated_at": "2026-12-21T04:44:19.893886+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "kpop",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Subtitles",
+          "correct": true
+        },
+        {
+          "label": "A derby",
+          "correct": false
+        },
+        {
+          "label": "A century",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "ed53f25d-d6dd-428d-a685-f70fd9795dfe",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "You know every fan chant and the colour of the official light. Which concert habit is that?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:44:12.465805+00:00",
+      "updated_at": "2026-12-21T04:44:15.716540+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "kpop",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Lightstick up — you know every fan chant",
+          "correct": true
+        },
+        {
+          "label": "Phone away — you just want the live vocal",
+          "correct": false
+        },
+        {
+          "label": "Fancam loop — one member, all night",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "35cc154c-3ef3-45a5-9f95-7d43bad52b23",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Which group released the hit song 'Cheer Up'?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:43:50.557408+00:00",
+      "updated_at": "2026-12-21T04:43:53.728267+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:20:14.384831+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "kpop",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "TWICE",
+          "correct": true
+        },
+        {
+          "label": "Red Velvet",
+          "correct": false
+        },
+        {
+          "label": "GFriend",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "b9697986-c954-4e18-8d24-d8001fc29846",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "What was the title of EXO's debut album?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:43:46.698641+00:00",
+      "updated_at": "2026-12-21T04:43:49.888249+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:20:14.384831+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "kpop",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "XOXO",
+          "correct": true
+        },
+        {
+          "label": "The War",
+          "correct": false
+        },
+        {
+          "label": "Obsession",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "44a535ad-507c-47f7-851d-eb0bc47d1d5e",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Which group is known for the song 'Love Scenario'?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:43:35.315737+00:00",
+      "updated_at": "2026-12-21T04:43:38.545382+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:20:14.384831+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "kpop",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "BLACKPINK",
+          "correct": false
+        },
+        {
+          "label": "iKON",
+          "correct": true
+        },
+        {
+          "label": "SEVENTEEN",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "24bc01e4-0d6c-4f23-b515-73e35adfabb1",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Who is the main vocalist of TWICE?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:43:31.374010+00:00",
+      "updated_at": "2026-12-21T04:43:34.618559+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:20:14.384831+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "kpop",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Nayeon",
+          "correct": true
+        },
+        {
+          "label": "Sana",
+          "correct": false
+        },
+        {
+          "label": "Mina",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "2ef92277-880d-4957-aa85-7a2cbbac44c7",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Which song did BTS win their first Grammy nomination for?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:43:27.447611+00:00",
+      "updated_at": "2026-12-21T04:43:30.713062+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:20:14.384831+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "kpop",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Dynamite",
+          "correct": false
+        },
+        {
+          "label": "Butter",
+          "correct": false
+        },
+        {
+          "label": "Boy With Luv",
+          "correct": true
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "a94d6385-8862-4962-8fc0-c5c18666b261",
+      "status": "live",
+      "content_lang": "hi",
+      "type": "pulse",
+      "prompt": "किस क्लब ने UEFA चैम्पियंस लीग में सबसे ज्यादा खिताब जीते हैं?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:41:00.941289+00:00",
+      "updated_at": "2026-12-21T04:41:04.102246+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:18:43.939842+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "football",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "रियल मैड्रिड",
+          "correct": true
+        },
+        {
+          "label": "बायर्न म्यूनिख",
+          "correct": false
+        },
+        {
+          "label": "बार्सिलोना",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "571d3c86-ed7f-4c0c-bf2a-f793d6e6198f",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Two local clubs play each other and the city splits. What is that match called?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:40:14.003465+00:00",
+      "updated_at": "2026-12-21T04:40:17.238325+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "football",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "A derby",
+          "correct": true
+        },
+        {
+          "label": "A friendly",
+          "correct": false
+        },
+        {
+          "label": "A trial",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "8a73e64e-7a8b-4c2d-9229-f281bb5fd587",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "A sport uses a round ball and a goal, and outfield players may not handle the ball. Which sport is it?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:40:10.129925+00:00",
+      "updated_at": "2026-12-21T04:40:13.325625+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "football",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Football",
+          "correct": true
+        },
+        {
+          "label": "Swimming",
+          "correct": false
+        },
+        {
+          "label": "Chess",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "ccd3ac81-0613-4d43-b6a2-3a228a749c13",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "A batter scores a hundred runs in one innings. What is that score called?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:35:27.768093+00:00",
+      "updated_at": "2026-12-21T04:35:31.031894+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "cricket",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "A century",
+          "correct": true
+        },
+        {
+          "label": "A duck",
+          "correct": false
+        },
+        {
+          "label": "A maiden",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "5929e043-e4ea-4d70-a2ec-5849e5282523",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "The fielding side is limited in how many fielders can be outside the circle at the start of a T20. What is that phase called?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:35:23.917486+00:00",
+      "updated_at": "2026-12-21T04:35:27.122433+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "cricket",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "The powerplay",
+          "correct": true
+        },
+        {
+          "label": "The death",
+          "correct": false
+        },
+        {
+          "label": "The toss",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 1
+    },
+    {
+      "id": "330152ac-0489-4c36-9b32-c1acc822caad",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Who was the captain of India during the 2011 World Cup?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:35:20.041424+00:00",
+      "updated_at": "2026-12-21T04:35:23.262700+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:15:30.488030+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "cricket",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "MS Dhoni",
+          "correct": true
+        },
+        {
+          "label": "Sourav Ganguly",
+          "correct": false
+        },
+        {
+          "label": "Rahul Dravid",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "fe3d9609-0d6b-4165-a9e8-044a80fd2f95",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Who is known as the 'Master Blaster'?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:35:16.150135+00:00",
+      "updated_at": "2026-12-21T04:35:19.367867+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:15:30.488030+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "cricket",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Sachin Tendulkar",
+          "correct": true
+        },
+        {
+          "label": "Brian Lara",
+          "correct": false
+        },
+        {
+          "label": "Virender Sehwag",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "b9334195-068d-4f13-8c69-731e9378d172",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Which player has the record for fastest ODI century?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:35:04.864688+00:00",
+      "updated_at": "2026-12-21T04:35:08.053989+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:15:30.488030+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "cricket",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "AB de Villiers",
+          "correct": true
+        },
+        {
+          "label": "Chris Gayle",
+          "correct": false
+        },
+        {
+          "label": "MS Dhoni",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "0733c674-ea65-44c0-a64e-afe6b75b4776",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Who has the most runs in T20 internationals as of 2026?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:35:00.994867+00:00",
+      "updated_at": "2026-12-21T04:35:04.210784+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:15:30.488030+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "cricket",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Virat Kohli",
+          "correct": true
+        },
+        {
+          "label": "Rohit Sharma",
+          "correct": false
+        },
+        {
+          "label": "Babar Azam",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 1
+    },
+    {
+      "id": "1b21a46b-d808-4b53-a581-3d086675211b",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "The main romantic pair of a serial are usually called the…",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:33:18.354871+00:00",
+      "updated_at": "2026-12-21T04:33:21.572819+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "tv-serials",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Lead pair",
+          "correct": true
+        },
+        {
+          "label": "Guest anchors",
+          "correct": false
+        },
+        {
+          "label": "Umpires",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 1
+    },
+    {
+      "id": "46d63653-060a-4376-a31c-af754300df54",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "An episode that reveals a major secret is often called a…",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:33:14.518720+00:00",
+      "updated_at": "2026-12-21T04:33:17.682543+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "tv-serials",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Twist episode",
+          "correct": true
+        },
+        {
+          "label": "Friendly",
+          "correct": false
+        },
+        {
+          "label": "Interval",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "53d85141-6749-4ef2-b778-c9f11c3b4ccc",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "A long-running daily Indian family drama is often called a…",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:33:10.686859+00:00",
+      "updated_at": "2026-12-21T04:33:13.854356+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "tv-serials",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Soap / serial",
+          "correct": true
+        },
+        {
+          "label": "Short film",
+          "correct": false
+        },
+        {
+          "label": "News bulletin",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 1
+    },
+    {
+      "id": "b1020a30-6df4-4a99-81f5-05026a62e7b9",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Who was known as the 'trickster god' in Indian mythology?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:31:08.162201+00:00",
+      "updated_at": "2026-12-21T04:31:11.676139+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:13:14.886067+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "mythology",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Krishna",
+          "correct": true
+        },
+        {
+          "label": "Shiva",
+          "correct": false
+        },
+        {
+          "label": "Ravana",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "87bec281-a5d2-43f2-a33f-0ece269a324a",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "In the Ramayana, who helped Rama to rescue Sita from Ravana?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:31:03.857617+00:00",
+      "updated_at": "2026-12-21T04:31:07.306011+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:13:14.886067+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "mythology",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Hanuman",
+          "correct": true
+        },
+        {
+          "label": "Vibhishana",
+          "correct": false
+        },
+        {
+          "label": "Lakshmana",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "d8fbc7c5-4ecb-4c06-bf4f-0564e0f5ebd0",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Who is known for his unwavering commitment to truth in the Mahabharata?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:30:56.264412+00:00",
+      "updated_at": "2026-12-21T04:30:59.467681+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:13:14.886067+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "mythology",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Yudhishthira",
+          "correct": true
+        },
+        {
+          "label": "Bhima",
+          "correct": false
+        },
+        {
+          "label": "Karna",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 0
+    },
+    {
+      "id": "69d377f3-11c1-4280-b839-9308cc78bf87",
+      "status": "live",
+      "content_lang": "hi",
+      "type": "pulse",
+      "prompt": "किस अभिनेता ने 'कबीर सिंह' में मुख्य भूमिका निभाई?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:30:06.188412+00:00",
+      "updated_at": "2026-12-21T04:30:09.372817+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:12:38.863753+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "bollywood",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "कियारा आडवाणी",
+          "correct": false
+        },
+        {
+          "label": "शahid कपूर",
+          "correct": true
+        },
+        {
+          "label": "सिद्धार्थ मल्होत्रा",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 1
+    },
+    {
+      "id": "f87fc2e1-39e1-4763-86c7-1dce92c7dbf7",
+      "status": "live",
+      "content_lang": "hi",
+      "type": "pulse",
+      "prompt": "किस फ़िल्म ने ओपनिंग डे पर सबसे ज्यादा कमाई की थी?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:30:02.300042+00:00",
+      "updated_at": "2026-12-21T04:30:05.524516+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:12:38.863753+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "bollywood",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "दंगल",
+          "correct": true
+        },
+        {
+          "label": "बाहुबली 2",
+          "correct": false
+        },
+        {
+          "label": "गुलाबो सिताबो",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 1
+    },
+    {
+      "id": "f4ca28da-3750-4675-9594-4cc3055433fc",
+      "status": "live",
+      "content_lang": "hi",
+      "type": "pulse",
+      "prompt": "'तुमhare साइड में मैं हूं, तुम्हारी नही हो सकती' किस फिल्म का डायलॉग है?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:29:47.323474+00:00",
+      "updated_at": "2026-12-21T04:29:50.580566+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:12:38.863753+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "bollywood",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "जब हैरी मेट सेजल",
+          "correct": false
+        },
+        {
+          "label": "गैंग्स ऑफ वासेपुर",
+          "correct": false
+        },
+        {
+          "label": "काय पो छे",
+          "correct": true
+        }
+      ],
+      "tags": "trivia",
+      "responses": 1
+    },
+    {
+      "id": "669496fa-955f-461d-aca0-c936cc9faf4f",
+      "status": "live",
+      "content_lang": "hi",
+      "type": "pulse",
+      "prompt": "किस फ़िल्म में यह डायलॉग है: 'बड़े बड़े देशों में ऐसी छोटी छोटी बातें होती रहती हैं'?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:29:43.505785+00:00",
+      "updated_at": "2026-12-21T04:29:46.652768+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:12:38.863753+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "bollywood",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "दिलवाले दुल्हनिया ले जाएंगे",
+          "correct": true
+        },
+        {
+          "label": "कभी ख़ुशी कभी ग़म",
+          "correct": false
+        },
+        {
+          "label": "कबीर सिंह",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 1
+    },
+    {
+      "id": "86a43bb6-0815-4984-b50c-9fb19f258ce6",
+      "status": "live",
+      "content_lang": "hi",
+      "type": "pulse",
+      "prompt": "किस फ़िल्म ने 2020 में सर्वश्रेष्ठ फ़िल्म का राष्ट्रीय पुरस्कार जीता?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:29:19.612557+00:00",
+      "updated_at": "2026-12-21T04:29:22.754697+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:12:19.630115+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "bollywood",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "गुलाबो सिताबो",
+          "correct": false
+        },
+        {
+          "label": "पगलेट",
+          "correct": true
+        },
+        {
+          "label": "चपाक",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 1
+    },
+    {
+      "id": "9e4f73db-e4e4-4b76-afde-e50902c0ed3b",
+      "status": "live",
+      "content_lang": "hi",
+      "type": "pulse",
+      "prompt": "यह फ़िल्म किसकी है: 'कहानी में जबरदस्त मोड़'?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:29:07.783830+00:00",
+      "updated_at": "2026-12-21T04:29:11.522050+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:12:19.630115+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "bollywood",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "गुलाबो सिताबो",
+          "correct": false
+        },
+        {
+          "label": "कहानी",
+          "correct": true
+        },
+        {
+          "label": "बदला",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 2
+    },
+    {
+      "id": "5a6ad77a-8f1e-4683-a9d2-e1e1aa3a1454",
+      "status": "live",
+      "content_lang": "hi",
+      "type": "pulse",
+      "prompt": "किस फ़िल्म में यह डायलॉग है: 'All is well'?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:29:03.113885+00:00",
+      "updated_at": "2026-12-21T04:29:06.854083+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:12:19.630115+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "bollywood",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "3 इडियट्स",
+          "correct": true
+        },
+        {
+          "label": "जब हैरी मेट सेजल",
+          "correct": false
+        },
+        {
+          "label": "दिलवाले दुल्हनिया ले जाएंगे",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 1
+    },
+    {
+      "id": "f929438a-3a6b-4b27-b290-fc3cd1233f9c",
+      "status": "live",
+      "content_lang": "hi",
+      "type": "pulse",
+      "prompt": "'3 इडियट्स' में रघु की भूमिका किसने निभाई?",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:28:59.250573+00:00",
+      "updated_at": "2026-12-21T04:29:02.432703+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": "2026-12-21T08:12:19.630115+00:00",
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "bollywood",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "आमिर खान",
+          "correct": true
+        },
+        {
+          "label": "राजकुमार राव",
+          "correct": false
+        },
+        {
+          "label": "ऋतिक रोशन",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 1
+    },
+    {
+      "id": "ba6315c8-270e-4ed8-86e4-a362a597ba28",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "A film you leave the house to see on a large shared screen is a…",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:28:43.768721+00:00",
+      "updated_at": "2026-12-21T04:28:46.990504+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "bollywood",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Theatre screening",
+          "correct": true
+        },
+        {
+          "label": "Dub",
+          "correct": false
+        },
+        {
+          "label": "Sequel",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 1
+    },
+    {
+      "id": "18a9aa7b-c7c5-4e07-81e0-6e0337c7cf5d",
+      "status": "live",
+      "content_lang": "en",
+      "type": "pulse",
+      "prompt": "Playing a film you have already finished is a…",
+      "prompt_hi": null,
+      "created_at": "2026-12-21T04:28:39.972459+00:00",
+      "updated_at": "2026-12-21T04:28:43.102110+00:00",
+      "starts_at": "2026-12-21T04:11:33.193055+00:00",
+      "ends_at": null,
+      "generation_batch_id": null,
+      "source_reference": null,
+      "content_concept_id": null,
+      "category": "bollywood",
+      "options": 3,
+      "correct": 1,
+      "option_details": [
+        {
+          "label": "Rewatch",
+          "correct": true
+        },
+        {
+          "label": "Debut",
+          "correct": false
+        },
+        {
+          "label": "Toss",
+          "correct": false
+        }
+      ],
+      "tags": "trivia",
+      "responses": 1
+    }
+  ]
+}

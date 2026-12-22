@@ -42,7 +42,7 @@ import {
   shouldShowWhatsAppPrompt,
 } from "../../lib/storage";
 import { api, isApiError, isShareCancelled, shareErrorMessage, ShareCardResponse } from "../../api";
-import { colors, radius, spacing, surface } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing, surface } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 
 /** Let the score count-up settle before the soft Play Store ask. */
@@ -592,7 +592,7 @@ export function PostGameResultScreen({
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.ink }}>
+    <View style={{ flex: 1, backgroundColor: feedSpec.screen }}>
       {enableShare && !isDuel ? (
         <Pressable
           onPress={() => void shareScore()}
@@ -635,7 +635,6 @@ export function PostGameResultScreen({
               {localizeChrome(headline, language)}
             </Text>
             <View style={styles.hero} accessible accessibilityLabel={`Score ${score}`}>
-              <View style={styles.heroGlow} pointerEvents="none" />
               <Text style={[type.micro, { color: colors.lilac, letterSpacing: 2, fontFamily: ui.bodyBold }]}>
                 {t("pointsLabel")}
               </Text>
@@ -1006,14 +1005,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cardAlt,
     borderWidth: 1,
     borderColor: colors.line,
-  },
-  heroGlow: {
-    position: "absolute",
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    backgroundColor: "rgba(198, 255, 61, 0.12)",
-    top: "28%",
   },
   scoreUnderline: {
     width: 72,

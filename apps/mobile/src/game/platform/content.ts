@@ -12,9 +12,9 @@ export { resolveAsset } from "./assetCache";
 
 const safeName = (packId: string) => packId.replace(/[^a-z0-9_.-]/gi, "_");
 
-/** Locale-scoped cache. v8: spot_pair space art rebaked (no rust smudge diffs). */
+/** Locale-scoped cache. v9: spot_pair gained eight new scenes. */
 function cacheName(packId: string) {
-  return `${safeName(packId)}__${getContentLocale()}__v8.json`;
+  return `${safeName(packId)}__${getContentLocale()}__v9.json`;
 }
 
 function packDir(): Directory {
@@ -104,6 +104,23 @@ export type LoadContentOpts = {
   assetBudgetMs?: number;
 };
 
+/** Remote spot packs can lag the app bundle. Keep bundled scenes whose art ships with the app. */
+async function withBundledSpotPairs(bundle: ContentBundle): Promise<ContentBundle> {
+  if (!bundle.packIds.includes("spot_pair")) return bundle;
+  const raw = await fallbackPack("spot_pair").catch(() => null);
+  if (!Array.isArray(raw)) return bundle;
+  const have = new Set(bundle.items.map((item) => item.id));
+  const extra = raw.filter(
+    (item): item is ContentBundle["items"][number] =>
+      !!item &&
+      typeof item === "object" &&
+      typeof (item as { id?: unknown }).id === "string" &&
+      (item as { type?: unknown }).type === "spot_pair" &&
+      !have.has((item as { id: string }).id),
+  );
+  return extra.length ? { ...bundle, items: [...bundle.items, ...extra] } : bundle;
+}
+
 /** Loads the content an engine needs, then warms the media cache for the first items. */
 export async function loadContent(
   queries: ContentQuery[],
@@ -114,7 +131,8 @@ export async function loadContent(
     memoryHook = true;
     AppState.addEventListener("memoryWarning", () => repository.trim());
   }
-  const bundle = await repository.load(queries, def);
+  const loaded = await repository.load(queries, def);
+  const bundle = await withBundledSpotPairs(loaded);
   const urls = bundle.items.flatMap((i) => (i.media ?? []).flatMap((m) => (m.kind === "image" ? [m.thumbUrl ?? m.url] : [])));
   if (urls.length) {
     const budget = opts?.assetBudgetMs ?? 400;

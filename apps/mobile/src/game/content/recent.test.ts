@@ -14,20 +14,24 @@ describe("samplePreferFresh", () => {
     assert.ok(out.every((x) => !["i1", "i2", "i3"].includes(x.id)));
   });
 
-  it("fills from avoided items when the fresh set is too small", () => {
+  it("does not refill from avoided items when the fresh set is too small", () => {
     const items = [1, 2, 3].map((n) => ({ id: `i${n}` }));
     const out = samplePreferFresh(items, ["i1", "i2"], createRng("fill"), 3);
+    assert.deepEqual(out.map((x) => x.id), ["i3"]);
+  });
+
+  it("repeats avoided items only in explicit review mode", () => {
+    const items = [1, 2, 3].map((n) => ({ id: `i${n}` }));
+    const out = samplePreferFresh(items, ["i1", "i2"], createRng("fill"), 3, true);
     assert.equal(out.length, 3);
-    assert.ok(out.some((x) => x.id === "i3"));
   });
 });
 
 describe("seedUsedFromRecent", () => {
-  it("leaves enough fresh pool slots for a full session", () => {
+  it("marks every previously exposed pool id as used", () => {
     const pool = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
     const used = seedUsedFromRecent(pool, ["a", "b", "c", "d", "e", "f"], 8);
-    assert.ok(used.length <= 2);
-    assert.ok(used.every((id) => pool.includes(id)));
+    assert.deepEqual(used, ["a", "b", "c", "d", "e", "f"]);
   });
 });
 

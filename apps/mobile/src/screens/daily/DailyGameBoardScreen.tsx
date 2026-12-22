@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -21,6 +21,7 @@ import {
 import { AvatarImage } from "../../components/AvatarImage";
 import { BackLink } from "../../components/BackLink";
 import { GuestGate } from "../../components/GuestGate";
+import { PrimaryButton } from "../../components/PrimaryButton";
 import { ScreenLoading } from "../../components/ScreenLoading";
 import { useApp } from "../../context/AppContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -29,8 +30,9 @@ import { capture } from "../../lib/analytics";
 import { canLaunchGame, resolveFeedGame } from "../../lib/gameCatalog";
 import { scoreShareBody } from "../../lib/shareMessage";
 import { shareTextMessage } from "../../lib/shareMedia";
+import type { SaveState } from "../../game/session/submitQueue";
 import { prefersReducedMotion } from "../../game/ui/feedback";
-import { colors, radius, spacing } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 import type { BattleCategory } from "../battle/categories";
 import { formatSolveTime } from "./formatTime";
@@ -50,9 +52,13 @@ type Props = {
   resultMode?: boolean;
   /** Just-finished play — keep scorecard filled until leaderboard refresh lands. */
   pendingResult?: { score: number; durationMs?: number; rank?: number | null } | null;
+  saveState?: SaveState;
+  saveMessage?: string;
+  onRetrySave?: () => void;
+  retryingSave?: boolean;
   /** After a finish, offer the next Daily challenge instead of a locked score button. */
   nextChallengeTitle?: string | null;
-  onPlayNext?: () => void;
+  onPlayNext?: (signal: AbortSignal) => void | Promise<void>;
 };
 
 function formatAvg(entries: DailyLeaderboardEntry[]): string {
@@ -130,6 +136,10 @@ export function DailyGameBoardScreen({
   refreshNonce = 0,
   resultMode = false,
   pendingResult = null,
+  saveState = "saved",
+  saveMessage,
+  onRetrySave,
+  retryingSave = false,
   nextChallengeTitle = null,
   onPlayNext,
 }: Props) {
@@ -144,6 +154,9 @@ export function DailyGameBoardScreen({
   const [sharing, setSharing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
+  const nextLaunch = useRef<AbortController | null>(null);
+
+  useEffect(() => () => nextLaunch.current?.abort(), []);
 
   const load = useCallback(
     async (soft = false) => {
@@ -172,7 +185,7 @@ export function DailyGameBoardScreen({
     void load();
   }, [load, refreshNonce]);
 
-  const locked = board?.locked === true || board?.played === true || resultMode;
+  const locked = board?.locked === true || board?.played === true || (resultMode && saveState === "saved");
   const you = board?.you ?? null;
   const scoredYou: {
     score: number;
@@ -208,9 +221,13 @@ export function DailyGameBoardScreen({
   const yourProgress = locked ? "1/1" : null;
 
   const handlePlayCurrent = async () => {
-    if (locked || launching) return;
+    if (locked || launching || loading) return;
     if (!signedIn) {
       onSignIn();
+      return;
+    }
+    if (!board) {
+      await load();
       return;
     }
     setLaunching(true);
@@ -238,6 +255,21 @@ export function DailyGameBoardScreen({
       });
     } finally {
       setLaunching(false);
+    }
+  };
+
+  const handlePlayNext = async () => {
+    if (launching || nextLaunch.current || !onPlayNext) return;
+    const launch = new AbortController();
+    nextLaunch.current = launch;
+    setLaunching(true);
+    try {
+      await onPlayNext(launch.signal);
+    } catch {
+      if (!launch.signal.aborted) setError(t("dailyGameUnavailable"));
+    } finally {
+      nextLaunch.current = null;
+      if (!launch.signal.aborted) setLaunching(false);
     }
   };
 
@@ -393,6 +425,22 @@ export function DailyGameBoardScreen({
           </Animated.View>
         )}
 
+        {resultMode && saveState !== "saved" ? (
+          <View style={{ gap: spacing.sm }} accessibilityRole="alert">
+            <Text style={[type.bodySm, { color: colors.pink }]}>
+              {saveMessage ?? (saveState === "queued" ? t("couldntSaveScore") : "This score couldn't be recorded.")}
+            </Text>
+            {saveState === "queued" && onRetrySave ? (
+              <PrimaryButton
+                label={retryingSave ? t("saving") : t("trySavingNow")}
+                variant="secondary"
+                busy={retryingSave}
+                onPress={onRetrySave}
+              />
+            ) : null}
+          </View>
+        ) : null}
+
         {loading ? <ScreenLoading /> : null}
         {error ? (
           <Text style={[type.bodySm, { color: colors.pink }]} accessibilityRole="alert">
@@ -445,9 +493,12 @@ export function DailyGameBoardScreen({
         {(resultMode || locked) && nextChallengeTitle && onPlayNext ? (
           <Pressable
             accessibilityRole="button"
-            onPress={onPlayNext}
+            accessibilityState={{ busy: launching }}
+            disabled={launching}
+            onPress={() => void handlePlayNext()}
             style={({ pressed }) => [
               styles.playCta,
+              launching && { opacity: 0.55 },
               pressed && { opacity: 0.92, transform: [{ scale: 0.98 }] },
             ]}
           >
@@ -455,7 +506,7 @@ export function DailyGameBoardScreen({
               <Ionicons name="flash" size={16} color={colors.paper} />
             </View>
             <Text style={[type.button, { color: colors.paper, fontFamily: ui.bodyBold, fontSize: 16 }]}>
-              {t("dailyPlay")} {nextChallengeTitle}
+              {launching ? "…" : `${t("dailyPlay")} ${nextChallengeTitle}`}
             </Text>
           </Pressable>
         ) : locked ? (
@@ -480,7 +531,7 @@ export function DailyGameBoardScreen({
               <Ionicons name={category.icon} size={16} color={colors.paper} />
             </View>
             <Text style={[type.button, { color: colors.paper, fontFamily: ui.bodyBold, fontSize: 16 }]}>
-              {launching ? "…" : `${t("dailyPlay")} ${gameTitle}`}
+              {launching || loading ? "…" : board ? `${t("dailyPlay")} ${gameTitle}` : t("retry")}
             </Text>
           </Pressable>
         )}
@@ -495,7 +546,7 @@ export function DailyGameBoardScreen({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#140A1F" },
+  root: { flex: 1, backgroundColor: feedSpec.screen },
   header: {
     flexDirection: "row",
     alignItems: "center",

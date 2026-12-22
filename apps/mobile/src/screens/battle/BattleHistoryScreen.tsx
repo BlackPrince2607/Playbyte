@@ -25,7 +25,7 @@ import {
 import { capture, trackScreen } from "../../lib/analytics";
 import { resolveFeedGame } from "../../lib/gameCatalog";
 import { listMyMatches } from "../../lib/matchmaking";
-import { colors, radius, spacing } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 import { BattleResultScreen } from "./BattleResultScreen";
 
@@ -231,7 +231,7 @@ export function BattleHistoryScreen({ onClose, onPlayMatch, onProfile }: Props) 
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.ink },
+  root: { flex: 1, backgroundColor: feedSpec.screen },
   header: {
     height: 64,
     paddingHorizontal: spacing.margin,

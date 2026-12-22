@@ -17,6 +17,8 @@ import { ErrorState } from "./components/ErrorState";
 import { MajaLogo } from "./components/MajaLogo";
 import { PrimaryButton } from "./components/PrimaryButton";
 import { ScreenLoading } from "./components/ScreenLoading";
+import { StreakLaunchModal } from "./components/StreakLaunchModal";
+import { StreakPledgeModal } from "./components/StreakPledgeModal";
 import { WalletSheet } from "./components/WalletSheet";
 import { useApp } from "./context/AppContext";
 import { useLanguage } from "./context/LanguageContext";
@@ -31,6 +33,7 @@ import { GameHost } from "./game/ui/GameHost";
 import { FeedScreen } from "./screens/feed/FeedScreen";
 import { PostGameResultScreen } from "./screens/feed/PostGameResultScreen";
 import { StreakScreen } from "./screens/feed/StreakScreen";
+import { RewardsScreen } from "./screens/feed/RewardsScreen";
 import { LeaderboardScreen } from "./screens/friends/LeaderboardScreen";
 import { BattleFlow } from "./screens/battle/BattleFlow";
 import {
@@ -38,7 +41,7 @@ import {
   type DailyFocusRequest,
 } from "./screens/daily/DailyCompeteFlow";
 import { DailyGameBoardScreen } from "./screens/daily/DailyGameBoardScreen";
-import { resolveDailyCategoryGame } from "./lib/dailyCategoryPick";
+import { pickDailyGameKeyForCategory, resolveDailyEntry } from "./lib/dailyCategoryPick";
 import { BATTLE_CATEGORIES, DAILY_CATEGORIES } from "./screens/battle/categories";
 import { InterestsScreen } from "./screens/onboarding/InterestsScreen";
 import { LanguageScreen } from "./screens/onboarding/LanguageScreen";
@@ -49,7 +52,7 @@ import { SettingsScreen } from "./screens/profile/SettingsScreen";
 import { WeeklyRecapScreen } from "./screens/profile/WeeklyRecapScreen";
 import { SignInScreen } from "./screens/auth/SignInScreen";
 import { useAuth } from "./context/AuthContext";
-import { clearLocalSupabaseSession, isSupabaseConfigured } from "./lib/supabase";
+import { isSupabaseConfigured } from "./lib/supabase";
 import {
   capture,
   gamePlayProps,
@@ -64,8 +67,19 @@ import {
   startFcmTokenRefreshListener,
 } from "./lib/pushTokens";
 import { startStreakReminderListener } from "./lib/streakReminders";
+import {
+  getStreakDays,
+  markPledgeOffered,
+  markStreakLaunchShown,
+  markStreakRepaired,
+  pledgeAlreadyOffered,
+  saveStreakPledge,
+  shouldShowStreakLaunch,
+  streakWeekCells,
+} from "./lib/streakCalendar";
+import { repairStreak } from "./lib/walletApi";
 import { useFriendInvite } from "./lib/useFriendInvite";
-import { colors, spacing } from "./theme/colors";
+import { colors, feedSpec, spacing } from "./theme/colors";
 import { type } from "./theme/typography";
 
 type DuelOpponent = { displayName: string; avatarKey: string | null };
@@ -119,18 +133,34 @@ type IntroSlidesProps = {
 
 /** Defers Skia-heavy preview cards until the intro step actually opens. */
 function LazyIntroSlides(props: IntroSlidesProps) {
+  const { t } = useLanguage();
   const [Screen, setScreen] = useState<ComponentType<IntroSlidesProps> | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
     let alive = true;
     void import("./screens/onboarding/IntroSlidesScreen")
       .then((m) => {
         if (alive) setScreen(() => m.IntroSlidesScreen);
       })
-      .catch((e) => console.error("IntroSlidesScreen load failed", e));
+      .catch((e) => {
+        console.error("IntroSlidesScreen load failed", e);
+        if (alive) setUnavailable(true);
+      });
     return () => {
       alive = false;
     };
   }, []);
+  if (unavailable) {
+    return (
+      <ErrorState
+        message="The intro preview couldn't load. You can still continue to sign in."
+        retryLabel={t("continue")}
+        onRetry={props.onNext}
+        secondaryLabel={t("goBack")}
+        onSecondary={props.onBack}
+      />
+    );
+  }
   if (!Screen) {
     return (
       <View style={styles.center}>
@@ -156,7 +186,7 @@ function BootLoading({ onRetry }: { onRetry: () => void }) {
       {showRetry ? (
         <View style={{ marginTop: 24, paddingHorizontal: 32, alignItems: "center", gap: 12 }}>
           <Text style={[type.bodySm, { color: colors.lilac, textAlign: "center" }]}>
-            Still starting up. You can retry — this clears a stuck sign-in session if needed.
+            Still starting up. You can retry without signing out.
           </Text>
           <PrimaryButton label={t("retry")} onPress={onRetry} />
         </View>
@@ -186,6 +216,11 @@ export function MainShell() {
     refreshFriends,
     refreshFriendRequests,
     me,
+    streak,
+    wallet,
+    applyWallet,
+    streakLaunch,
+    clearStreakLaunch,
   } = useApp();
   const { googleAvailable, signInWithGoogle, isSignedIn, user } = useAuth();
   const { t, language, fonts: ui } = useLanguage();
@@ -199,8 +234,11 @@ export function MainShell() {
   const [retryingSave, setRetryingSave] = useState(false);
   const [showNotif, setShowNotif] = useState(false);
   const [showInterests, setShowInterests] = useState(false);
+  /** Signed-in accounts with no saved picks must choose at least one category. */
+  const [needsInterests, setNeedsInterests] = useState(false);
   const [showRecap, setShowRecap] = useState(false);
   const [showStreak, setShowStreak] = useState(false);
+  const [showRewards, setShowRewards] = useState(false);
   const [showWallet, setShowWallet] = useState(false);
   const [showSignIn, setShowSignIn] = useState(false);
   const [signInEntryPoint, setSignInEntryPoint] = useState("unknown");
@@ -219,12 +257,56 @@ export function MainShell() {
   const [resumable, setResumable] = useState<GameSession | null>(null);
   const [restoring, setRestoring] = useState<GameSession | undefined>(undefined);
   const [welcomeAuthBusy, setWelcomeAuthBusy] = useState(false);
+  const checkingOnboarding = useRef(false);
+  const [checkingInterests, setCheckingInterests] = useState(false);
   const [signInError, setSignInError] = useState("");
   const [introPage, setIntroPage] = useState(0);
   const [finishingOnboarding, setFinishingOnboarding] = useState(false);
   /** Bumped when Feed is tapped while already on Feed — scroll the pager to the first card. */
   const [feedTopNonce, setFeedTopNonce] = useState(0);
   const wasSignedIn = useRef<boolean | null>(null);
+  const [pledgeOpen, setPledgeOpen] = useState(false);
+  const [launchOpen, setLaunchOpen] = useState(false);
+  const [launchWeek, setLaunchWeek] = useState<ReturnType<typeof streakWeekCells>>([]);
+  const [freezeBusy, setFreezeBusy] = useState(false);
+  const [repairError, setRepairError] = useState("");
+  const [pledgeHandled, setPledgeHandled] = useState(false);
+  const freezeKey = useRef(`freeze-${Date.now()}`);
+
+  useEffect(() => {
+    if (!ready || !onboardingDone || playing || gameResult) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        if (!pledgeHandled) {
+          const offered = await pledgeAlreadyOffered();
+          if (cancelled) return;
+          if (!offered) {
+            setPledgeOpen(true);
+            return;
+          }
+        }
+        if (!streakLaunch || launchOpen) return;
+        if (!(await shouldShowStreakLaunch()) || cancelled) return;
+        const days = await getStreakDays();
+        if (cancelled) return;
+        setLaunchWeek(
+          streakWeekCells({
+            streak: streakLaunch.kind === "missed" ? streakLaunch.previous : streakLaunch.streak,
+            claimedDays: days,
+            missed: streakLaunch.kind === "missed",
+          }),
+        );
+        setLaunchOpen(true);
+        await markStreakLaunchShown();
+      } catch {
+        /* storage failure — skip the popup */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, onboardingDone, playing, gameResult, streakLaunch, pledgeHandled, launchOpen]);
 
   const showNewFriend = useCallback(() => {
     void refreshFriends(true);
@@ -285,6 +367,7 @@ export function MainShell() {
     setShowInterests(false);
     setShowRecap(false);
     setShowStreak(false);
+    setDailyFocusRequest(null);
     setPlaying(null);
     setActiveChallenge(null);
     setActiveMatch(null);
@@ -320,6 +403,24 @@ export function MainShell() {
     wasSignedIn.current = isSignedIn;
   }, [isSignedIn, dismissOverlays, setTab, setPromptSave, resumeOnboarding]);
 
+  useEffect(() => {
+    if (!ready || !onboardingDone || !isSignedIn) {
+      setNeedsInterests(false);
+      return;
+    }
+    let cancelled = false;
+    void api<{ categories: unknown[] }>("/v1/me/interests")
+      .then((r) => {
+        if (!cancelled) setNeedsInterests(!(r.categories?.length));
+      })
+      .catch(() => {
+        /* keep the feed reachable if interests can't load */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, onboardingDone, isSignedIn, user?.id]);
+
   // Legacy guest installs finished onboarding without an account — send them to signup.
   useEffect(() => {
     if (!ready || !onboardingDone || isSignedIn) return;
@@ -344,9 +445,13 @@ export function MainShell() {
   }, []);
 
   const continueAfterAuth = useCallback(async () => {
+    if (checkingOnboarding.current) return;
+    checkingOnboarding.current = true;
+    setCheckingInterests(true);
     try {
       const r = await api<{ categories: unknown[] }>("/v1/me/interests");
-      if (r.categories?.length) {
+      if (!Array.isArray(r.categories)) throw new Error("Missing interests in account response");
+      if (r.categories.length) {
         capture("onboarding_auth_routed", {
           next_step: "app",
           reason: "interests_complete",
@@ -355,15 +460,24 @@ export function MainShell() {
         else void refreshFeed();
         return;
       }
-    } catch {
-      // Missing interests is worse than a redundant prompt.
+      capture("onboarding_auth_routed", {
+        next_step: "profile",
+        reason: "needs_profile",
+      });
+      if (onboardingDone) await resumeOnboarding("profile");
+      else setOnboardingStep("profile");
+    } catch (e) {
+      // A server error does not imply a new account. Let the signed-in user retry.
+      if (!onboardingDone) {
+        Alert.alert(
+          "Couldn't verify your account setup",
+          isApiError(e) ? e.userMessage : "Check your connection, then continue with your account.",
+        );
+      }
+    } finally {
+      checkingOnboarding.current = false;
+      setCheckingInterests(false);
     }
-    capture("onboarding_auth_routed", {
-      next_step: "profile",
-      reason: "needs_profile",
-    });
-    if (onboardingDone) await resumeOnboarding("profile");
-    else setOnboardingStep("profile");
   }, [onboardingDone, completeOnboarding, refreshFeed, resumeOnboarding, setOnboardingStep]);
 
   const welcomeGoogle = useCallback(async () => {
@@ -527,7 +641,7 @@ export function MainShell() {
       setGameSubmitting(true);
       const outcome = await savePlay(tagged);
       await noteGameCompletedAnalytics({
-        gameId: game.key,
+        gameId: game.key || tagged.gameKey,
         score: tagged.score,
         durationSeconds: Math.round(tagged.durationMs / 1000),
       });
@@ -636,6 +750,9 @@ export function MainShell() {
       gameId: gameResult.game.key,
       playId: sessionId,
     });
+    if (gameResult.play.daily && outcome.saveState === "saved") {
+      setDailyRefreshNonce((n) => n + 1);
+    }
     setRetryingSave(false);
   }, [gameResult, retryingSave, savePlay, noteEarn]);
 
@@ -696,6 +813,9 @@ export function MainShell() {
         setShowNotif(false);
         return true;
       }
+      if (needsInterests) {
+        return true;
+      }
       if (showInterests) {
         setShowInterests(false);
         return true;
@@ -704,8 +824,23 @@ export function MainShell() {
         setShowRecap(false);
         return true;
       }
+      if (showRewards) {
+        setShowRewards(false);
+        return true;
+      }
       if (showStreak) {
         setShowStreak(false);
+        return true;
+      }
+      if (pledgeOpen) {
+        setPledgeOpen(false);
+        void markPledgeOffered();
+        setPledgeHandled(true);
+        return true;
+      }
+      if (launchOpen) {
+        setLaunchOpen(false);
+        clearStreakLaunch();
         return true;
       }
       if (showWallet) {
@@ -739,9 +874,14 @@ export function MainShell() {
     gameResult,
     showLeaderboard,
     showNotif,
+    needsInterests,
     showInterests,
     showRecap,
+    showRewards,
     showStreak,
+    pledgeOpen,
+    launchOpen,
+    clearStreakLaunch,
     showWallet,
     onlineSearchGame,
     tab,
@@ -779,12 +919,16 @@ export function MainShell() {
       trackScreen("notifications");
       return;
     }
-    if (showInterests) {
+    if (needsInterests || showInterests) {
       trackScreen("edit_interests");
       return;
     }
     if (showRecap) {
       trackScreen("weekly_recap");
+      return;
+    }
+    if (showRewards) {
+      trackScreen("rewards");
       return;
     }
     if (showStreak) {
@@ -805,8 +949,10 @@ export function MainShell() {
     gameResult,
     showLeaderboard,
     showNotif,
+    needsInterests,
     showInterests,
     showRecap,
+    showRewards,
     showStreak,
     showWallet,
     tab,
@@ -814,14 +960,7 @@ export function MainShell() {
 
   if (!ready) {
     return (
-      <BootLoading
-        onRetry={() => {
-          void (async () => {
-            await clearLocalSupabaseSession();
-            await retryBoot();
-          })();
-        }}
-      />
+      <BootLoading onRetry={() => void retryBoot()} />
     );
   }
 
@@ -871,7 +1010,7 @@ export function MainShell() {
           onBack={goBackOnboarding}
           googleAvailable={googleAvailable}
           onGoogleSignIn={() => void welcomeGoogle()}
-          busy={welcomeAuthBusy}
+          busy={welcomeAuthBusy || checkingInterests}
           signedInAs={isSignedIn ? (user?.email ?? t("yourAccount")) : null}
           onContinueSignedIn={() => void continueAfterAuth()}
         />
@@ -943,7 +1082,7 @@ export function MainShell() {
 
   if (gameSubmitting) {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={{ flex: 1, backgroundColor: feedSpec.screen }}>
         <ScreenLoading label={t("savingScore")} />
       </View>
     );
@@ -982,14 +1121,27 @@ export function MainShell() {
             durationMs: gameResult.play.durationMs,
             rank: gameResult.dailyRank,
           }}
+          saveState={gameResult.saveState}
+          saveMessage={gameResult.saveMessage}
+          onRetrySave={() => void retrySave()}
+          retryingSave={retryingSave}
           nextChallengeTitle={nextDailyCategory.label}
-          onPlayNext={() => {
-            void (async () => {
-              const game = await resolveDailyCategoryGame(nextDailyCategory);
-              if (!game) return;
-              setGameResult(null);
-              startGame(game, "daily");
-            })();
+          onPlayNext={async (signal) => {
+            const gameKey = pickDailyGameKeyForCategory(nextDailyCategory);
+            if (!gameKey) return;
+            const entry = await resolveDailyEntry(gameKey);
+            if (signal.aborted) return;
+            if (entry.kind === "play") {
+              startGame(entry.game, "daily");
+            } else {
+              dismissDailyResult({
+                kind: "board",
+                nonce: Date.now(),
+                gameKey,
+                gameTitle: nextDailyCategory.label,
+                categoryId: nextDailyCategory.id,
+              });
+            }
           }}
           onBack={() =>
             dismissDailyResult({
@@ -1139,14 +1291,16 @@ export function MainShell() {
     );
   }
 
-  if (showInterests) {
+  if (needsInterests || showInterests) {
     return (
       <InterestsScreen
         mode="settings"
-        onBack={() => setShowInterests(false)}
+        required={needsInterests}
+        onBack={needsInterests ? undefined : () => setShowInterests(false)}
         onDone={() => {
+          setNeedsInterests(false);
           setShowInterests(false);
-          void refreshFeed();
+          void refreshFeed(true, { replace: true, interestsChanged: true });
         }}
       />
     );
@@ -1164,8 +1318,17 @@ export function MainShell() {
     );
   }
 
+  if (showRewards) {
+    return <RewardsScreen onBack={() => setShowRewards(false)} />;
+  }
+
   if (showStreak) {
-    return <StreakScreen onBack={() => setShowStreak(false)} />;
+    return (
+      <StreakScreen
+        onBack={() => setShowStreak(false)}
+        onOpenRewards={() => setShowRewards(true)}
+      />
+    );
   }
 
   return (
@@ -1189,6 +1352,7 @@ export function MainShell() {
         </View>
         <View style={[styles.tabPane, tab !== "compete" && styles.hidden]}>
           <BattleFlow
+            active={tab === "compete"}
             signedIn={isSignedIn}
             onNeedSignIn={() => requestSignIn("compete")}
             onProfile={() => setTab("vault")}
@@ -1207,6 +1371,8 @@ export function MainShell() {
         </View>
         <View style={[styles.tabPane, tab !== "daily" && styles.hidden]}>
           <DailyCompeteFlow
+            key={user?.id ?? "signed-out"}
+            active={tab === "daily"}
             signedIn={isSignedIn}
             onSignIn={() => requestSignIn("daily")}
             onProfile={() => setTab("vault")}
@@ -1264,6 +1430,61 @@ export function MainShell() {
         </Pressable>
       ) : null}
 
+      <StreakPledgeModal
+        visible={pledgeOpen}
+        onClose={() => {
+          setPledgeOpen(false);
+          void markPledgeOffered();
+          setPledgeHandled(true);
+        }}
+        onPledge={(days) => {
+          void saveStreakPledge(days);
+          setPledgeOpen(false);
+          setPledgeHandled(true);
+          capture("streak_pledge_taken", { challenge_days: days, streak_count: streak });
+        }}
+      />
+      <StreakLaunchModal
+        visible={launchOpen && !!streakLaunch}
+        kind={streakLaunch?.kind ?? "continued"}
+        streak={streakLaunch?.streak ?? streak}
+        previous={streakLaunch?.previous ?? 0}
+        week={launchWeek}
+        freezeCost={wallet?.repairCost ?? 50}
+        canBuyFreeze={Boolean(isSignedIn && wallet)}
+        busy={freezeBusy}
+        error={repairError}
+        onPlay={() => {
+          setLaunchOpen(false);
+          clearStreakLaunch();
+          setTab("feed");
+        }}
+        onProtect={() => {
+          if (freezeBusy) return;
+          if (!isSignedIn) {
+            setRepairError(t("streakRepairSignIn"));
+            return;
+          }
+          setFreezeBusy(true);
+          setRepairError("");
+          void repairStreak(freezeKey.current)
+            .then(async (next) => {
+              applyWallet(next);
+              await markStreakRepaired();
+              freezeKey.current = `freeze-${Date.now()}`;
+              setLaunchOpen(false);
+              clearStreakLaunch();
+            })
+            .catch((e) => {
+              setRepairError(isApiError(e) ? e.userMessage : t("streakRepairFailed"));
+            })
+            .finally(() => setFreezeBusy(false));
+        }}
+        onClose={() => {
+          setLaunchOpen(false);
+          clearStreakLaunch();
+        }}
+      />
       <BottomNav
         active={tab}
         onChange={(next: TabKey) => {
@@ -1307,12 +1528,12 @@ export default function AppRoot() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
+  root: { flex: 1, backgroundColor: feedSpec.screen },
   body: { flex: 1 },
   tabPane: { flex: 1 },
   hidden: { display: "none" },
-  center: { flex: 1, backgroundColor: colors.background, alignItems: "center", justifyContent: "center" },
-  centerPad: { flex: 1, backgroundColor: colors.background, padding: 24, justifyContent: "center", gap: spacing.md },
+  center: { flex: 1, backgroundColor: feedSpec.screen, alignItems: "center", justifyContent: "center" },
+  centerPad: { flex: 1, backgroundColor: feedSpec.screen, padding: 24, justifyContent: "center", gap: spacing.md },
   banner: {
     backgroundColor: colors.cardAlt,
     marginHorizontal: spacing.md,

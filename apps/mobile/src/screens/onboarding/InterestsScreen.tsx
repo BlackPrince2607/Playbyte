@@ -27,6 +27,8 @@ type Props = {
   onBack?: () => void;
   /** Settings: preselect saved interests and use a Save CTA (no onboarding step chrome). */
   mode?: "onboarding" | "settings";
+  /** Block leaving until at least one category is saved (legacy accounts with no picks). */
+  required?: boolean;
 };
 
 const FALLBACK: Category[] = [
@@ -122,7 +124,7 @@ function iconFor(c: Category): string {
   return ICONS_FUZZY.find(([k]) => hay.includes(k))?.[1] ?? "✨";
 }
 
-export function InterestsScreen({ onDone, onBack, mode = "onboarding" }: Props) {
+export function InterestsScreen({ onDone, onBack, mode = "onboarding", required = false }: Props) {
   const insets = useSafeAreaInsets();
   const { t, fonts: ui, language } = useLanguage();
   const settings = mode === "settings";
@@ -170,40 +172,35 @@ export function InterestsScreen({ onDone, onBack, mode = "onboarding" }: Props) 
 
   async function finish() {
     setSaveError("");
-    const shouldPersist = !usingFallback && (settings || picked.length > 0);
-    if (settings && usingFallback) {
+    if (picked.length === 0) {
+      setSaveError(t("pickAtLeastOneInterest"));
+      return;
+    }
+    if (usingFallback) {
       setSaveError(t("couldNotSaveInterests"));
       return;
     }
-    if (shouldPersist) {
-      setSaving(true);
-      try {
-        await api("/v1/me/interests", {
-          method: "PUT",
-          body: JSON.stringify({ categoryIds: picked }),
-        });
-        capture("interests_saved", {
-          mode: settings ? "settings" : "onboarding",
-          selected_count: picked.length,
-          outcome: "success",
-        });
-      } catch (e) {
-        capture("interests_saved", {
-          mode: settings ? "settings" : "onboarding",
-          selected_count: picked.length,
-          outcome: "failed",
-        });
-        setSaveError(isApiError(e) ? e.userMessage : t("couldNotSaveInterests"));
-        return;
-      } finally {
-        setSaving(false);
-      }
-    } else {
+    setSaving(true);
+    try {
+      await api("/v1/me/interests", {
+        method: "PUT",
+        body: JSON.stringify({ categoryIds: picked }),
+      });
       capture("interests_saved", {
         mode: settings ? "settings" : "onboarding",
         selected_count: picked.length,
-        outcome: "skipped_persist",
+        outcome: "success",
       });
+    } catch (e) {
+      capture("interests_saved", {
+        mode: settings ? "settings" : "onboarding",
+        selected_count: picked.length,
+        outcome: "failed",
+      });
+      setSaveError(isApiError(e) ? e.userMessage : t("couldNotSaveInterests"));
+      return;
+    } finally {
+      setSaving(false);
     }
     onDone(categories.filter((c) => picked.includes(c.id)));
   }
@@ -215,7 +212,9 @@ export function InterestsScreen({ onDone, onBack, mode = "onboarding" }: Props) 
   return (
     <View style={[onboardingStyles.root, { paddingTop: insets.top + 4 }]}>
       <View style={styles.pad}>
-        <View style={onboardingStyles.header}>{onBack ? <BackButton onPress={onBack} plain /> : null}</View>
+        <View style={onboardingStyles.header}>
+          {onBack && !required ? <BackButton onPress={onBack} plain /> : null}
+        </View>
       </View>
 
       <View style={[styles.pad, { flex: 1, minHeight: 0, paddingBottom: 108 + insets.bottom }]}>
@@ -289,10 +288,15 @@ export function InterestsScreen({ onDone, onBack, mode = "onboarding" }: Props) 
             {saveError}
           </Text>
         ) : null}
+        {picked.length === 0 && !loading ? (
+          <Text style={[type.metadata, { color: colors.lilac, textAlign: "center", fontFamily: ui.body }]}>
+            {t("pickAtLeastOneInterest")}
+          </Text>
+        ) : null}
         <CtaButton
           label={saving ? t("saving") : settings ? t("save") : t("continue")}
           icon={saving ? null : settings ? "checkmark" : "arrow-forward"}
-          disabled={loading || saving}
+          disabled={loading || saving || picked.length === 0}
           onPress={() => void finish()}
           style={{ alignSelf: "stretch" }}
         />

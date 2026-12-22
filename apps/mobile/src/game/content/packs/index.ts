@@ -7,6 +7,15 @@
 type PackModule = { items?: unknown; default?: { items?: unknown } };
 const items = (m: PackModule) => (m.default ?? m).items;
 
+/** Base pack plus the prepared reserve, so offline play has the extra questions too. */
+async function withReserve(base: Promise<unknown>, reserve: Promise<unknown>): Promise<unknown> {
+  const [baseItems, reserveItems] = await Promise.all([base, reserve]);
+  const primary = Array.isArray(baseItems) ? baseItems : [];
+  const extra = Array.isArray(reserveItems) ? reserveItems : [];
+  const ids = new Set(primary.map((item) => (item && typeof item === "object" ? (item as { id?: unknown }).id : undefined)));
+  return [...primary, ...extra.filter((item) => !ids.has(item && typeof item === "object" ? (item as { id?: unknown }).id : undefined))];
+}
+
 export const FALLBACK_PACKS: Record<string, () => Promise<unknown>> = {
   flag: () => import("./flag.json").then(items),
   indian_state: () => import("./indian_state.json").then(items),
@@ -16,9 +25,9 @@ export const FALLBACK_PACKS: Record<string, () => Promise<unknown>> = {
   emoji_phrase: () => import("./emoji_phrase.json").then(items),
   emoji_word: () => import("./emoji_word.json").then(items),
   emoji_song: () => import("./emoji_song.json").then(items),
-  emoji_cricket: () => import("./emoji_cricket.json").then(items),
-  emoji_football: () => import("./emoji_football.json").then(items),
-  emoji_mythology: () => import("./emoji_mythology.json").then(items),
+  emoji_cricket: () => withReserve(import("./emoji_cricket.json").then(items), import("./reserve/emoji_cricket.json").then(items)),
+  emoji_football: () => withReserve(import("./emoji_football.json").then(items), import("./reserve/emoji_football.json").then(items)),
+  emoji_mythology: () => withReserve(import("./emoji_mythology.json").then(items), import("./reserve/emoji_mythology.json").then(items)),
   cricketer: () => import("./cricketer.json").then(items),
   footballer: () => import("./footballer.json").then(items),
   myth_figure: () => import("./myth_figure.json").then(items),
@@ -38,9 +47,9 @@ export const FALLBACK_PACKS_HI: Record<string, () => Promise<unknown>> = {
   emoji_phrase: () => import("./hi/emoji_phrase.json").then(items),
   emoji_word: () => import("./hi/emoji_word.json").then(items),
   emoji_song: () => import("./hi/emoji_song.json").then(items),
-  emoji_cricket: () => import("./hi/emoji_cricket.json").then(items),
-  emoji_football: () => import("./hi/emoji_football.json").then(items),
-  emoji_mythology: () => import("./hi/emoji_mythology.json").then(items),
+  emoji_cricket: () => withReserve(import("./hi/emoji_cricket.json").then(items), import("./reserve/hi/emoji_cricket.json").then(items)),
+  emoji_football: () => withReserve(import("./hi/emoji_football.json").then(items), import("./reserve/hi/emoji_football.json").then(items)),
+  emoji_mythology: () => withReserve(import("./hi/emoji_mythology.json").then(items), import("./reserve/hi/emoji_mythology.json").then(items)),
   cricketer: () => import("./hi/cricketer.json").then(items),
   footballer: () => import("./hi/footballer.json").then(items),
   myth_figure: () => import("./hi/myth_figure.json").then(items),

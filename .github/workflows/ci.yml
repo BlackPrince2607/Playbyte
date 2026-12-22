@@ -78,4 +78,3 @@ jobs:
           cache: pnpm
       - run: pnpm install
       - run: pnpm audit --audit-level=high
-        continue-on-error: true

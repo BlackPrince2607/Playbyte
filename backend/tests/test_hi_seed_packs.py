@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 from scripts.import_content import DEFAULT_DIR, HI_DIR, default_pack_paths, load_pack_file
 
 EN_PACKS = (

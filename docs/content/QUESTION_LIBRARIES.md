@@ -69,7 +69,7 @@ For those, use **editorial polls** (CMS or the packs below), not OpenTDB.
 
 ## Auto-refresh (every 4 hours)
 
-Each run **fills** the feed from the India-trend agent (~20 cards per category), reads engagement insights (responses / likes / comments / shares) so the next batch leans into what worked, **publishes the new batch first**, then retires **all** previous live moments. Evergreen cards have **no short `endsAt` TTL** — they stay until retired — so a late/slow cron never leaves a games-only gap. Timed event/brief cards may still carry an `endsAt`.
+Each run **fills** the feed from the India-trend agent (~20 cards per category), reads engagement insights (responses / likes / comments / shares) so the next batch leans into what worked, **publishes the new batch first**, then retires **all** previous live moments. The job also refreshes live news trends and drops finished event briefs. Evergreen cards have **no short `endsAt` TTL** — they stay until retired — so a late/slow cron never leaves a games-only gap. Timed event/brief cards expire with the event window. The swipe feed shows fresh unanswered cards first, then stale unattended cards.
 
 1. Workflow: [`.github/workflows/refresh-feed-content.yml`](../../.github/workflows/refresh-feed-content.yml)
 2. Script: `python scripts/refresh_feed_content.py --per-category 20 --count 12 --window-hours 4`

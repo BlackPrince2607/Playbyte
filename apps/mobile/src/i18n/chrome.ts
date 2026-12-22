@@ -84,7 +84,13 @@ const HI: Record<string, string> = {
   "Solve it!": "हल करो!",
   "True or trap?": "ट्रू या ट्रैप?",
   "Next clue": "अगला क्लू",
+  Hint: "हिंट",
+  Rules: "रूल्स",
   "50/50": "50/50",
+  "Show a start": "शुरुआत दिखाओ",
+  "Show the way": "रास्ता दिखाओ",
+  "Solve one pair": "एक जोड़ी हल करो",
+  "Where?": "कहाँ?",
   // In-game HUD (maze / connect)
   Pairs: "जोड़े",
   Filled: "भरा",

@@ -1,14 +1,18 @@
 import type { Rng } from "../core/rng";
 
 /**
- * Sample up to `k` items, preferring ones not in `avoid`. When the fresh set is too small,
- * fills the rest from avoided items so games still start with a full pool.
+ * Sample up to `k` items that are not in `avoid`.
+ * Completed and recently exposed items stay out. An exhausted pool returns fewer items.
+ * Pass `review: true` to keep previously seen items in the pool, after the unseen ones.
+ * Engines use that so seen items can supply answer options and can be replayed once
+ * the unseen items run out. Unseen items are still preferred as questions via `used`.
  */
 export function samplePreferFresh<T extends { id: string }>(
   items: readonly T[],
   avoid: ReadonlySet<string> | readonly string[],
   rng: Rng,
   k: number,
+  review = false,
 ): T[] {
   const take = Math.max(0, Math.min(k, items.length));
   if (!take) return [];
@@ -16,26 +20,23 @@ export function samplePreferFresh<T extends { id: string }>(
   if (!avoidSet.size) return rng.sample(items, take);
 
   const fresh = items.filter((i) => !avoidSet.has(i.id));
-  if (fresh.length >= take) return rng.sample(fresh, take);
+  if (fresh.length >= take || !review) return rng.sample(fresh, Math.min(take, fresh.length));
 
   const stale = items.filter((i) => avoidSet.has(i.id));
   return [...rng.shuffle(fresh), ...rng.sample(stale, take - fresh.length)];
 }
 
 /**
- * IDs to treat as already-used at session start so the first rounds skip recent content.
- * Always leaves at least `keepFresh` pool ids available (or the whole pool when smaller).
+ * IDs to treat as already-used at session start so rounds skip completed and recent content.
  */
 export function seedUsedFromRecent(
   poolIds: readonly string[],
   avoid: readonly string[],
-  keepFresh: number,
+  _keepFresh: number,
 ): string[] {
   if (!poolIds.length || !avoid.length) return [];
   const inPool = new Set(poolIds);
-  const recent = avoid.filter((id) => inPool.has(id));
-  const maxUsed = Math.max(0, poolIds.length - Math.max(1, keepFresh));
-  return recent.slice(-maxUsed);
+  return avoid.filter((id) => inPool.has(id));
 }
 
 /** Pull content ids from an engine state that tracks `used` (quiz / choice / word-search). */

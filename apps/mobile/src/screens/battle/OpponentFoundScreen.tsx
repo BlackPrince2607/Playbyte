@@ -18,7 +18,7 @@ import type { OnlineMatch } from "../../api";
 import { AvatarImage } from "../../components/AvatarImage";
 import { CloseButton } from "../../components/CloseButton";
 import { useApp } from "../../context/AppContext";
-import { colors, radius, spacing, surface } from "../../theme/colors";
+import { colors, feedSpec, radius, spacing, surface } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 
 export type DuelPreview = {
@@ -126,9 +126,6 @@ export function OpponentFoundScreen({
       </View>
 
       <View style={styles.body}>
-        <View style={[styles.ambient, styles.aLime]} />
-        <View style={[styles.ambient, styles.aPink]} />
-
         <Animated.View entering={FadeIn.duration(300)} style={styles.badge}>
           <View style={styles.dot} />
           <Text style={styles.badgeText}>{badgeLabel}</Text>
@@ -222,7 +219,7 @@ export function OpponentFoundScreen({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.ink },
+  root: { flex: 1, backgroundColor: feedSpec.screen },
   header: {
     height: 64,
     paddingHorizontal: spacing.margin,
@@ -260,15 +257,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingBottom: spacing.xl,
   },
-  ambient: {
-    position: "absolute",
-    width: 280,
-    height: 280,
-    borderRadius: 140,
-    opacity: 0.22,
-  },
-  aLime: { top: 20, left: -80, backgroundColor: surface.lime },
-  aPink: { top: 160, right: -100, backgroundColor: colors.pink },
   badge: {
     flexDirection: "row",
     alignItems: "center",

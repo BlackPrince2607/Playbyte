@@ -42,8 +42,22 @@ describe("spot_pair content", () => {
     for (const item of bundle.items) assert.ok(pairFromItem(item), item.id);
     for (const v of spotMeta.variations) {
       const [need] = spotEngine.contentNeeds(definition({ engine: "spot_difference", variation: v.id }));
-      assert.ok(selectItems(bundle, need).length >= 3, v.id);
+      assert.ok(selectItems(bundle, need).length >= 8, v.id);
     }
+  });
+
+  it("draws from the full pack so a theme is not stuck on four pictures", () => {
+    const { runner } = playHeadless({
+      engine: spotEngine,
+      definition: definition({ engine: "spot_difference", variation: "city", difficulty: { start: 0 } }),
+      content: bundle,
+      pickAction: () => null,
+      stopAfter: 0,
+    });
+    const pool = runner.getSnapshot().state.pool;
+    assert.ok(pool.length >= 8, `pool ${pool.length}`);
+    assert.ok(pool.some((p) => p.id.includes(".city.")), "keeps city scenes");
+    assert.ok(pool.some((p) => !p.id.includes(".city.")), "fills from other themes");
   });
 
   it("requires distinct left/right art and never invents stamp overlays", () => {

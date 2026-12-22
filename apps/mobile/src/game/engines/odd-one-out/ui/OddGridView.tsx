@@ -107,7 +107,7 @@ export function OddGridView({
     return (
       <View
         onLayout={onHostLayout}
-        style={{ flex: 1, minHeight: 0, gap: spacing.sm, alignItems: "center", justifyContent: "center" }}
+        style={{ flex: 1, minHeight: 0, gap: spacing.sm, alignItems: "center", justifyContent: "center", paddingTop: 4 }}
       >
         {body}
       </View>

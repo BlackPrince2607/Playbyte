@@ -20,8 +20,9 @@ def test_render_play_share_card_png() -> None:
     png = _render_play("Emoji Movies", 420, detail="8/10 correct", brag="Better than 72% of players")
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     assert len(png) > 1000
-    from PIL import Image
     from io import BytesIO
+
+    from PIL import Image
 
     img = Image.open(BytesIO(png))
     assert img.size == (1080, 1350)

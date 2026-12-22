@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.postgres.models import Category, Moment
@@ -19,17 +19,8 @@ async def revive_expired_live_moments(session: AsyncSession) -> int:
     A missed/late refresh used to leave status=live rows invisible to the feed (ends_at filter),
     which collapsed the swipe list to games-only. Keep them servable until the next publish retires them.
     """
-    now = datetime.now(UTC)
-    result = await session.execute(
-        update(Moment)
-        .where(
-            Moment.status == "live",
-            Moment.ends_at.is_not(None),
-            Moment.ends_at <= now,
-        )
-        .values(ends_at=None, updated_at=now)
-    )
-    return int(result.rowcount or 0)
+    # Expired cards stay expired. Clearing ends_at would put finished events back in the feed.
+    return 0
 
 
 async def ensure_category_stock(
@@ -48,7 +39,11 @@ async def ensure_category_stock(
     now = datetime.now(UTC)
     created = 0
     cats = list(await session.scalars(select(Category).where(Category.id.in_(category_ids))))
+    from app.modules.content.lifecycle import classify_content, policy_for
+
     for cat in cats:
+        if not policy_for(cat.slug).evergreen_allowed:
+            continue
         live = await session.scalar(
             select(func.count())
             .select_from(Moment)
@@ -94,6 +89,12 @@ async def ensure_category_stock(
                 prompt_hi=None,
                 content_lang="en",
             )
+            row.content_class = classify_content(
+                category=cat.slug,
+                has_live_trend=False,
+                source_type="catalog",
+                is_knowledge=card.scoring_mode == "correct_option",
+            )
             await transition_moment(session, row.id, "ready", actor_id)
             await transition_moment(session, row.id, "live", actor_id)
             created += 1
@@ -101,7 +102,7 @@ async def ensure_category_stock(
 
 
 async def ensure_feed_has_moments(session: AsyncSession, actor_id: UUID | None = None) -> int:
-    """If the live feed pool is empty, revive expired live cards, then top up from the catalog."""
+    """If the live feed pool is empty, top up from the catalog, then revive expired cards."""
     now = datetime.now(UTC)
     open_count = await session.scalar(
         select(func.count())
@@ -113,7 +114,9 @@ async def ensure_feed_has_moments(session: AsyncSession, actor_id: UUID | None =
     )
     if int(open_count or 0) > 0:
         return 0
-    revived = await revive_expired_live_moments(session)
+    # Prefer catalog evergreen over un-expiring timed event cards from a missed refresh.
+    category_ids = list(await session.scalars(select(Category.id)))
+    stocked = await ensure_category_stock(session, category_ids, actor_id)
     open_after = await session.scalar(
         select(func.count())
         .select_from(Moment)
@@ -123,6 +126,6 @@ async def ensure_feed_has_moments(session: AsyncSession, actor_id: UUID | None =
         )
     )
     if int(open_after or 0) > 0:
-        return revived
-    category_ids = list(await session.scalars(select(Category.id)))
-    return revived + await ensure_category_stock(session, category_ids, actor_id)
+        return stocked
+    revived = await revive_expired_live_moments(session)
+    return stocked + revived

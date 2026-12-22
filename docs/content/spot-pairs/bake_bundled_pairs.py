@@ -39,18 +39,26 @@ SCENES: list[tuple[str, str, str]] = [
     ("shapes_kitchen_1", "shapes", "Kitchen counter"),
     ("shapes_living_1", "shapes", "Living room"),
     ("shapes_shelf_1", "shapes", "Book shelf"),
+    ("shapes_bedroom_1", "shapes", "Bedroom"),
+    ("shapes_studio_1", "shapes", "Art studio"),
     ("city_skyline_1", "city", "City skyline"),
     ("city_street_1", "city", "Busy street"),
     ("city_night_1", "city", "Night lights"),
     ("city_market_1", "city", "Urban market"),
+    ("city_harbor_1", "city", "Harbor"),
+    ("city_plaza_1", "city", "City plaza"),
     ("garden_flowers_1", "garden", "Flower bed"),
     ("garden_park_1", "garden", "Park lawn"),
     ("garden_path_1", "garden", "Garden path"),
     ("garden_greenhouse_1", "garden", "Greenhouse"),
+    ("garden_pond_1", "garden", "Garden pond"),
+    ("garden_veggie_1", "garden", "Vegetable garden"),
     ("space_nebula_1", "space", "Nebula"),
     ("space_milky_1", "space", "Milky Way"),
     ("space_earth_1", "space", "Earth from orbit"),
     ("space_stars_1", "space", "Star field"),
+    ("space_rocket_1", "space", "Rocket launch"),
+    ("space_moon_1", "space", "Moon base"),
 ]
 
 HI_TITLES = {
@@ -70,6 +78,14 @@ HI_TITLES = {
     "Milky Way": "आकाशगंगा",
     "Earth from orbit": "अंतरिक्ष से धरती",
     "Star field": "तारों भरा आकाश",
+    "Bedroom": "शयनकक्ष",
+    "Art studio": "कला स्टूडियो",
+    "Harbor": "बंदरगाह",
+    "City plaza": "शहर का चौक",
+    "Garden pond": "बगीचे का तालाब",
+    "Vegetable garden": "सब्ज़ियों का बगीचा",
+    "Rocket launch": "रॉकेट",
+    "Moon base": "चाँद पर बेस",
 }
 
 

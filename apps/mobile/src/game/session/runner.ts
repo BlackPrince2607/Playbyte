@@ -60,7 +60,6 @@ export class SessionRunner<S, A, P> {
   private readonly rng: Rng;
   private readonly wall: () => number;
   private readonly maxScore: number;
-  private roundOutcomes: ActionOutcome[] = [];
   private outcomeSeq = 0;
   private lastOutcome?: ActionOutcome & { seq: number };
   private statusBeforePause: SessionStatus | null = null;
@@ -82,6 +81,9 @@ export class SessionRunner<S, A, P> {
       const live = rest.status === "playing" || rest.status === "roundOver";
       this.meta = { ...rest, status: live ? "paused" : rest.status };
       if (live) this.statusBeforePause = rest.status;
+      else if (rest.status === "paused") {
+        this.statusBeforePause = engine.status(this.state) === "roundOver" ? "roundOver" : "playing";
+      }
       opts.clock.pause();
       this.refresh(false);
       this.emit("GAME_RESTORED", { fromStatus: rest.status });
@@ -313,7 +315,12 @@ export class SessionRunner<S, A, P> {
   private recordOutcome(o: ActionOutcome) {
     const before = this.meta.performance.streak;
     this.meta.performance = recordOutcome(this.meta.performance, o);
-    this.roundOutcomes.push(o);
+    const round = this.meta.roundProgress;
+    this.meta.roundProgress = {
+      attempts: (round?.attempts ?? 0) + 1,
+      correct: (round?.correct ?? 0) + (o.correct ? 1 : 0),
+      totalResponseMs: (round?.totalResponseMs ?? 0) + o.responseMs,
+    };
     this.lastOutcome = { ...o, seq: ++this.outcomeSeq };
     const props = { correct: o.correct, responseMs: Math.round(o.responseMs), points: o.points ?? 0 };
     this.emit("ANSWER_SUBMITTED", props);
@@ -324,11 +331,11 @@ export class SessionRunner<S, A, P> {
   }
 
   private roundSummary(): RoundSummary {
-    const n = this.roundOutcomes.length;
+    const round = this.meta.roundProgress;
     return {
-      attempts: n,
-      correct: this.roundOutcomes.filter((o) => o.correct).length,
-      avgResponseMs: n ? this.roundOutcomes.reduce((s, o) => s + o.responseMs, 0) / n : 0,
+      attempts: round?.attempts ?? 0,
+      correct: round?.correct ?? 0,
+      avgResponseMs: round?.attempts ? round.totalResponseMs / round.attempts : 0,
     };
   }
 
@@ -365,7 +372,7 @@ export class SessionRunner<S, A, P> {
       this.meta.difficulty = { level, history: [...this.meta.difficulty.history, { round: round + 1, level }].slice(-50) };
       this.emit("DIFFICULTY_CHANGED", { from: prev, to: level });
     }
-    this.roundOutcomes = [];
+    delete this.meta.roundProgress;
     this.meta.status = "roundOver";
   }
 
@@ -379,9 +386,9 @@ export class SessionRunner<S, A, P> {
     const summary = this.roundSummary();
     const round = this.opts.engine.progress(this.state).round;
     if (!this.meta.rounds?.some((r) => r.round === round)) this.recordRound(summary, round, true);
-    if (this.roundOutcomes.length) {
+    if (summary.attempts) {
       this.emit("ROUND_COMPLETED", { ...summary, avgResponseMs: Math.round(summary.avgResponseMs) });
-      this.roundOutcomes = [];
+      delete this.meta.roundProgress;
     }
     this.meta.status = "completed";
     this.meta.completedAt = this.wall();

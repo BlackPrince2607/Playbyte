@@ -10,7 +10,8 @@ import Animated, {
 } from "react-native-reanimated";
 import { useLanguage } from "../context/LanguageContext";
 import { prefersReducedMotion } from "../game/ui/feedback";
-import { colors, radius, spacing } from "../theme/colors";
+import { FEED_CHROME } from "../lib/feedLayout";
+import { colors, feedSpec, radius, spacing } from "../theme/colors";
 import { feedCard, fonts, type } from "../theme/typography";
 
 type Props = {
@@ -124,7 +125,7 @@ export function AnswerButton({
               style={[
                 tile ? type.bodyLg : styles.optionLabel,
                 compact && feedCard.optionCompact,
-                { fontFamily: ui.bodyBold },
+                { fontFamily: ui.displayMedium, color: feedSpec.text },
               ]}
               numberOfLines={2}
               ellipsizeMode="tail"
@@ -148,14 +149,14 @@ export function AnswerButton({
 const styles = StyleSheet.create({
   tilePressable: { flex: 1 },
   btn: {
-    backgroundColor: colors.cardAlt,
-    borderWidth: 1.5,
-    borderColor: "rgba(245, 240, 255, 0.14)",
-    borderRadius: 16,
-    paddingVertical: 16,
-    paddingHorizontal: 20,
+    backgroundColor: feedSpec.well,
+    borderWidth: 1,
+    borderColor: feedSpec.wellBorder,
+    borderRadius: FEED_CHROME.optionRadius,
+    paddingVertical: FEED_CHROME.optionPadV,
+    paddingHorizontal: FEED_CHROME.optionPadH,
     overflow: "hidden",
-    minHeight: 56,
+    minHeight: FEED_CHROME.optionMinHeight,
     flexShrink: 0,
     justifyContent: "center",
   },
@@ -169,7 +170,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     backgroundColor: colors.cardAlt,
   },
-  selected: { borderColor: colors.lime, borderWidth: 2 },
+  selected: { borderColor: feedSpec.lime, borderWidth: 1.5 },
   selectedSoft: {
     backgroundColor: colors.limeGlow,
     shadowColor: colors.lime,

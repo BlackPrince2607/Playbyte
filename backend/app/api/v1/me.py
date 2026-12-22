@@ -51,7 +51,7 @@ class PrivacyIn(BaseModel):
 
 
 class InterestsIn(BaseModel):
-    categoryIds: list[UUID]
+    categoryIds: list[UUID] = Field(min_length=1, max_length=20)
 
 
 class PushTokenIn(BaseModel):
@@ -216,6 +216,91 @@ async def put_interests(
             session.add(GuestInterest(guest_session_id=actor.guest_id, category_id=cid))
     await ensure_category_stock(session, body.categoryIds, actor.user_id)
     return {"ok": True}
+
+
+@router.get("/content-stats")
+async def content_stats(
+    session: AsyncSession = Depends(get_session),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    """Personal trivia and category statistics from recorded answers and plays."""
+    from sqlalchemy import func
+
+    from app.infrastructure.postgres.models import Moment, MomentOption, MomentView
+    from app.modules.feed.service import load_live_moments
+
+    if actor.user_id:
+        response_owner = Response.user_id == actor.user_id
+        view_owner = MomentView.user_id == actor.user_id
+        play_owner = GamePlay.user_id == actor.user_id
+    else:
+        response_owner = Response.guest_session_id == actor.guest_id
+        view_owner = MomentView.guest_session_id == actor.guest_id
+        play_owner = GamePlay.guest_session_id == actor.guest_id
+
+    rows = (
+        await session.execute(
+            select(
+                Category.slug,
+                Moment.scoring_mode,
+                MomentOption.is_correct,
+                func.count(),
+            )
+            .select_from(Response)
+            .join(Moment, Moment.id == Response.moment_id)
+            .join(MomentOption, MomentOption.id == Response.option_id)
+            .join(Category, Category.id == Moment.category_id)
+            .where(response_owner)
+            .group_by(Category.slug, Moment.scoring_mode, MomentOption.is_correct)
+        )
+    ).all()
+    categories: dict[str, dict[str, int]] = {}
+    trivia_answered = 0
+    trivia_correct = 0
+    answers = 0
+    for slug, scoring, correct, count in rows:
+        bucket = categories.setdefault(slug, {"answers": 0, "triviaAnswered": 0, "triviaCorrect": 0})
+        bucket["answers"] += int(count)
+        answers += int(count)
+        if scoring == "correct_option":
+            bucket["triviaAnswered"] += int(count)
+            trivia_answered += int(count)
+            if correct:
+                bucket["triviaCorrect"] += int(count)
+                trivia_correct += int(count)
+    views = await session.scalar(select(func.count()).select_from(MomentView).where(view_owner))
+    skips = await session.scalar(
+        select(func.count()).select_from(MomentView).where(view_owner, MomentView.interaction_status == "SKIPPED")
+    )
+    plays = await session.scalar(select(func.count()).select_from(GamePlay).where(play_owner))
+
+    live = await load_live_moments(session)
+    seen_ids = set(await session.scalars(select(MomentView.moment_id).where(view_owner)))
+    answered_ids = set(await session.scalars(select(Response.moment_id).where(response_owner)))
+    unseen = [moment for moment in live if moment.id not in seen_ids and moment.id not in answered_ids]
+    return {
+        "answers": answers,
+        "views": int(views or 0),
+        "skips": int(skips or 0),
+        "gamePlays": int(plays or 0),
+        "trivia": {
+            "answered": trivia_answered,
+            "correct": trivia_correct,
+            "accuracy": round(trivia_correct / trivia_answered, 3) if trivia_answered else None,
+        },
+        "categories": [
+            {
+                "category": slug,
+                **values,
+                "accuracy": round(values["triviaCorrect"] / values["triviaAnswered"], 3)
+                if values["triviaAnswered"]
+                else None,
+            }
+            for slug, values in sorted(categories.items())
+        ],
+        "hasNewContent": bool(unseen),
+        "unseenValidCount": len(unseen),
+    }
 
 
 @router.get("/recap/weekly")

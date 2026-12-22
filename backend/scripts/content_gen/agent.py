@@ -22,11 +22,13 @@ from typing import Any
 from scripts.content_gen.catalog import (
     POLLS,
     QUIZZES,
-    TREND_POLL_TYPES,
     TREND_QUIZ_TYPES,
     Card,
+    _parse_expires_at,
     bank_labels,
     bank_text,
+    brief_is_active,
+    brief_window_end,
     briefs_for,
     fact_issues,
     generate_stock,
@@ -262,9 +264,14 @@ def _category_rules(slug: str) -> list[str]:
         "Stay inside categoryScope for this slug only.",
         "Only use allowedFormats and typesByFormat from the user payload "
         "(polls may use engagement pollTypes from pollPlaybook / POLLS standard).",
-        "If verifiedTrends is empty: ship strong evergreen PLAY — do NOT fake viral framing.",
+        "Polls and trivia must use verifiedTrends when that list is present. "
+        "If verifiedTrends is empty: write fresh original cards for today — do NOT fake viral framing.",
         "Polls: follow pollPlaybook explore angles and tone. Aim for 23/30+ engagement quality.",
         "Vary formats across the batch when multiple formats are allowed.",
+        "Give every candidate a conceptKey: a short English phrase naming the underlying question or idea. "
+        "English and Hindi cards about the same idea must use the same conceptKey.",
+        "When a candidate uses a verifiedTrends row, copy that row's trendId into sourceReference and its topic into topic.",
+        "Include qualityScore from 0 to 1. Prefer fewer strong candidates over filling the requested count.",
     ]
     specific: dict[str, list[str]] = {
         "football": [
@@ -325,12 +332,20 @@ def _category_rules(slug: str) -> list[str]:
     return [*shared, *extras]
 
 
-def normalize_verified_trends(briefs: list[dict[str, Any]], *, today: date | None = None) -> list[dict[str, Any]]:
+def normalize_verified_trends(
+    briefs: list[dict[str, Any]],
+    *,
+    today: date | None = None,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
     """Provider-agnostic trend context derived from verified event briefs (never invent trends)."""
-    today = today or datetime.now(UTC).date()
+    now = now or datetime.now(UTC)
+    today = today or now.date()
     out: list[dict[str, Any]] = []
     for brief in briefs:
         if not isinstance(brief, dict) or not brief.get("id"):
+            continue
+        if not brief_is_active(brief, now):
             continue
         raw_date = str(brief.get("eventDate") or "").strip()
         event_day: date | None = None
@@ -388,7 +403,7 @@ def merge_verified_trends(
 ) -> list[dict[str, Any]]:
     """Merge ops manual trends with brief-derived trends for one category."""
     now = now or datetime.now(UTC)
-    brief_trends = normalize_verified_trends(briefs, today=now.date())
+    brief_trends = normalize_verified_trends(briefs, today=now.date(), now=now)
     manual = normalize_manual_trends(
         manual_rows if manual_rows is not None else trends_for(slug, now=now),
         slug=slug,
@@ -467,7 +482,8 @@ def build_shared_system_rules(
         "Return JSON with a candidates array. English fields only — never promptHi, labelHi, or optionsHi.",
         "Every candidate category must equal the requested category.",
         "Stay inside categoryScope — never write a card that belongs in a different onboarding category.",
-        f"Today is {today}. Prefer verified live/upcoming India context from verifiedTrends when present.",
+        f"Today is {today}. Polls and trivia must use verified live/upcoming India context from verifiedTrends when that list is present.",
+        "When verifiedTrends is present, every poll must be about one of those current topics.",
         "Never invent a trend. Never claim something is trending/viral without a matching verifiedTrends row.",
         mix_rule,
         "FORMAT FIELD (critical): set format to exactly one of allowedFormats "
@@ -476,13 +492,13 @@ def build_shared_system_rules(
         "questionType / contentType MUST be from typesByFormat[format] for that format.",
         "Skip find_the_difference in text generation (image pack handles it).",
         "Predictions: at most ~10% of the batch, only for upcoming verifiedTrends/briefs with briefId when required.",
-        "If verifiedTrends is empty: ship strong evergreen PLAY (scenarios, recognition, sharp debates) "
-        "— without viral/trending wording. Evergreen is not a synonym for boring trivia.",
+        "If verifiedTrends is empty: write fresh original cards for today, without viral/trending wording "
+        "and without copying evergreenBank prompts.",
         "Not formal survey speak. Not essays. Spicy but friendly. Understandable in ~3 seconds.",
         "MOBILE READABILITY (critical): prompt max ~90 characters / ~18 words. Option labels max ~36 characters.",
         "Write a complete readable question — never cryptic stubs like 'Heat level. You…' or 'Movement today is…'.",
         "Avoid long dictionary definitions ('X is a…' with a paragraph). Keep quizzes punchy and scannable.",
-        "trivia/quiz: exactly one correct option. poll/this_or_that: isCorrect false on every option.",
+        "trivia/quiz: exactly one correct option and exactly 4 options. poll/this_or_that: isCorrect false on every option.",
         "Incorrect quiz/trivia options must be plausible — no absurd distractors, no 'All/None of the above'.",
         "Two options use type predict. Three or four use type pulse.",
         "Do not use gambling words.",
@@ -579,7 +595,9 @@ def build_hindi_purity_rules() -> list[str]:
 
 def build_output_contract(need: int) -> list[str]:
     return [
-        "Output schema per candidate: format, category, questionType, type, prompt, options[{label,isCorrect}], briefId.",
+        "Output schema per candidate: format, category, questionType, type, prompt, options[{label,isCorrect}], briefId, evidence[{source, excerpt}].",
+        "For factual cards, evidence must cite a reliable page and quote the passage that states the marked answer. Do not invent sources.",
+        "Follow categoryProfile: its topic clusters, quality standards, strong examples, and repetition controls.",
         "Do NOT include promptHi, labelHi, or optionsHi — they are forbidden in this stage.",
         f"Aim for about {need} strong candidates. Quality over quantity — return fewer rather than pad with weak cards.",
         "Pass an internal swipe-feed check before including a card: clear in ~3s, reason to tap, specific not generic.",
@@ -660,6 +678,7 @@ def _messages(
             {n for prompt in (avoid_prompts or []) for n in proper_names(str(prompt))}
         )[:40],
         "engagementInsights": insights or {},
+        "categoryProfile": __import__("scripts.content_gen.category_profiles", fromlist=["profile_for"]).profile_for(slug, "en"),
         "voiceExamples": {
             "englishGood": (
                 [
@@ -756,7 +775,9 @@ def _messages_hi(
             "QUIZ ONLY — solvable puzzles with one correct answer. Never invent polls or preference questions."
         )
     hi_output = [
-        "Output schema per candidate: format, category, questionType, type, prompt, options[{label,isCorrect}], briefId.",
+        "Output schema per candidate: format, category, questionType, type, prompt, options[{label,isCorrect}], briefId, evidence[{source, excerpt}].",
+        "For factual cards, evidence must cite a reliable page and quote the passage that states the marked answer. Do not invent sources.",
+        "Follow categoryProfile: its topic clusters, quality standards, strong examples, and repetition controls.",
         "prompt and options[].label are Devanagari Hindi. Do NOT include promptHi, labelHi, or optionsHi.",
         f"Aim for about {need} strong candidates. Quality over quantity — return fewer rather than pad with weak cards.",
         "Pass an internal swipe-feed check before including a card: clear in ~3s, reason to tap, specific not generic.",
@@ -770,6 +791,7 @@ def _messages_hi(
         "need": need,
         "today": today,
         "contentLang": "hi",
+        "categoryProfile": __import__("scripts.content_gen.category_profiles", fromlist=["profile_for"]).profile_for(slug, "hi"),
         "mix": {
             "formatTargets": format_targets,
             "quizzes": quiz_target,
@@ -921,11 +943,15 @@ def _ends_at(
     now: datetime,
     *,
     default_hours: int = DEFAULT_FRESHNESS_HOURS,
-) -> datetime:
-    if brief is not None:
-        hours = int(brief.get("freshnessHours") or default_hours)
-        return now + timedelta(hours=hours)
-    return now + timedelta(hours=default_hours)
+) -> datetime | None:
+    """Event cards expire with the brief window. Evergreen agent cards stay until retired."""
+    if brief is None:
+        return None
+    window_end = brief_window_end(brief)
+    if window_end is not None:
+        return window_end
+    hours = int(brief.get("freshnessHours") or default_hours)
+    return now + timedelta(hours=hours)
 
 
 def _prompt_tokens(text: str) -> set[str]:
@@ -977,6 +1003,16 @@ def proper_names(text: str) -> set[str]:
         if " " in name or len(name) >= 5:
             names.add(name.lower())
     return names
+
+
+def _candidate_quality(item: dict[str, Any]) -> float | None:
+    raw = item.get("qualityScore", item.get("quality_score"))
+    if raw is None:
+        return None
+    try:
+        return max(0.0, min(1.0, float(raw)))
+    except (TypeError, ValueError):
+        return None
 
 
 def near_duplicate_prompt(a: str, b: str, *, threshold: float = 0.55) -> bool:
@@ -1276,15 +1312,12 @@ def rank_and_diversify(
 
 
 def needs_fact_verify(card: Card) -> bool:
-    """Freeform knowledge cards without a brief must pass an LLM fact gate before publish."""
-    return (
-        card.format in KNOWLEDGE_FORMATS
-        and (
-            card.question_type in TREND_QUIZ_TYPES
-            or card.question_type in {"who", "which", "facts", "recognition"}
-        )
-        and not card.brief_id
-    )
+    """Every knowledge card without a brief must pass an LLM fact gate before publish.
+
+    Dialogue, cast, records, and other taxonomy types are included. Restricting
+    the gate to a few question types let dialogue questions skip verification.
+    """
+    return card.format in KNOWLEDGE_FORMATS
 
 
 def prediction_brief_open(brief: dict[str, Any], prompt: str, today: date | None = None) -> bool:
@@ -1323,7 +1356,7 @@ def validate_candidates(
     now = now or datetime.now(UTC)
     today = now.date()
     lang = "hi" if content_lang == "hi" else "en"
-    rows = briefs_for(slug, briefs if briefs is not None else load_briefs())
+    rows = briefs_for(slug, briefs if briefs is not None else load_briefs(), now=now)
     by_id = {str(row["id"]): row for row in rows}
     allowed_bank = bank_text(slug)
     trends = (
@@ -1331,6 +1364,12 @@ def validate_candidates(
         if verified_trends is not None
         else merge_verified_trends(slug, rows, now=now)
     )
+    trend_by_ref = {
+        str(ref): trend
+        for trend in trends
+        for ref in (trend.get("trendId"), trend.get("sourceReference"))
+        if ref
+    }
     dropped: list[str] = []
     cards: list[Card] = []
     kept_prompts: list[str] = []
@@ -1425,6 +1464,18 @@ def validate_candidates(
             dropped.append(f"{index}:avoid-name")
             continue
         brief = by_id.get(str(brief_id)) if brief_id else None
+        claimed_source = str(cleaned.get("sourceReference") or cleaned.get("trendId") or "").strip()
+        trend = trend_by_ref.get(claimed_source)
+        if claimed_source and not trend and claimed_source != str(brief_id or ""):
+            dropped.append(f"{index}:unknown-source-reference")
+            continue
+        trend_expiry = _parse_expires_at((trend or {}).get("expiresAt"))
+        if trend_expiry is not None and trend_expiry <= now:
+            dropped.append(f"{index}:expired-source-reference")
+            continue
+        ends_at = _ends_at(brief, now, default_hours=freshness_hours)
+        if trend_expiry is not None:
+            ends_at = min(ends_at, trend_expiry) if ends_at is not None else trend_expiry
         options = cleaned["options"]
         mapped_options = [
             {"label": str(opt["label"]).strip(), "isCorrect": bool(opt.get("isCorrect"))}
@@ -1440,11 +1491,18 @@ def validate_candidates(
             options=mapped_options,
             scoring_mode=format_to_scoring_mode(fmt),
             tags=format_to_tags(fmt, slug),
-            ends_at=_ends_at(brief, now, default_hours=freshness_hours),
+            ends_at=ends_at,
             brief_id=str(brief_id) if brief_id else None,
             event_date=str(brief.get("eventDate") or "") if brief else None,
             facts_used=list(brief.get("facts") or []) if brief else [],
             prompt_hi=None,
+            concept_key=str(cleaned.get("conceptKey") or cleaned.get("concept_key") or "").strip() or None,
+            source_reference=(trend or {}).get("sourceReference") or claimed_source or brief_id or None,
+            topic_name=(trend or {}).get("topic"),
+            quality_score=_candidate_quality(cleaned),
+            evidence=[entry for entry in (cleaned.get("evidence") or []) if isinstance(entry, dict)]
+            if isinstance(cleaned.get("evidence"), list)
+            else [],
         )
         pattern = interaction_pattern(card)
         # Soft cap: same format+type at most twice once the batch has enough variety.
@@ -1591,6 +1649,8 @@ def _reject(
         return "option-count"
     if moment_type == "pulse" and not (2 <= count <= 4):
         return "option-count"
+    if fmt in KNOWLEDGE_FORMATS and count != 4:
+        return "option-count"
     if moment_type not in {"predict", "pulse"}:
         return "card-type"
     labels = [str(opt["label"]).strip() for opt in options]
@@ -1716,6 +1776,22 @@ def fill_evergreen(slug: str, cards: list[Card], need: int) -> list[Card]:
             continue
         if any(near_duplicate_prompt(card.prompt, prev) for prev in have):
             continue
+        from app.modules.content.quality import Candidate, evaluate_candidate
+
+        verdict = evaluate_candidate(
+            Candidate(
+                prompt=card.prompt,
+                options=list(card.options),
+                category=card.category_slug,
+                language="en",
+                content_format=card.format,
+                scoring_mode=card.scoring_mode,
+                tags=list(card.tags),
+                verification_status=None,
+            )
+        )
+        if verdict.outcome == "rejected":
+            continue
         out.append(card)
         have.add(card.prompt)
         have_fmt[card.format] = have_fmt.get(card.format, 0) + 1
@@ -1748,6 +1824,11 @@ def _verify_quiz_messages(cards: list[Card], *, today: date) -> list[dict[str, s
             "Pass ONLY when the marked correct option is clearly true and distractors are clearly wrong.",
             "Fail when the answer is wrong, outdated, ambiguous, contested, or you are not highly confident.",
             "Fail current-office / 'who is the current X' quizzes unless you are certain the marked answer holds today.",
+            "First identify the real source or answer yourself, then compare it with the marked option.",
+            "Fail if a quoted dialogue, lyric, or tagline comes from an advertisement or another work than the marked option.",
+            "Fail if any unmarked option is also correct, including synonyms of the same person or another valid puzzle solution.",
+            "Fail anagrams whose answer does not use exactly the letters given, and fill-in-the-blank puzzles that more than one option completes.",
+            "Fail questions that omit the match, film, award, or event needed to identify one answer.",
             'Return JSON only: {"results":[{"id":"0","verdict":"pass"|"fail","reason":"..."}]} .',
             "Every input id must appear exactly once in results.",
         ],
@@ -1772,35 +1853,66 @@ def verify_quiz_facts(
 ) -> tuple[list[Card], list[str]]:
     """LLM fact gate for freeform trend quizzes. Fail-closed on errors or uncertain answers."""
     today = today or datetime.now(UTC).date()
+    from app.modules.content.factual import factual_issue
+
     trusted: list[Card] = []
     pending: list[Card] = []
+    dropped: list[str] = []
+    deterministic_drop: set[int] = set()
     for card in cards:
+        if card.format in KNOWLEDGE_FORMATS:
+            problem = factual_issue(card.prompt, list(card.options), knowledge=True)
+            if problem:
+                dropped.append(f"fact-fail:deterministic:{problem}:{card.prompt[:48]}")
+                deterministic_drop.add(id(card))
+                continue
         if needs_fact_verify(card):
             pending.append(card)
         else:
             trusted.append(card)
     if not pending:
-        return cards, []
+        return [card for card in cards if id(card) not in deterministic_drop], dropped
 
     caller = call_model or call_openai
-    dropped: list[str] = []
     try:
         raw = caller(_verify_quiz_messages(pending, today=today))
+        if not isinstance(raw, dict) or not isinstance(raw.get("results"), list):
+            raise ValueError("Missing quiz verifier results array")
     except Exception as exc:  # noqa: BLE001 — never publish unverified freeform quizzes
         for i, card in enumerate(pending):
             dropped.append(f"verify-error:{i}:{type(exc).__name__}:{card.prompt[:48]}")
         return trusted, dropped
 
     by_id: dict[str, dict[str, Any]] = {}
-    for row in raw.get("results") or []:
+    duplicate_ids: set[str] = set()
+    for row in raw["results"]:
         if isinstance(row, dict) and row.get("id") is not None:
-            by_id[str(row["id"])] = row
+            row_id = str(row["id"])
+            if row_id in by_id:
+                duplicate_ids.add(row_id)
+            by_id[row_id] = row
 
     kept_pending: list[Card] = []
     for i, card in enumerate(pending):
         row = by_id.get(str(i))
         verdict = str((row or {}).get("verdict") or "").strip().lower()
+        if str(i) in duplicate_ids or verdict not in {"pass", "fail"}:
+            dropped.append(f"verify-error:{i}:missing-or-invalid-verdict:{card.prompt[:48]}")
+            continue
         if verdict == "pass":
+            # A model pass is a screening result. Independent evidence decides
+            # whether the card is verified, and publication checks that again.
+            from app.modules.content.verification import verify_moment
+
+            decision = verify_moment(
+                card.prompt,
+                list(card.options),
+                scoring_mode=card.scoring_mode,
+                content_format=card.format,
+                tags=list(card.tags),
+                evidence=getattr(card, "evidence", None),
+            )
+            card.verification_status = decision.status
             kept_pending.append(card)
             continue
         reason = str((row or {}).get("reason") or "unverified").strip() or "unverified"
@@ -1810,6 +1922,8 @@ def verify_quiz_facts(
     pending_ok = {id(card) for card in kept_pending}
     out: list[Card] = []
     for card in cards:
+        if id(card) in deterministic_drop:
+            continue
         if not needs_fact_verify(card):
             out.append(card)
         elif id(card) in pending_ok:
@@ -1877,7 +1991,7 @@ def _agent_candidates_for_lang(
     insights: dict[str, Any] | None = None,
     freshness_hours: int = DEFAULT_FRESHNESS_HOURS,
 ) -> list[Card]:
-    rows = briefs_for(slug, briefs)
+    rows = briefs_for(slug, briefs, now=datetime.now(UTC))
     request = max(need, int(need * 2.0))
     avoid = list(avoid_prompts or [])
     lang = "hi" if content_lang == "hi" else "en"
@@ -1890,6 +2004,8 @@ def _agent_candidates_for_lang(
             else _messages(slug, count, rows, avoid_prompts=extra_avoid, insights=insights)
         )
         raw = call_openai(messages)
+        if not isinstance(raw, dict) or not isinstance(raw.get("candidates"), list):
+            raise ValueError("Missing generation candidates array")
         batch, drop = validate_candidates(
             raw,
             slug,
@@ -1900,6 +2016,8 @@ def _agent_candidates_for_lang(
             content_lang=lang,
         )
         batch, fact_drop = verify_quiz_facts(batch)
+        if any(reason.startswith("verify-error:") for reason in fact_drop):
+            raise RuntimeError(f"Quiz verification was incomplete for {lang}/{slug}")
         if fact_drop:
             drop.extend(fact_drop)
             print(f"FACT-GATE {lang}/{slug}: dropped {len(fact_drop)} unverified quiz(es)")

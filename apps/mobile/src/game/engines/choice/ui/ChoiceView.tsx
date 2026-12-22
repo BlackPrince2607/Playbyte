@@ -155,7 +155,7 @@ export function ChoiceView({ state, dispatch, snapshot, compact, allowReadyAnswe
 
 const styles = StyleSheet.create({
   root: { flex: 1, paddingHorizontal: spacing.margin, paddingBottom: spacing.lg, gap: spacing.lg },
-  rootCompact: { paddingHorizontal: 0, paddingBottom: spacing.sm, gap: spacing.sm },
+  rootCompact: { flex: 1, paddingHorizontal: 0, paddingBottom: spacing.sm, gap: spacing.sm, justifyContent: "center" },
   prompt: { ...feedCard.prompt, color: colors.paper, textAlign: "center" },
   row: { flexDirection: "row", alignItems: "stretch" },
   card: {

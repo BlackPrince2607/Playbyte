@@ -153,6 +153,22 @@ describe("SessionRunner", () => {
     assert.equal(restored.getSnapshot().status, "roundOver");
   });
 
+  it("resumes a saved paused round transition without regrading the answer", () => {
+    const { runner } = makeRunner();
+    runner.start();
+    runner.dispatch(perfect(runner.getSnapshot().state));
+    runner.pause();
+    const saved = JSON.parse(JSON.stringify(runner.serialize()));
+    const { runner: restored, sink } = makeRunner({ restore: saved });
+    restored.resume();
+    assert.equal(restored.getSnapshot().status, "roundOver");
+    restored.advance();
+    assert.equal(restored.getSnapshot().round, 2);
+    assert.equal(restored.getSnapshot().score, 10);
+    assert.equal(restored.rounds.length, 1);
+    assert.ok(!sink.events.some((e) => e.type === "ROUND_COMPLETED"));
+  });
+
   it("isolates engine exceptions as an error state", () => {
     const throwing = { ...demoEngine, reduce: () => { throw new Error("kaboom"); } };
     const { runner, sink } = makeRunner({ engine: throwing });

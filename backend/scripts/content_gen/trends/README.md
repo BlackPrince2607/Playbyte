@@ -36,8 +36,8 @@ Fill these JSON files before a feed refresh so the English content agent can gro
 
 ## Workflow
 
-1. Update the relevant `{category}.json` files.
-2. Set `updatedAt` to now.
+1. Refresh pulls live publisher RSS headlines into these files (`source: rss`).
+2. Ops may still add manual rows; keep `expiresAt` current.
 3. Run the refresh job (`scripts/refresh_feed_content.py`).
 
-Empty `trends: []` means: generate high-quality recognizable trivia + sharp debates for that category without viral/trending framing.
+Empty `trends: []` after a failed news fetch means: generate high-quality recognizable trivia + sharp debates for that category without viral/trending framing.

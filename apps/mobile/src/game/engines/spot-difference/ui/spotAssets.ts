@@ -34,6 +34,22 @@ const MODULES: Record<string, number> = {
   space_earth_1_right: require("../../../../../assets/spot-pairs/space_earth_1_right.jpg"),
   space_stars_1_left: require("../../../../../assets/spot-pairs/space_stars_1_left.jpg"),
   space_stars_1_right: require("../../../../../assets/spot-pairs/space_stars_1_right.jpg"),
+  shapes_bedroom_1_left: require("../../../../../assets/spot-pairs/shapes_bedroom_1_left.jpg"),
+  shapes_bedroom_1_right: require("../../../../../assets/spot-pairs/shapes_bedroom_1_right.jpg"),
+  shapes_studio_1_left: require("../../../../../assets/spot-pairs/shapes_studio_1_left.jpg"),
+  shapes_studio_1_right: require("../../../../../assets/spot-pairs/shapes_studio_1_right.jpg"),
+  city_harbor_1_left: require("../../../../../assets/spot-pairs/city_harbor_1_left.jpg"),
+  city_harbor_1_right: require("../../../../../assets/spot-pairs/city_harbor_1_right.jpg"),
+  city_plaza_1_left: require("../../../../../assets/spot-pairs/city_plaza_1_left.jpg"),
+  city_plaza_1_right: require("../../../../../assets/spot-pairs/city_plaza_1_right.jpg"),
+  garden_pond_1_left: require("../../../../../assets/spot-pairs/garden_pond_1_left.jpg"),
+  garden_pond_1_right: require("../../../../../assets/spot-pairs/garden_pond_1_right.jpg"),
+  garden_veggie_1_left: require("../../../../../assets/spot-pairs/garden_veggie_1_left.jpg"),
+  garden_veggie_1_right: require("../../../../../assets/spot-pairs/garden_veggie_1_right.jpg"),
+  space_rocket_1_left: require("../../../../../assets/spot-pairs/space_rocket_1_left.jpg"),
+  space_rocket_1_right: require("../../../../../assets/spot-pairs/space_rocket_1_right.jpg"),
+  space_moon_1_left: require("../../../../../assets/spot-pairs/space_moon_1_left.jpg"),
+  space_moon_1_right: require("../../../../../assets/spot-pairs/space_moon_1_right.jpg"),
 };
 
 export function spotAssetModule(url: string): number | null {

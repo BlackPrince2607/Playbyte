@@ -11,6 +11,7 @@ from app.common.auth import Actor
 from app.common.errors import AppError
 from app.config import get_settings
 from app.infrastructure.postgres.models import (
+    ContentTopic,
     CrowdSnapshot,
     GuestSession,
     Moment,
@@ -18,6 +19,7 @@ from app.infrastructure.postgres.models import (
     UserDailyStat,
 )
 from app.infrastructure.queue.outbox import enqueue
+from app.modules.content.lifecycle import topic_is_active
 from app.modules.crowd.volume import volume_state
 from app.modules.economy.service import grant_moment, lookup_moment_reward
 from app.modules.feed.service import my_response, serialize_snapshot
@@ -34,6 +36,11 @@ async def submit_response(
     moment = await session.get(Moment, moment_id, options=[selectinload(Moment.options)])
     if moment is None:
         raise AppError("not_found", "Moment not found.", 404)
+    existing = await my_response(session, moment_id, actor.user_id, actor.guest_id)
+    if existing:
+        snap = await session.get(CrowdSnapshot, moment_id)
+        coins = await _response_coins(session, actor, existing.id, created=False, local_day=local_day, correct=False)
+        return _result_payload(actor, existing, snap, created=False, moment=moment, coins=coins)
     now = datetime.now(UTC)
     if moment.status != "live":
         raise AppError("moment_closed", "This moment is not live.", 409)
@@ -41,15 +48,13 @@ async def submit_response(
         raise AppError("moment_closed", "This moment is not open yet.", 409)
     if moment.ends_at and moment.ends_at <= now:
         raise AppError("moment_closed", "This moment has closed.", 409)
+    if moment.topic_id is not None:
+        topic = await session.get(ContentTopic, moment.topic_id)
+        if topic is None or not topic_is_active(topic.topic_status, topic.expires_at, now=now):
+            raise AppError("moment_closed", "This moment's topic is no longer active.", 409)
     option = next((o for o in moment.options if o.id == option_id), None)
     if option is None:
         raise AppError("invalid_option", "Option does not belong to this moment.", 422)
-
-    existing = await my_response(session, moment_id, actor.user_id, actor.guest_id)
-    if existing:
-        snap = await session.get(CrowdSnapshot, moment_id)
-        coins = await _response_coins(session, actor, existing.id, created=False, local_day=local_day, correct=False)
-        return _result_payload(actor, existing, snap, created=False, moment=moment, coins=coins)
 
     if idempotency_key:
         stmt = select(Response).where(Response.moment_id == moment_id, Response.idempotency_key == idempotency_key)
@@ -78,6 +83,7 @@ async def submit_response(
         existing = await my_response(session, moment_id, actor.user_id, actor.guest_id)
         if existing is None:
             raise AppError("conflict", "Could not record response.", 409) from None
+        moment = await session.get(Moment, moment_id, options=[selectinload(Moment.options)])
         snap = await session.get(CrowdSnapshot, moment_id)
         coins = await _response_coins(session, actor, existing.id, created=False, local_day=local_day, correct=False)
         return _result_payload(actor, existing, snap, created=False, moment=moment, coins=coins)
@@ -97,6 +103,9 @@ async def submit_response(
             actor.engagements = guest.moments_responded_count + guest.games_played_count
     if actor.user_id:
         await _bump_daily(session, actor.user_id, moments=1)
+    from app.modules.feed.service import mark_view_answered
+
+    await mark_view_answered(session, moment_id, actor.user_id, actor.guest_id)
     await session.flush()
     snap = await _optimistic_snapshot(session, moment_id, option_id)
     correct = moment.scoring_mode == "correct_option" and bool(option.is_correct)
@@ -149,12 +158,21 @@ async def _response_coins(
     return await grant_moment(session, actor.user_id, response_id, local_day, correct=correct)
 
 
+async def _lock_snapshot(session: AsyncSession, moment_id: UUID) -> CrowdSnapshot:
+    # Concurrent first votes may see no snapshot. Let the primary key resolve insertion
+    # and serialize read/modify/write with both other votes and outbox rebuilds.
+    await session.execute(
+        pg_insert(CrowdSnapshot)
+        .values(moment_id=moment_id)
+        .on_conflict_do_nothing(index_elements=[CrowdSnapshot.moment_id])
+    )
+    snap = await session.get(CrowdSnapshot, moment_id, with_for_update=True, populate_existing=True)
+    assert snap is not None
+    return snap
+
+
 async def _optimistic_snapshot(session: AsyncSession, moment_id: UUID, option_id: UUID) -> CrowdSnapshot:
-    snap = await session.get(CrowdSnapshot, moment_id)
-    if snap is None:
-        snap = CrowdSnapshot(moment_id=moment_id, version=0, total_responses=0, option_counts={})
-        session.add(snap)
-        await session.flush()
+    snap = await _lock_snapshot(session, moment_id)
     counts = dict(snap.option_counts or {})
     key = str(option_id)
     counts[key] = int(counts.get(key, 0)) + 1
@@ -167,6 +185,7 @@ async def _optimistic_snapshot(session: AsyncSession, moment_id: UUID, option_id
 
 
 async def rebuild_snapshot(session: AsyncSession, moment_id: UUID) -> CrowdSnapshot:
+    snap = await _lock_snapshot(session, moment_id)
     total = await session.scalar(select(func.count()).select_from(Response).where(Response.moment_id == moment_id))
     rows = await session.execute(
         select(Response.option_id, func.count()).where(Response.moment_id == moment_id).group_by(Response.option_id)
@@ -178,10 +197,6 @@ async def rebuild_snapshot(session: AsyncSession, moment_id: UUID) -> CrowdSnaps
         .select_from(Response)
         .where(Response.moment_id == moment_id, Response.created_at >= minute_ago)
     )
-    snap = await session.get(CrowdSnapshot, moment_id)
-    if snap is None:
-        snap = CrowdSnapshot(moment_id=moment_id)
-        session.add(snap)
     snap.total_responses = int(total or 0)
     snap.option_counts = counts
     snap.joined_last_minute = int(last_min or 0)
