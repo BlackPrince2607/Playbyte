@@ -29,6 +29,7 @@ def test_guess_the_legend_keeps_mini_game_delivery_and_trivia_genre() -> None:
     assert payload["deliveryFormat"] == "mini_game"
     assert payload["contentId"] == "game:guess_mythology"
     assert payload["eligible"] is True
+    assert serialize_game(game("guess_mythology"), eligible=False)["eligible"] is False
 
 
 def test_recently_played_trivia_mini_game_is_filtered_during_cooldown() -> None:
@@ -104,6 +105,13 @@ def test_repeatable_arcade_game_can_return_after_cooldown() -> None:
         exhausted_keys={"tap"},
     )
     assert [item.key for item in selected] == ["tap"]
+
+
+def test_seen_content_does_not_count_as_an_answered_question() -> None:
+    from app.modules.feed.eligibility import ANSWERED_EVENT_NAMES
+
+    assert "SEEN" not in ANSWERED_EVENT_NAMES
+    assert "SKIPPED" not in ANSWERED_EVENT_NAMES
 
 
 def test_dismissal_is_not_an_answered_event() -> None:

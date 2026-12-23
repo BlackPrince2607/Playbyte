@@ -301,23 +301,28 @@ async def exhausted_game_keys(
     session: AsyncSession,
     games: list[Any],
     interactions: dict[str, GameInteraction],
+    *,
+    locale: str | None = None,
 ) -> set[str]:
     """Content games whose stored questions have all been answered by this viewer."""
     answered: set[str] = set()
     for interaction in interactions.values():
         answered.update(interaction.answered_ids)
+        for item_id in list(interaction.answered_ids):
+            answered.add(item_id[: -len(".hi")] if item_id.endswith(".hi") else f"{item_id}.hi")
     if not answered:
         return set()
     types = {content_type_for(game) for game in games if is_content_game(game)}
     types.discard(None)
     if not types:
         return set()
-    rows = await session.execute(
-        select(ContentItem.id, ContentItem.type).where(
-            ContentItem.type.in_(list(types)),
-            ContentItem.status == "approved",
-        )
-    )
+    clauses = [
+        ContentItem.type.in_(list(types)),
+        ContentItem.status == "approved",
+    ]
+    if locale:
+        clauses.append(ContentItem.locale == locale)
+    rows = await session.execute(select(ContentItem.id, ContentItem.type).where(*clauses))
     by_type: dict[str, set[str]] = {}
     for row in _rows(rows):
         if not isinstance(row, (tuple, list)) or len(row) < 2:

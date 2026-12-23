@@ -275,17 +275,18 @@ export function ClueCard({
   const visible = clues.slice(0, Math.max(1, revealed));
   const hero = visible.find((c) => c.kind !== "text");
   const texts = visible.filter((c) => c.kind === "text");
+  const emojiGlyphs = hero?.kind === "emoji" ? emojiGraphemes(hero.value).length : 0;
   const emojiSize =
     hero?.kind === "emoji"
       ? compact
-        ? [...hero.value].length <= 2
+        ? emojiGlyphs <= 2
           ? 52
-          : [...hero.value].length <= 4
+          : emojiGlyphs <= 4
             ? 44
             : 34
-        : [...hero.value].length <= 2
+        : emojiGlyphs <= 2
           ? 96
-          : [...hero.value].length <= 4
+          : emojiGlyphs <= 4
             ? 72
             : 52
       : 0;

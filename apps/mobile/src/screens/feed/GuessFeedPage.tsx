@@ -691,15 +691,15 @@ function ActiveGuess({
   const leave = useCallback(() => {
     // Keep the finished card alive until the delayed result handoff.
     if (runner.getSnapshot().status === "completed") return;
-    capture("game_abandoned", {
+    capture("game_paused", {
       game_id: gameKey,
       elapsed_seconds: Math.round(runner.durationMs / 1000),
     });
     const status = runner.getSnapshot().status;
     if (status === "playing" || status === "roundOver") runner.pause();
     clock.pause();
-    // Answered questions were saved as they were answered. Closing keeps this
-    // session in place so Resume continues it, and it does not submit a completion.
+    // Feed X pauses this card. The session stays saved for Resume, answered
+    // questions remain consumed, and no completion reward is submitted.
     void syncPendingQuestionHistory();
     setClosed(true);
     saveProgress(true);
@@ -707,11 +707,15 @@ function ActiveGuess({
   }, [runner, gameKey, clock, onPlayingChange, saveProgress]);
 
   const resumeClosed = useCallback(() => {
+    capture("game_resumed", {
+      game_id: gameKey,
+      elapsed_seconds: Math.round(runner.durationMs / 1000),
+    });
     setClosed(false);
     saveProgress(false);
     if (runner.getSnapshot().status === "paused") runner.resume();
     if (engaged) clock.resume();
-  }, [runner, clock, engaged]);
+  }, [runner, clock, engaged, gameKey]);
 
   if (snap.error) {
     return (

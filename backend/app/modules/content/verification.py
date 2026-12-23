@@ -16,7 +16,6 @@ ambiguous, or non-unique answers are rejected.
 from __future__ import annotations
 
 import html
-import json
 import re
 import urllib.error
 import urllib.parse
@@ -24,7 +23,6 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from app.modules.content.factual import factual_issue
@@ -988,41 +986,37 @@ FACTUAL_GAME_TYPES = frozenset({"flag", "food", "landmark", "indian_state", "cri
 MECHANICAL_GAME_TYPES = frozenset({"memory", "memory_pair", "spot_pair", "spot_difference", "find_the_difference", "choice_pair", "poll"})
 
 
+def _reference_unavailable(item_type: str, exc: Exception) -> VerificationResult:
+    return _result(REVIEW_REQUIRED, "curated-pack-reference", item_type, f"reference-pack-unavailable:{exc}")
+
+
 def _english_fact_pairs(item_id: str) -> list[tuple[str, bool]]:
     """Statements of the English item that a Hindi item with the same id translates."""
-    if not item_id.endswith(".hi"):
-        return []
-    path = Path(__file__).resolve().parents[4] / "apps" / "mobile" / "src" / "game" / "content" / "packs" / "fact.json"
+    from app.modules.content.reference_packs import ReferencePackError, english_fact_pairs_for_hindi
+
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    base = item_id[: -len(".hi")]
-    for item in data.get("items") or []:
-        if item.get("id") == base:
-            return [(str(f.get("text") or ""), f.get("isTrue")) for f in item.get("facts") or [] if isinstance(f, dict)]
-    return []
-
-
-_BUNDLED: dict[str, dict[str, Any]] | None = None
+        return english_fact_pairs_for_hindi(item_id)
+    except ReferencePackError:
+        raise
 
 
 def _bundled_item(item_id: str) -> dict[str, Any] | None:
-    global _BUNDLED
-    if _BUNDLED is None:
-        _BUNDLED = {}
-        root = Path(__file__).resolve().parents[4] / "apps" / "mobile" / "src" / "game" / "content" / "packs"
-        for path in sorted(root.glob("**/*.json")):
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if not isinstance(data, dict):
-                continue
-            for entry in data.get("items") or []:
-                if isinstance(entry, dict) and entry.get("id") and entry.get("type") in FACTUAL_GAME_TYPES:
-                    _BUNDLED.setdefault(str(entry["id"]), entry)
-    return _BUNDLED.get(item_id)
+    from app.modules.content.reference_packs import reference_item
+
+    return reference_item(item_id)
+
+
+def _same_fact_pack(item: dict[str, Any], reference: dict[str, Any]) -> bool:
+    facts = item.get("facts") if isinstance(item.get("facts"), list) else []
+    ref_facts = reference.get("facts") if isinstance(reference.get("facts"), list) else []
+    if len(facts) != len(ref_facts):
+        return False
+    for fact, ref in zip(facts, ref_facts, strict=True):
+        if not isinstance(fact, dict) or not isinstance(ref, dict):
+            return False
+        if _norm(fact.get("text")) != _norm(ref.get("text")) or fact.get("isTrue") != ref.get("isTrue"):
+            return False
+    return True
 
 
 def _same_identification(item: dict[str, Any], reference: dict[str, Any]) -> bool:
@@ -1056,7 +1050,25 @@ def verify_game_item(
         facts = item.get("facts") if isinstance(item.get("facts"), list) else []
         if not facts:
             return _result(REJECTED, "structure", "fact-or-fake", "missing-statements")
-        english = _english_fact_pairs(str(item.get("id") or "")) if str(item.get("locale") or "").startswith("hi") else []
+        locale = str(item.get("locale") or "en-IN")
+        try:
+            reference = _bundled_item(str(item.get("id") or ""))
+            if reference is not None:
+                if str(reference.get("locale") or "").lower().startswith("hi") != locale.lower().startswith("hi"):
+                    return _result(REVIEW_REQUIRED, "curated-pack-reference", "fact-or-fake", "reference-language-mismatch")
+                if not _same_fact_pack(item, reference):
+                    return _result(REVIEW_REQUIRED, "curated-pack-reference", "fact-or-fake", "differs-from-reference")
+            elif locale.lower().startswith("hi"):
+                return _result(REVIEW_REQUIRED, "curated-pack-reference", "fact-or-fake", "missing-hindi-reference")
+            english = _english_fact_pairs(str(item.get("id") or "")) if locale.lower().startswith("hi") else []
+            if locale.lower().startswith("hi") and not english:
+                return _result(REVIEW_REQUIRED, "curated-pack-reference", "fact-or-fake", "missing-english-pair")
+        except Exception as exc:  # noqa: BLE001 — missing packs must fail closed and stay visible
+            from app.modules.content.reference_packs import ReferencePackError
+
+            if isinstance(exc, ReferencePackError):
+                return _reference_unavailable("fact-or-fake", exc)
+            raise
         results = []
         for index, fact in enumerate(facts):
             if not isinstance(fact, dict):
@@ -1128,14 +1140,24 @@ def verify_game_item(
         submitted = check_submitted_evidence(evidence, answer, fetch=fetch, content_type=item_type)
         if submitted:
             return submitted
-        reference = _bundled_item(str(item.get("id") or ""))
+        try:
+            reference = _bundled_item(str(item.get("id") or ""))
+        except Exception as exc:  # noqa: BLE001 — missing packs must fail closed and stay visible
+            from app.modules.content.reference_packs import ReferencePackError
+
+            if isinstance(exc, ReferencePackError):
+                return _reference_unavailable(item_type, exc)
+            raise
+        locale = str(item.get("locale") or "en-IN")
+        if reference is not None and str(reference.get("locale") or "").lower().startswith("hi") != locale.lower().startswith("hi"):
+            return _result(REVIEW_REQUIRED, "curated-pack-reference", item_type, "reference-language-mismatch")
         if reference is not None and _same_identification(item, reference):
             return _result(
                 VERIFIED,
                 "curated-pack-reference",
                 item_type,
                 "",
-                [Evidence("bundled-pack:" + str(item.get("id")), "The answer and clue match the reviewed bundled pack entry.", answer)],
+                [Evidence("reference-pack:" + str(item.get("id")), "The answer and clue match the reviewed reference pack entry.", answer)],
             )
         if reference is not None and _norm(reference.get("answer")) != _norm(answer):
             return _result(REVIEW_REQUIRED, "curated-pack-reference", item_type, "answer-differs-from-reference")
@@ -1225,6 +1247,11 @@ def game_item_deliverable(item: dict[str, Any], *, peers: list[dict[str, Any]] |
     if decision.status == REJECTED:
         return False
     if decision.publishable:
+        # Live reference or structural verification is authoritative. A stored
+        # review_required left over from a missing reference pack must not keep
+        # an otherwise verified item out of delivery.
+        if decision.method in {"curated-pack-reference", "fact-or-fake", "structural-answer-check", "structural-check", "opinion-not-factual"}:
+            return True
         return stored.get("status") not in {REVIEW_REQUIRED, PENDING}
     return (
         stored.get("status") == VERIFIED

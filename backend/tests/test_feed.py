@@ -406,7 +406,7 @@ async def test_build_feed_keeps_only_the_selected_category() -> None:
 
 
 @pytest.mark.asyncio
-async def test_build_feed_keeps_games_from_unselected_categories() -> None:
+async def test_build_feed_filters_games_by_saved_interests() -> None:
     cricket_id = uuid4()
     cricket = moment(0, quiz=True)
     cricket.category_id = cricket_id
@@ -445,10 +445,11 @@ async def test_build_feed_keeps_games_from_unselected_categories() -> None:
     ):
         page = await build_feed(session, user_id=uuid4(), guest_id=None, limit=10, rng=random.Random(1))
     game_keys = [item["key"] for item in page["items"] if item["type"] == "mini_game"]
-    assert "guess_mythology" in game_keys
-    assert "fact_fake_football" in game_keys
+    assert "guess_mythology" not in game_keys
+    assert "fact_fake_football" not in game_keys
     assert "guess_cricket" in game_keys
     assert "tap_rush" in game_keys
+    assert all(item.get("eligible") is True for item in page["items"] if item["type"] == "mini_game")
 
 
 @pytest.mark.asyncio

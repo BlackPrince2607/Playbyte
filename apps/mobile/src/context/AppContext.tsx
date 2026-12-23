@@ -35,7 +35,7 @@ import {
   updateCaughtUpBreak,
 } from "../lib/feedPages";
 import { isUsableFeedCard, readFeedSnapshot, writeFeedSnapshot } from "../lib/feedCache";
-import { dropExhaustedAhead, onFeedExhaustionChange, refreshFeedExhaustion } from "../game/platform/feedExhaustion";
+import { dropExhaustedAhead, ensureFeedExhaustion, onFeedExhaustionChange, refreshFeedExhaustion } from "../game/platform/feedExhaustion";
 import { filterFeedByInterests } from "../lib/feedInterests";
 import type { CoinCredit, CoinCreditReason, WalletSnapshot } from "../lib/economy";
 import {
@@ -595,6 +595,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const page = scopedFeedItems(snap.items);
     // Ignore games-only cache (readFeedSnapshot already drops these; keep the guard local too).
     if (!page.length || !page.some((i) => i.type === "moment")) return false;
+    await ensureFeedExhaustion(page);
+    if (requestId !== feedRequestId.current || ownerRef.current !== owner || languageRef.current !== lang) return false;
     applyFeedPage(page, snap.cursor, localAnswers, true);
     lastFeedFetchedAt.current = snap.savedAt;
     setFeedLoading(false);
@@ -641,6 +643,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (hadCards && (!page.length ||
             (!replace && itemsRef.current.some((item) => item.type === "moment") && !page.some((item) => item.type === "moment")))) return;
         const cursor = typeof feed.cursor === "string" ? feed.cursor : null;
+        await ensureFeedExhaustion(page);
+        if (!isCurrent()) return;
         applyFeedPage(page, cursor, localAnswers, replace || !hadCards);
         lastFeedFetchedAt.current = Date.now();
         syncLocalAnswers(page, localAnswers);

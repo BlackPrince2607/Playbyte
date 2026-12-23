@@ -1177,6 +1177,14 @@ async def generation_centre(
         and row.get("started_at")
         and now - ed.aware(row["started_at"]) < timedelta(hours=1)
     ]
+    game_inventory: dict[str, Any]
+    try:
+        from app.modules.content.game_inventory import game_inventory_report
+
+        async with session.begin_nested():
+            game_inventory = await game_inventory_report(session)
+    except Exception as exc:  # noqa: BLE001
+        game_inventory = {"unavailable": str(exc)[:200], "packs": {}}
     return {
         "period": {"from": begin.isoformat(), "to": end_iso(finish)},
         "runs": run_rows,
@@ -1196,6 +1204,7 @@ async def generation_centre(
         "requestsAvailable": requests_available,
         "runningJobs": len(running),
         "workflowDispatchConfigured": bool(os.environ.get("GITHUB_DISPATCH_TOKEN") and os.environ.get("GITHUB_REPOSITORY")),
+        "gameInventory": game_inventory,
     }
 
 

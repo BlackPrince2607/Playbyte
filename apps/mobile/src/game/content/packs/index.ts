@@ -1,6 +1,6 @@
 /**
  * Bundled fallback packs (JSON + local `asset:spot/` art for spot_pair) so games work on first launch.
- * Loaded lazily; the same JSON files seed the backend via backend/scripts/import_content.py.
+ * Loaded lazily. Reviewed source of truth is backend/reference_packs; these files are offline fallback only.
  *
  * Hindi-native packs live under `./hi/` (locale hi-IN). English packs stay at this folder root.
  */

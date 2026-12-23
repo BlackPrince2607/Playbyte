@@ -76,6 +76,15 @@ class API:
             if self.fail_finish and "/generation-runs/" in path:
                 raise RuntimeError("finish unavailable")
             return {"status": body["status"]}
+        if method == "GET" and path.endswith("/content/game-inventory"):
+            shortage = {"needsReplenishment": True, "missingReferenceIds": [], "health": "below_minimum"}
+            packs = {
+                pack: {"locales": {"en-IN": dict(shortage), "hi-IN": dict(shortage)}}
+                for pack in ("choice_pair", "emoji_cricket", "emoji_football", "emoji_mythology")
+            }
+            return {"packs": packs, "deliveryGaps": [], "shortages": []}
+        if method == "POST" and path.endswith("/content/game-replenishment-plan"):
+            return {"jobs": []}
         if path.endswith("/content/items"):
             assert body
             if self.ack_game_count is not None:
@@ -322,6 +331,124 @@ def test_failure_in_one_language_does_not_discard_success_in_another(
     )
     assert set(errors) == {("indian-foods", "en")}
     assert [refresh.pool(row) for row in rows] == [("indian-foods", "hi")]
+
+
+def test_healthy_game_inventory_does_not_call_the_model(api: API, monkeypatch: pytest.MonkeyPatch) -> None:
+    def healthy(method: str, url: str, *, headers: dict, body: dict | None = None) -> dict:
+        path = urlsplit(url).path
+        if method == "GET" and path.endswith("/content/game-inventory"):
+            return {"packs": {}, "deliveryGaps": [], "shortages": []}
+        return api(method, url, headers=headers, body=body)
+
+    monkeypatch.setattr(refresh, "req", healthy)
+    monkeypatch.setattr(
+        "scripts.content_gen.game_generate.generate_game_candidates",
+        lambda *args, **kwargs: pytest.fail("Model called for healthy inventory"),
+    )
+    assert refresh.main() == 0
+    assert any(path.endswith("/content/game-replenishment-plan") for _, path, _ in api.calls)
+    assert api.created
+
+
+def test_low_game_inventory_generates_only_the_requested_shortfall(api: API, monkeypatch: pytest.MonkeyPatch) -> None:
+    generated: list[int] = []
+
+    def planned(method: str, url: str, *, headers: dict, body: dict | None = None) -> dict:
+        path = urlsplit(url).path
+        if method == "POST" and path.endswith("/content/game-replenishment-plan"):
+            api.calls.append((method, path, body))
+            return {
+                "jobs": [
+                    {
+                        "runId": "game-run",
+                        "packId": "emoji_movie",
+                        "locale": "en-IN",
+                        "needed": 3,
+                        "available": 7,
+                        "batches": [3],
+                    }
+                ]
+            }
+        if method == "GET" and path.startswith("/v1/content/packs/"):
+            return {"items": [{"id": "emoji_movie.gen.ok", "locale": "en-IN", "answer": "New Film"}]}
+        if method == "POST" and path.endswith("/content/rejections"):
+            return {"ok": True}
+        return api(method, url, headers=headers, body=body)
+
+    def fake_generate(pack_id: str, locale: str, count: int, existing: list[str]) -> list[dict]:
+        generated.append(count)
+        return [
+            {
+                "id": "emoji_movie.gen.ok",
+                "type": pack_id,
+                "locale": locale,
+                "answer": "New Film",
+                "hints": ["A new release", "Shown in cinemas"],
+                "categories": ["movies"],
+                "media": [{"kind": "emoji", "value": "🎬✨"}],
+                "status": "approved",
+            }
+        ]
+
+    monkeypatch.setattr(refresh, "req", planned)
+    monkeypatch.setattr("scripts.content_gen.game_generate.generate_game_candidates", fake_generate)
+    monkeypatch.setattr(
+        "app.modules.content.game_replenish.gate_game_candidate",
+        lambda raw, peers, fetch=None: (raw, []),
+    )
+    refresh.main()
+    assert generated == [3]
+    assert api.payload("/game-run/finish")["published"] == 1
+
+
+def test_one_game_failure_does_not_stop_another_game(api: API, monkeypatch: pytest.MonkeyPatch) -> None:
+    finished: list[str] = []
+
+    def planned(method: str, url: str, *, headers: dict, body: dict | None = None) -> dict:
+        path = urlsplit(url).path
+        if method == "POST" and path.endswith("/content/game-replenishment-plan"):
+            api.calls.append((method, path, body))
+            return {
+                "jobs": [
+                    {"runId": "bad", "packId": "emoji_movie", "locale": "en-IN", "needed": 1, "batches": [1]},
+                    {"runId": "good", "packId": "emoji_song", "locale": "en-IN", "needed": 1, "batches": [1]},
+                ]
+            }
+        if method == "GET" and path.startswith("/v1/content/packs/emoji_song"):
+            return {"items": [{"id": "emoji_song.gen.ok", "locale": "en-IN"}]}
+        if method == "GET" and path.startswith("/v1/content/packs/"):
+            return {"items": []}
+        if path.endswith("/finish") and body:
+            finished.append(path)
+            return {"status": body["status"]}
+        if method == "POST" and path.endswith("/content/rejections"):
+            return {"ok": True}
+        return api(method, url, headers=headers, body=body)
+
+    def fake_generate(pack_id: str, locale: str, count: int, existing: list[str]) -> list[dict]:
+        if pack_id == "emoji_movie":
+            raise TimeoutError("movie model failed")
+        return [
+            {
+                "id": "emoji_song.gen.ok",
+                "type": pack_id,
+                "locale": locale,
+                "answer": "New Song",
+                "hints": ["A chart hit", "Sung on stage"],
+                "media": [{"kind": "emoji", "value": "🎵🎵"}],
+                "status": "approved",
+            }
+        ]
+
+    monkeypatch.setattr(refresh, "req", planned)
+    monkeypatch.setattr("scripts.content_gen.game_generate.generate_game_candidates", fake_generate)
+    monkeypatch.setattr(
+        "app.modules.content.game_replenish.gate_game_candidate",
+        lambda raw, peers, fetch=None: (raw, []),
+    )
+    assert refresh.main() == 1
+    assert any(path.endswith("/good/finish") for path in finished)
+    assert any(path.endswith("/bad/finish") for path in finished)
 
 
 def test_bad_trailer_host_or_id_is_not_playable() -> None:

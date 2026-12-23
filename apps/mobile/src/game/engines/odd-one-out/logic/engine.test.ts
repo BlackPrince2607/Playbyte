@@ -67,6 +67,17 @@ describe("odd one out", () => {
     assert.equal(new Set(q.options.map((o) => normLabel(o.label))).size, q.options.length);
   });
 
+  it("words variation exposes every valid word group, including groups without emoji", () => {
+    const items = packBundle("word_group").items;
+    const words = items.map(groupToPool(false)).filter(Boolean);
+    const emoji = items.map(groupToPool(true)).filter(Boolean);
+    assert.equal(words.length, items.length);
+    assert.ok(emoji.length >= 6);
+    assert.ok(emoji.length < words.length);
+    assert.ok(items.some((item) => item.id === "wg.sweets" && groupToPool(false)(item)));
+    assert.equal(groupToPool(true)(items.find((item) => item.id === "wg.sweets")!), null);
+  });
+
   it("emoji variation hides labels but keeps accessible names", () => {
     const { runner } = playHeadless({
       engine: oddOneOutEngine,
@@ -77,6 +88,21 @@ describe("odd one out", () => {
     });
     const q = runner.getSnapshot().state.q!;
     assert.ok(q.options.every((o) => o.label === "" && o.emoji && o.alt));
+  });
+
+  it("shows the exhausted state when every playable emoji group is already answered", () => {
+    const items = packBundle("word_group").items.filter((item) => groupToPool(true)(item));
+    const { runner } = playHeadless({
+      engine: oddOneOutEngine,
+      definition: definition({ engine: "odd_one_out", variation: "emoji" }),
+      content: packBundle("word_group"),
+      avoidIds: items.map((item) => item.id),
+      pickAction: () => null,
+      stopAfter: 0,
+    });
+    assert.equal(runner.getSnapshot().state.q, null);
+    assert.equal(runner.getSnapshot().state.exhausted, true);
+    assert.notEqual(runner.getSnapshot().status, "completed");
   });
 
   it("words variation never mixes emoji and non-emoji cards", () => {

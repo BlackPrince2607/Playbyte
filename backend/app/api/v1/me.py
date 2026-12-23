@@ -14,7 +14,9 @@ from app.infrastructure.postgres.db import get_session
 from app.infrastructure.postgres.models import (
     Category,
     Consent,
+    ContentItemExposure,
     DataRequest,
+    GameEvent,
     GamePlay,
     GuestInterest,
     GuestSession,
@@ -452,6 +454,30 @@ async def convert_guest(
         .where(GamePlay.guest_session_id == guest.id)
         .values(user_id=actor.user_id, guest_session_id=None)
     )
+    await session.execute(
+        update(GameEvent)
+        .where(GameEvent.guest_session_id == guest.id)
+        .values(user_id=actor.user_id, guest_session_id=None)
+    )
+    guest_exposures = list(
+        await session.scalars(select(ContentItemExposure).where(ContentItemExposure.guest_session_id == guest.id))
+    )
+    for exposure in guest_exposures:
+        existing = await session.scalar(
+            select(ContentItemExposure).where(
+                ContentItemExposure.user_id == actor.user_id,
+                ContentItemExposure.content_item_id == exposure.content_item_id,
+            )
+        )
+        if existing is None:
+            exposure.user_id = actor.user_id
+            exposure.guest_session_id = None
+        elif exposure.exposure_status == "COMPLETED" and existing.exposure_status != "COMPLETED":
+            existing.exposure_status = "COMPLETED"
+            existing.completed_at = existing.completed_at or exposure.completed_at
+            await session.delete(exposure)
+        else:
+            await session.delete(exposure)
     guest_interests = list(
         await session.scalars(select(GuestInterest.category_id).where(GuestInterest.guest_session_id == guest.id))
     )

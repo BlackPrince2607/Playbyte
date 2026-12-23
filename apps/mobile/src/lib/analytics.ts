@@ -9,6 +9,8 @@ export type AnalyticsEvent =
   | "feed_item_viewed"
   | "game_started"
   | "game_completed"
+  | "game_paused"
+  | "game_resumed"
   | "game_abandoned"
   | "game_resume_dismissed"
   | "game_instructions_opened"

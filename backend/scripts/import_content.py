@@ -1,10 +1,10 @@
 """Import content packs (JSON) into content_items / content_packs through the validation pipeline.
 
-    python -m scripts.import_content                 # all bundled packs from the mobile app
+    python -m scripts.import_content                 # backend reviewed reference packs
     python -m scripts.import_content path/to/pack.json --dry-run
 
 Pack file shape: {"packId": "flag", "title": "...", "items": [ContentItem, ...]}.
-The same files are the app's offline fallback, so editorial content has one source of truth.
+Reviewed packs live in backend/reference_packs. Mobile copies are an offline fallback only.
 """
 
 import argparse
@@ -15,15 +15,19 @@ from pathlib import Path
 
 from app.modules.content.validation import validate_items
 
-DEFAULT_DIR = Path(__file__).resolve().parents[2] / "apps" / "mobile" / "src" / "game" / "content" / "packs"
+DEFAULT_DIR = Path(__file__).resolve().parents[1] / "reference_packs"
 HI_DIR = DEFAULT_DIR / "hi"
 
 
 def default_pack_paths() -> list[Path]:
-    """English seeds at packs/*.json plus Hindi-native seeds at packs/hi/*.json."""
+    """English and Hindi reviewed packs, including prepared emoji reserve."""
     en = sorted(DEFAULT_DIR.glob("*.json"))
     hi = sorted(HI_DIR.glob("*.json")) if HI_DIR.is_dir() else []
-    return [*en, *hi]
+    reserve = DEFAULT_DIR / "reserve"
+    reserve_en = sorted(reserve.glob("*.json")) if reserve.is_dir() else []
+    reserve_hi_dir = reserve / "hi"
+    reserve_hi = sorted(reserve_hi_dir.glob("*.json")) if reserve_hi_dir.is_dir() else []
+    return [*en, *hi, *reserve_en, *reserve_hi]
 
 
 def load_pack_file(path: Path) -> tuple[dict, list[dict], list[str]]:

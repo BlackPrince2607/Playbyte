@@ -217,7 +217,7 @@ def test_refresh_forwards_evidence_to_publication() -> None:
 
 
 def test_bundled_identification_games_match_reference() -> None:
-    packs = ROOT / "apps/mobile/src/game/content/packs"
+    packs = ROOT / "backend/reference_packs"
     flag = next(item for item in json.loads((packs / "flag.json").read_text(encoding="utf-8"))["items"] if item["id"] == "flag.in")
     assert verify_game_item(flag).status == VERIFIED
     changed = {**flag, "answer": "Pakistan"}
@@ -276,7 +276,7 @@ def test_bundled_ronaldo_emoji_items_have_distinct_alternatives() -> None:
     import glob
 
     items = []
-    for path in glob.glob(str(ROOT / "apps/mobile/src/game/content/packs/**/*.json"), recursive=True):
+    for path in glob.glob(str(ROOT / "backend/reference_packs/**/*.json"), recursive=True):
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         if isinstance(data, dict):
             items.extend(item for item in data.get("items") or [] if isinstance(item, dict))
@@ -685,7 +685,7 @@ def test_pack_delivery_holds_ambiguous_emoji_items() -> None:
     fixed_cr7 = emoji("ef.ronaldo", "Cristiano Ronaldo", ["CR7"])
     assert game_item_deliverable(fixed, peers=[fixed, fixed_cr7])
 
-    root = ROOT / "apps" / "mobile" / "src" / "game" / "content" / "packs"
+    root = ROOT / "backend" / "reference_packs"
     for relative, ids in (
         ("emoji_football.json", {"ef.ronaldo": ["CR7"], "ef.r9": ["R9", "Brazilian Ronaldo"]}),
         ("hi/emoji_football.json", {"ef.ronaldo.hi": ["CR7"], "ef.r9.hi": ["R9", "ब्राज़ीलियाई रोनाल्डो"]}),

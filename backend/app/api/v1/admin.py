@@ -449,6 +449,7 @@ class GenerationRunIn(BaseModel):
     published: int = 0
     rejected: int = 0
     notes: str | None = None
+    modelCalls: int | None = None
 
 
 class RejectionIn(BaseModel):
@@ -597,6 +598,10 @@ async def finish_generation_run_route(
         rejected=body.rejected,
         notes=body.notes,
     )
+    if body.modelCalls is not None:
+        run.model_calls = body.modelCalls
+    if body.candidates:
+        run.candidates = body.candidates
     return {"id": str(run.id), "status": run.status}
 
 
@@ -643,6 +648,29 @@ async def get_content_inventory(
     from app.modules.content.inventory import inventory_report
 
     return await inventory_report(session)
+
+
+@router.get("/content/game-inventory")
+async def get_game_inventory(
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    from app.modules.content.game_inventory import game_inventory_report
+
+    return await game_inventory_report(session)
+
+
+@router.post("/content/game-replenishment-plan", dependencies=[Depends(require_admin_manager)])
+async def post_game_replenishment_plan(
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    """Claim mini-game generation jobs whose approved playable inventory is below minimum."""
+    from app.modules.content.game_inventory import game_inventory_report
+    from app.modules.content.game_replenish import claim_game_replenishment
+
+    report = await game_inventory_report(session)
+    return await claim_game_replenishment(session, report)
 
 
 @router.get("/content/monitoring")

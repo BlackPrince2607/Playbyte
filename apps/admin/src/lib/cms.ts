@@ -36,8 +36,8 @@ export function categoryLabel(slug?: string | null) {
 }
 
 export function languageLabel(lang?: string | null) {
-  if (lang === "hi") return "Hindi";
-  if (lang === "en") return "English";
+  if (lang === "hi" || lang === "hi-IN") return "Hindi";
+  if (lang === "en" || lang === "en-IN") return "English";
   return lang || "—";
 }
 

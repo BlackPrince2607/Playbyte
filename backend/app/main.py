@@ -65,10 +65,15 @@ def create_app() -> FastAPI:
 
     @app.get("/ready")
     async def ready() -> dict:
+        from app.modules.content.reference_packs import reference_status
+
+        packs = reference_status()
+        if not packs.get("ok"):
+            raise AppError("unavailable", packs.get("error") or "Reference packs not ready.", 503)
         try:
             async with SessionLocal() as session:
                 await session.execute(text("SELECT 1"))
-            return {"ok": True, "database": "up"}
+            return {"ok": True, "database": "up", "referencePacks": packs}
         except Exception as exc:
             raise AppError("unavailable", "Database not ready.", 503) from exc
 

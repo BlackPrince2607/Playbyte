@@ -1,0 +1,364 @@
+{
+  "packId": "footballer",
+  "title": "फ़ुटबॉलर पहचानो",
+  "items": [
+    {
+      "id": "footballer.messi.hi",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "लियोनेल मेसी",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐐🇦🇷"
+        }
+      ],
+      "hints": [
+        "अर्जेंटीना के साथ 2022 वर्ल्ड कप जीता",
+        "आठ बार बैलन डी'ओर"
+      ],
+      "distractorGroup": "fwd",
+      "status": "approved",
+      "aliases": [
+        "मेसी"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "footballer.ronaldo.hi",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "क्रिस्टियानो रोनाल्डो",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "7️⃣🇵🇹"
+        }
+      ],
+      "hints": [
+        "सालों तक पुर्तगाल के कप्तान",
+        "SIUUU सेलिब्रेशन के लिए प्रसिद्ध"
+      ],
+      "distractorGroup": "fwd",
+      "status": "approved",
+      "aliases": [
+        "CR7",
+        "रोनाल्डो"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "footballer.pele.hi",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "पेले",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🇧🇷👑"
+        }
+      ],
+      "hints": [
+        "तीन बार वर्ल्ड कप विजेता",
+        "ओ रेई कहलाते थे"
+      ],
+      "distractorGroup": "leg",
+      "status": "approved",
+      "aliases": [
+        "Pele"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "footballer.maradona.hi",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "डिएगो माराडोना",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🔟✋"
+        }
+      ],
+      "hints": [
+        "1986 वर्ल्ड कप आइकन",
+        "हैंड ऑफ़ गॉड गोल"
+      ],
+      "distractorGroup": "leg",
+      "status": "approved",
+      "aliases": [
+        "माराडोना"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "footballer.mbappe.hi",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "किलियान एमबाप्पे",
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⚡🇫🇷"
+        }
+      ],
+      "hints": [
+        "फ़्रांस वर्ल्ड कप फ़ाइनल स्टार",
+        "तेज़ रफ़्तार"
+      ],
+      "distractorGroup": "fwd",
+      "status": "approved",
+      "aliases": [
+        "एमबाप्पे"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "footballer.chhetri.hi",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "सुनील छेत्री",
+      "difficulty": 0.15,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🇮🇳⚽"
+        }
+      ],
+      "hints": [
+        "भारत के रिकॉर्ड गोल स्कोरर",
+        "लंबे समय ब्लू टाइगर्स कप्तान"
+      ],
+      "distractorGroup": "ind",
+      "status": "approved",
+      "aliases": [
+        "छेत्री"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "footballer.neymar.hi",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "नेमार",
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💃🇧🇷"
+        }
+      ],
+      "hints": [
+        "बार्सिलोना फिर पीएसजी स्टार",
+        "ब्राज़ीलियन नंबर 10 फ़्लेयर"
+      ],
+      "distractorGroup": "fwd",
+      "status": "approved",
+      "aliases": [
+        "नेमार जूनियर"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "footballer.zidane.hi",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "ज़िनेदिन ज़िदान",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧠🇫🇷"
+        }
+      ],
+      "hints": [
+        "फ़्रांस 1998 वर्ल्ड कप हीरो",
+        "बाद में रियल मैड्रिड कोच"
+      ],
+      "distractorGroup": "mid",
+      "status": "approved",
+      "aliases": [
+        "ज़िदान"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "footballer.beckham.hi",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "डेविड बेकहम",
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎯💇"
+        }
+      ],
+      "hints": [
+        "इंग्लैंड के फ्री-किक स्पेशलिस्ट",
+        "बेंड इट लाइक बेकहम"
+      ],
+      "distractorGroup": "mid",
+      "status": "approved",
+      "aliases": [
+        "बेकहम"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "footballer.haaland.hi",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "अर्लिंग हालैंड",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🤖9️⃣"
+        }
+      ],
+      "hints": [
+        "मैन सिटी स्ट्राइकर",
+        "रोबोट गोल सेलिब्रेशन"
+      ],
+      "distractorGroup": "fwd",
+      "status": "approved",
+      "aliases": [
+        "हालैंड"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "footballer.ronaldinho.hi",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "रोनाल्डिन्हो",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "😁🪄"
+        }
+      ],
+      "hints": [
+        "मुस्कुराते ब्राज़ीलियन जादूगर",
+        "बार्सिलोना में बैलन डी'ओर"
+      ],
+      "distractorGroup": "fwd",
+      "status": "approved",
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "footballer.modric.hi",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "लुका मोद्रिच",
+      "difficulty": 0.4,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧠🇭🇷"
+        }
+      ],
+      "hints": [
+        "क्रोएशिया के मिडफ़ील्ड उस्ताद",
+        "2018 बैलन डी'ओर विजेता"
+      ],
+      "distractorGroup": "mid",
+      "status": "approved",
+      "aliases": [
+        "मोद्रिच"
+      ],
+      "locale": "hi-IN",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    }
+  ]
+}

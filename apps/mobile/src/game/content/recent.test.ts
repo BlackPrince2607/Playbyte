@@ -14,6 +14,12 @@ describe("samplePreferFresh", () => {
     assert.ok(out.every((x) => !["i1", "i2", "i3"].includes(x.id)));
   });
 
+  it("avoids the translated copy of an answered question", () => {
+    const items = [{ id: "myth.sita.hi" }, { id: "myth.hanuman.hi" }];
+    const out = samplePreferFresh(items, ["myth.sita"], createRng("twin"), 2);
+    assert.deepEqual(out.map((item) => item.id), ["myth.hanuman.hi"]);
+  });
+
   it("does not refill from avoided items when the fresh set is too small", () => {
     const items = [1, 2, 3].map((n) => ({ id: `i${n}` }));
     const out = samplePreferFresh(items, ["i1", "i2"], createRng("fill"), 3);
@@ -32,6 +38,11 @@ describe("seedUsedFromRecent", () => {
     const pool = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
     const used = seedUsedFromRecent(pool, ["a", "b", "c", "d", "e", "f"], 8);
     assert.deepEqual(used, ["a", "b", "c", "d", "e", "f"]);
+  });
+
+  it("treats a Hindi answer as used when the English copy is in the pool", () => {
+    const used = seedUsedFromRecent(["myth.sita", "myth.hanuman"], ["myth.sita.hi"], 8);
+    assert.deepEqual(used, ["myth.sita"]);
   });
 });
 

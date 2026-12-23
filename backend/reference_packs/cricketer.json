@@ -1,0 +1,307 @@
+{
+  "packId": "cricketer",
+  "title": "Guess the cricketer",
+  "items": [
+    {
+      "id": "cricketer.dhoni",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "MS Dhoni",
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧤7️⃣"
+        }
+      ],
+      "hints": [
+        "Finisher who captained India to three ICC white-ball titles",
+        "Helicopter shot trademark"
+      ],
+      "distractorGroup": "wk",
+      "status": "approved",
+      "aliases": [
+        "Dhoni"
+      ]
+    },
+    {
+      "id": "cricketer.sachin",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Sachin Tendulkar",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏏💯"
+        }
+      ],
+      "hints": [
+        "Little Master",
+        "Only player with 100 international centuries"
+      ],
+      "distractorGroup": "bat",
+      "status": "approved",
+      "aliases": [
+        "Sachin"
+      ]
+    },
+    {
+      "id": "cricketer.kohli",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Virat Kohli",
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "👑🔥"
+        }
+      ],
+      "hints": [
+        "Modern chase master",
+        "Long-time India captain across formats"
+      ],
+      "distractorGroup": "bat",
+      "status": "approved",
+      "aliases": [
+        "Kohli"
+      ]
+    },
+    {
+      "id": "cricketer.bumrah",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Jasprit Bumrah",
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎯💨"
+        }
+      ],
+      "hints": [
+        "Death-over yorker specialist",
+        "Unusual bowling action"
+      ],
+      "distractorGroup": "bowl",
+      "status": "approved",
+      "aliases": [
+        "Bumrah"
+      ]
+    },
+    {
+      "id": "cricketer.rohit",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Rohit Sharma",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "6️⃣🧢"
+        }
+      ],
+      "hints": [
+        "Hitman opener",
+        "Most ODI double centuries by a man"
+      ],
+      "distractorGroup": "bat",
+      "status": "approved",
+      "aliases": [
+        "Rohit",
+        "Hitman"
+      ]
+    },
+    {
+      "id": "cricketer.kapil",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Kapil Dev",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏆🧔"
+        }
+      ],
+      "hints": [
+        "Lifted the 1983 World Cup",
+        "Great Indian all-rounder"
+      ],
+      "distractorGroup": "all",
+      "status": "approved",
+      "aliases": [
+        "Kapil"
+      ]
+    },
+    {
+      "id": "cricketer.jadeja",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Ravindra Jadeja",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⚔️🏏"
+        }
+      ],
+      "hints": [
+        "Sir Jadeja",
+        "Sword celebration after wickets"
+      ],
+      "distractorGroup": "all",
+      "status": "approved",
+      "aliases": [
+        "Jadeja"
+      ]
+    },
+    {
+      "id": "cricketer.dravid",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Rahul Dravid",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧱🏏"
+        }
+      ],
+      "hints": [
+        "The Wall",
+        "Later coached Team India"
+      ],
+      "distractorGroup": "bat",
+      "status": "approved",
+      "aliases": [
+        "Dravid"
+      ]
+    },
+    {
+      "id": "cricketer.yuvraj",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Yuvraj Singh",
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "6️⃣6️⃣"
+        }
+      ],
+      "hints": [
+        "Six sixes vs Stuart Broad",
+        "2011 World Cup hero"
+      ],
+      "distractorGroup": "bat",
+      "status": "approved",
+      "aliases": [
+        "Yuvraj"
+      ]
+    },
+    {
+      "id": "cricketer.sehwag",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Virender Sehwag",
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💣👀"
+        }
+      ],
+      "hints": [
+        "Aggressive opener",
+        "Nawab of Najafgarh"
+      ],
+      "distractorGroup": "bat",
+      "status": "approved",
+      "aliases": [
+        "Sehwag"
+      ]
+    },
+    {
+      "id": "cricketer.ashwin",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Ravichandran Ashwin",
+      "difficulty": 0.4,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧠🎳"
+        }
+      ],
+      "hints": [
+        "Off-spin thinker",
+        "Huge Test wicket tally"
+      ],
+      "distractorGroup": "bowl",
+      "status": "approved",
+      "aliases": [
+        "Ashwin"
+      ]
+    },
+    {
+      "id": "cricketer.hardik",
+      "type": "cricketer",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "Hardik Pandya",
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💪🎸"
+        }
+      ],
+      "hints": [
+        "All-round finisher",
+        "Also captains in the IPL"
+      ],
+      "distractorGroup": "all",
+      "status": "approved",
+      "aliases": [
+        "Hardik"
+      ]
+    }
+  ]
+}

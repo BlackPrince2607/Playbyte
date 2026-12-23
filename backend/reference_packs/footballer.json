@@ -1,0 +1,304 @@
+{
+  "packId": "footballer",
+  "title": "Guess the footballer",
+  "items": [
+    {
+      "id": "footballer.messi",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Lionel Messi",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🐐🇦🇷"
+        }
+      ],
+      "hints": [
+        "Won the 2022 World Cup with Argentina",
+        "Eight-time Ballon d'Or winner"
+      ],
+      "distractorGroup": "fwd",
+      "status": "approved",
+      "aliases": [
+        "Messi"
+      ]
+    },
+    {
+      "id": "footballer.ronaldo",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Cristiano Ronaldo",
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "7️⃣🇵🇹"
+        }
+      ],
+      "hints": [
+        "Portugal captain for years",
+        "Famous for the SIUUU celebration"
+      ],
+      "distractorGroup": "fwd",
+      "status": "approved",
+      "aliases": [
+        "CR7",
+        "Ronaldo"
+      ]
+    },
+    {
+      "id": "footballer.pele",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Pelé",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🇧🇷👑"
+        }
+      ],
+      "hints": [
+        "Three-time World Cup winner",
+        "Known as O Rei"
+      ],
+      "distractorGroup": "leg",
+      "status": "approved",
+      "aliases": [
+        "Pele"
+      ]
+    },
+    {
+      "id": "footballer.maradona",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Diego Maradona",
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🔟✋"
+        }
+      ],
+      "hints": [
+        "1986 World Cup icon",
+        "Hand of God goal"
+      ],
+      "distractorGroup": "leg",
+      "status": "approved",
+      "aliases": [
+        "Maradona"
+      ]
+    },
+    {
+      "id": "footballer.mbappe",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Kylian Mbappé",
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⚡🇫🇷"
+        }
+      ],
+      "hints": [
+        "France World Cup final star",
+        "Blistering pace"
+      ],
+      "distractorGroup": "fwd",
+      "status": "approved",
+      "aliases": [
+        "Mbappe"
+      ]
+    },
+    {
+      "id": "footballer.chhetri",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Sunil Chhetri",
+      "difficulty": 0.15,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🇮🇳⚽"
+        }
+      ],
+      "hints": [
+        "India's record goal scorer",
+        "Long-time Blue Tigers captain"
+      ],
+      "distractorGroup": "ind",
+      "status": "approved",
+      "aliases": [
+        "Chhetri"
+      ]
+    },
+    {
+      "id": "footballer.neymar",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Neymar",
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💃🇧🇷"
+        }
+      ],
+      "hints": [
+        "Barcelona then PSG star",
+        "Brazilian number 10 flair"
+      ],
+      "distractorGroup": "fwd",
+      "status": "approved",
+      "aliases": [
+        "Neymar Jr"
+      ]
+    },
+    {
+      "id": "footballer.zidane",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Zinedine Zidane",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧠🇫🇷"
+        }
+      ],
+      "hints": [
+        "France 1998 World Cup hero",
+        "Later Real Madrid coach"
+      ],
+      "distractorGroup": "mid",
+      "status": "approved",
+      "aliases": [
+        "Zidane"
+      ]
+    },
+    {
+      "id": "footballer.beckham",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "David Beckham",
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎯💇"
+        }
+      ],
+      "hints": [
+        "England free-kick specialist",
+        "Bend it like Beckham"
+      ],
+      "distractorGroup": "mid",
+      "status": "approved",
+      "aliases": [
+        "Beckham"
+      ]
+    },
+    {
+      "id": "footballer.haaland",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Erling Haaland",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🤖9️⃣"
+        }
+      ],
+      "hints": [
+        "Man City striker",
+        "Robot goal celebration"
+      ],
+      "distractorGroup": "fwd",
+      "status": "approved",
+      "aliases": [
+        "Haaland"
+      ]
+    },
+    {
+      "id": "footballer.ronaldinho",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Ronaldinho",
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "😁🪄"
+        }
+      ],
+      "hints": [
+        "Smiling Brazilian magician",
+        "Ballon d'Or winner at Barcelona"
+      ],
+      "distractorGroup": "fwd",
+      "status": "approved"
+    },
+    {
+      "id": "footballer.modric",
+      "type": "footballer",
+      "categories": [
+        "football",
+        "sports"
+      ],
+      "answer": "Luka Modrić",
+      "difficulty": 0.4,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧠🇭🇷"
+        }
+      ],
+      "hints": [
+        "Croatia midfield maestro",
+        "2018 Ballon d'Or winner"
+      ],
+      "distractorGroup": "mid",
+      "status": "approved",
+      "aliases": [
+        "Modric"
+      ]
+    }
+  ]
+}

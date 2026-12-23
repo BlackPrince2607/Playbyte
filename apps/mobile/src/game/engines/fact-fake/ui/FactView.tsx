@@ -17,6 +17,7 @@ import { localizeChrome } from "../../../../i18n/chrome";
 import { promptMinFontScale, promptTextStyle } from "../../../../lib/promptSize";
 import { colors, radius, spacing } from "../../../../theme/colors";
 import { feedCard, fonts, type } from "../../../../theme/typography";
+import { emojiGraphemes } from "../../../content/questionEvents";
 import { prefersReducedMotion } from "../../../ui/feedback";
 import { feedCanAct, type EngineViewProps } from "../../../ui/types";
 import type { QuizAnswer, QuizAction, QuizQuestion, QuizState } from "../../quiz/logic/types";
@@ -83,7 +84,15 @@ function StatementCard({ q, answered, disabled, onAnswer, compact }: CardProps) 
       >
         <Animated.Text style={[styles.tag, styles.tagFact, factTag]}>FACT</Animated.Text>
         <Animated.Text style={[styles.tag, styles.tagFake, fakeTag]}>FAKE</Animated.Text>
-        {emoji ? <Text style={[styles.emoji, compact && { fontSize: 40 }]}>{emoji}</Text> : null}
+        {emoji ? (
+          <View style={{ flexDirection: "row", justifyContent: "center", flexWrap: "wrap" }}>
+            {emojiGraphemes(emoji).map((glyph, index) => (
+              <Text key={`${index}-${glyph}`} style={[styles.emoji, compact && { fontSize: 40 }]}>
+                {glyph}
+              </Text>
+            ))}
+          </View>
+        ) : null}
         <Text
           style={[
             styles.statement,

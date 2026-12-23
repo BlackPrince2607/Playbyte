@@ -16,17 +16,18 @@ describe("feed interest filter", () => {
     assert.equal(gameMatchesInterests({ key: "tap_rush", engine: "tap" }, cricket), true);
   });
 
-  it("keeps every mini-game and drops unselected moment categories from a mixed page", () => {
+  it("keeps matching mini-games and drops unselected moment and game categories", () => {
     const items = [
       { type: "moment", id: "1", category: { slug: "cricket", name: "Cricket" } },
       { type: "mini_game", key: "guess_mythology", engine: "guess", title: "Guess the Legend", blurb: "" },
       { type: "moment", id: "2", category: { slug: "bollywood", name: "Bollywood" } },
       { type: "mini_game", key: "emoji_cricket", engine: "emoji_guess", title: "Cricket in Emoji", blurb: "" },
+      { type: "mini_game", key: "tap_rush", engine: "tap", title: "Target Rush", blurb: "" },
     ] as FeedItem[];
     const kept = filterFeedByInterests(items, cricket);
     assert.deepEqual(
       kept.map((item) => (item.type === "moment" ? item.category?.slug : item.type === "mini_game" ? item.key : item.type)),
-      ["cricket", "guess_mythology", "emoji_cricket"],
+      ["cricket", "emoji_cricket", "tap_rush"],
     );
   });
 });

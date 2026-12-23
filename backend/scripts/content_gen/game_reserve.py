@@ -14,9 +14,9 @@ from typing import Any
 from app.modules.content.quality import evaluate_game_item
 from app.modules.content.validation import validate_items
 
-ROOT = Path(__file__).resolve().parents[3]
-RESERVE_DIR = ROOT / "apps" / "mobile" / "src" / "game" / "content" / "packs" / "reserve"
-PACK_DIR = ROOT / "apps" / "mobile" / "src" / "game" / "content" / "packs"
+ROOT = Path(__file__).resolve().parents[2]
+RESERVE_DIR = ROOT / "reference_packs" / "reserve"
+PACK_DIR = ROOT / "reference_packs"
 
 RESERVE_PACKS = ("emoji_cricket", "emoji_football", "emoji_mythology")
 MIN_PACK_ITEMS = 24

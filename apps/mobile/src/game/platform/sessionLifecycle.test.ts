@@ -95,4 +95,27 @@ describe("paused mini-game sessions", () => {
     assert.ok(question);
     assert.equal(seen.includes(question.id), false);
   });
+
+  it("suppresses the Hindi copy of a question answered in English", () => {
+    const ids = packBundle("myth_figure").items.map((item) => item.id);
+    const hindiPool = ids.map((id) => `${id}.hi`);
+    const { runner } = legend(ids.slice(0, 1));
+    void hindiPool;
+    const question = runner.getSnapshot().state.q;
+    assert.ok(question);
+    const avoided = legend([`${question.id}.hi`]);
+    assert.notEqual(avoided.runner.getSnapshot().state.q?.id, question.id);
+  });
+
+  it("pause and abandon do not complete the session or award a finish", () => {
+    const { runner } = legend();
+    runner.start();
+    const first = runner.getSnapshot().state.q!;
+    runner.dispatch({ type: "answer", optionId: first.answerId });
+    runner.pause();
+    assert.equal(runner.getSnapshot().status, "paused");
+    runner.abandon();
+    assert.equal(runner.getSnapshot().status, "abandoned");
+    assert.notEqual(runner.serialize().status, "completed");
+  });
 });

@@ -115,18 +115,43 @@ def prefer_live_items(rows: list[ContentItem], *, now: datetime | None = None, m
 async def load_pack(
     session: AsyncSession, pack_id: str, pack: ContentPack | None, locale: str | None = None, *, now: datetime | None = None
 ) -> list[dict]:
+    import logging
+
+    from app.common.errors import AppError
+    from app.modules.content.reference_packs import (
+        FACTUAL_REFERENCE_TYPES,
+        ReferencePackError,
+        ensure_reference_packs,
+    )
+    from app.modules.content.verification import game_item_deliverable
+
     now = now or datetime.now(UTC)
+    chosen = locale or (pack.locale if pack else None) or "en-IN"
+    needs_reference = pack_id in FACTUAL_REFERENCE_TYPES or (
+        pack is not None and any(item_type in FACTUAL_REFERENCE_TYPES for item_type in pack.types)
+    )
+    if needs_reference:
+        try:
+            ensure_reference_packs()
+        except ReferencePackError as exc:
+            raise AppError("reference_unavailable", str(exc), 503) from exc
     limit = pack.max_items if pack else 2000
     rows = list(
         await session.scalars(
             select(ContentItem).where(*_pack_filter(pack_id, pack, locale, now=now)).order_by(ContentItem.id).limit(limit)
         )
     )
-    from app.modules.content.verification import game_item_deliverable
-
     payload = [item_to_json(i) for i in prefer_live_items(rows, now=now)]
     peers = [item_to_json(i) for i in rows]
-    return [item for item in payload if game_item_deliverable(item, peers=peers)]
+    delivered = [item for item in payload if game_item_deliverable(item, peers=peers)]
+    if rows and not delivered:
+        logging.getLogger("maja.content").error(
+            "pack_delivery_empty pack=%s locale=%s approved=%s",
+            pack_id,
+            chosen,
+            len(rows),
+        )
+    return delivered
 
 
 async def upsert_items(session: AsyncSession, items: list[dict]) -> int:
@@ -203,6 +228,8 @@ async def upsert_items(session: AsyncSession, items: list[dict]) -> int:
             "version": it["version"],
             "updated_at": now,
         }
+        if isinstance(it.get("contentConceptId"), str) and it["contentConceptId"]:
+            values["content_concept_id"] = it["contentConceptId"]
         stmt = insert(ContentItem).values(**values)
         update = {k: stmt.excluded[k] for k in values if k != "id"}
         update["version"] = func.greatest(ContentItem.version + 1, stmt.excluded.version)

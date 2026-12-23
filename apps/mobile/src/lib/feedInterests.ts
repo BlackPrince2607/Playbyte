@@ -68,10 +68,11 @@ export function gameMatchesInterests(game: Pick<FeedGame, "key" | "engine">, int
   return UNSCOPED_ENGINES.has(game.engine ?? "");
 }
 
-/** Drop moments that sit outside the viewer's saved categories. Mini-games all stay in the feed. */
+/** Drop moments and mini-games that sit outside the viewer's saved categories. */
 export function filterFeedByInterests(items: FeedItem[], interestSlugs: ReadonlySet<string>): FeedItem[] {
   if (!interestSlugs.size) return items;
   return items.filter((item) => {
+    if (item.type === "mini_game") return gameMatchesInterests(item, interestSlugs);
     if (item.type !== "moment") return true;
     const slug = item.category?.slug;
     return Boolean(slug && interestSlugs.has(slug));

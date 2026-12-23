@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { inventoryExhausted, questionConceptId } from "./questionInventory";
+import { expandQuestionHistory, historyAvoids, inventoryExhausted, questionConceptId } from "./questionInventory";
 
 describe("question inventory exhaustion", () => {
   const bundled = ["myth.hanuman", "myth.sita", "myth.yudhishthira"];
@@ -33,5 +33,11 @@ describe("question inventory exhaustion", () => {
     const database = ["myth.server.1", "myth.server.2"];
     assert.equal(inventoryExhausted(database, bundled), false);
     assert.equal(inventoryExhausted(database, database), true);
+  });
+
+  it("expands an offline English answer onto the Hindi copy of the same question", () => {
+    assert.deepEqual(expandQuestionHistory(["myth.sita"]).sort(), ["myth.sita", "myth.sita.hi"]);
+    assert.equal(historyAvoids("myth.sita.hi", ["myth.sita"]), true);
+    assert.equal(historyAvoids("myth.hanuman.hi", ["myth.sita"]), false);
   });
 });

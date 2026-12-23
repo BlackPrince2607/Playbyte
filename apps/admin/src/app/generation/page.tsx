@@ -95,6 +95,38 @@ type Generation = {
   requestsAvailable: boolean;
   runningJobs: number;
   workflowDispatchConfigured: boolean;
+  gameInventory?: {
+    unavailable?: string;
+    checkedAt?: string | null;
+    packs?: Record<
+      string,
+      {
+        generationMode?: string;
+        locales?: Record<
+          string,
+          {
+            approved?: number;
+            available?: number;
+            consumed?: number;
+            rejected?: number;
+            minimum?: number;
+            target?: number;
+            maximum?: number;
+            lastInventoryCheck?: string | null;
+            lastGenerationAt?: string | null;
+            candidatesGenerated?: number;
+            approvedGenerated?: number;
+            rejectedGenerated?: number;
+            rejectionReasons?: Record<string, number>;
+            generationFailure?: string | null;
+            nextEligibleAt?: string | null;
+            inventoryHealth?: string;
+            generationMode?: string;
+          }
+        >;
+      }
+    >;
+  };
 };
 
 export default function GenerationPage() {
@@ -362,6 +394,67 @@ export default function GenerationPage() {
               </Table>
             ) : (
               <Empty title="No inventory data" />
+            )}
+          </Panel>
+
+          <Panel
+            title="Mini-game inventory"
+            description={
+              data.gameInventory?.unavailable
+                ? `Mini-game inventory unavailable: ${data.gameInventory.unavailable}`
+                : `Approved playable questions by game and language. Last check ${formatDate(data.gameInventory?.checkedAt)}.`
+            }
+          >
+            {data.gameInventory?.packs && Object.keys(data.gameInventory.packs).length ? (
+              <Table
+                head={[
+                  "Game",
+                  "Language",
+                  "Health",
+                  "Available",
+                  "Approved",
+                  "Consumed",
+                  "Rejected",
+                  "Min / target / max",
+                  "Last generation",
+                  "Generated / approved / rejected",
+                  "Next eligible",
+                  "Failure",
+                ]}
+              >
+                {Object.entries(data.gameInventory.packs).flatMap(([packId, pack]) =>
+                  Object.entries(pack.locales ?? {}).map(([locale, row]) => (
+                    <tr key={`${packId}-${locale}`}>
+                      <td className="px-3 py-2">{packId}</td>
+                      <td className="px-3 py-2">{languageLabel(locale)}</td>
+                      <td className="px-3 py-2">
+                        <Badge value={row.inventoryHealth || "healthy"}>{(row.inventoryHealth || "healthy").replaceAll("_", " ")}</Badge>
+                      </td>
+                      <td className="px-3 py-2 font-mono">{row.available ?? "—"}</td>
+                      <td className="px-3 py-2 font-mono">{row.approved ?? "—"}</td>
+                      <td className="px-3 py-2 font-mono">{row.consumed ?? "—"}</td>
+                      <td className="px-3 py-2 font-mono">{row.rejected ?? "—"}</td>
+                      <td className="px-3 py-2 font-mono text-lilac">
+                        {row.minimum ?? "—"} / {row.target ?? "—"} / {row.maximum ?? "—"}
+                      </td>
+                      <td className="px-3 py-2 text-xs text-lilac">{formatDate(row.lastGenerationAt)}</td>
+                      <td className="px-3 py-2 font-mono">
+                        {row.candidatesGenerated ?? 0} / {row.approvedGenerated ?? 0} / {row.rejectedGenerated ?? 0}
+                      </td>
+                      <td className="px-3 py-2 text-xs text-lilac">{formatDate(row.nextEligibleAt)}</td>
+                      <td className="max-w-xs px-3 py-2 text-xs text-lilac">
+                        {row.generationFailure ||
+                          Object.entries(row.rejectionReasons ?? {})
+                            .map(([reason, count]) => `${reason} (${count})`)
+                            .join(", ") ||
+                          (pack.generationMode === "reviewed_restore" ? "Reviewed pack restore only" : "—")}
+                      </td>
+                    </tr>
+                  )),
+                )}
+              </Table>
+            ) : (
+              <Empty title="No mini-game inventory data" />
             )}
           </Panel>
 

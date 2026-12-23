@@ -1,11 +1,12 @@
 import type { Rng } from "../core/rng";
+import { historyAvoids, questionConceptId } from "./questionInventory";
 
 /**
  * Sample up to `k` items that are not in `avoid`.
- * Completed and recently exposed items stay out. An exhausted pool returns fewer items.
- * Pass `review: true` to keep previously seen items in the pool, after the unseen ones.
- * Engines use that so seen items can supply answer options and can be replayed once
- * the unseen items run out. Unseen items are still preferred as questions via `used`.
+ * Completed and recently exposed items stay out, including the other language of the same question.
+ * An exhausted pool returns fewer items.
+ * Pass `review: true` to keep previously seen items in the pool, after the unseen ones,
+ * so they can still supply answer options. Content engines still skip them as questions.
  */
 export function samplePreferFresh<T extends { id: string }>(
   items: readonly T[],
@@ -19,10 +20,10 @@ export function samplePreferFresh<T extends { id: string }>(
   const avoidSet = avoid instanceof Set ? avoid : new Set(avoid);
   if (!avoidSet.size) return rng.sample(items, take);
 
-  const fresh = items.filter((i) => !avoidSet.has(i.id));
+  const fresh = items.filter((i) => !historyAvoids(i.id, avoidSet));
   if (fresh.length >= take || !review) return rng.sample(fresh, Math.min(take, fresh.length));
 
-  const stale = items.filter((i) => avoidSet.has(i.id));
+  const stale = items.filter((i) => historyAvoids(i.id, avoidSet));
   return [...rng.shuffle(fresh), ...rng.sample(stale, take - fresh.length)];
 }
 
@@ -35,8 +36,8 @@ export function seedUsedFromRecent(
   _keepFresh: number,
 ): string[] {
   if (!poolIds.length || !avoid.length) return [];
-  const inPool = new Set(poolIds);
-  return avoid.filter((id) => inPool.has(id));
+  const avoided = new Set(avoid.map(questionConceptId));
+  return poolIds.filter((id) => avoided.has(questionConceptId(id)));
 }
 
 /** Pull content ids from an engine state that tracks `used` (quiz / choice / word-search). */

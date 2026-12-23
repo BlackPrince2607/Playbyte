@@ -1,9 +1,10 @@
 import type { FeedGame, FeedItem } from "../../api";
-import { setLocallyExhaustedGame } from "../../lib/exhaustedFeedGames";
+import { hydrateLocallyExhaustedGames, setLocallyExhaustedGame } from "../../lib/exhaustedFeedGames";
 
-export { dropExhaustedAhead, isLocallyExhaustedGame } from "../../lib/exhaustedFeedGames";
+export { dropExhaustedAhead, hydrateLocallyExhaustedGames, isLocallyExhaustedGame } from "../../lib/exhaustedFeedGames";
 import { inventoryExhausted } from "../content/questionInventory";
 import { selectItems } from "../content/query";
+import { ODD_STRATEGIES } from "../engines/odd-one-out/logic/engine";
 import { resolveGame } from "../core/resolve";
 import { engineRegistry } from "../engines";
 import { registerEngines } from "../engines/manifest";
@@ -57,7 +58,10 @@ async function gameExhausted(game: FeedGame): Promise<boolean> {
   const ids = new Set<string>();
   for (const need of needs) {
     const categories = definition.engine === "spot_difference" ? undefined : need.categories;
-    for (const item of selectItems(content, { types: need.types, categories })) ids.add(item.id);
+    const selected = selectItems(content, { types: need.types, categories });
+    const strategy = definition.engine === "odd_one_out" ? ODD_STRATEGIES[definition.variation] : undefined;
+    const playable = strategy?.toPool ? selected.filter((item) => strategy.toPool!(item) !== null) : selected;
+    for (const item of playable) ids.add(item.id);
   }
   if (!ids.size) return false;
   const history = await loadQuestionHistory(definition.engine, definition.variation);
@@ -100,4 +104,11 @@ export function refreshFeedExhaustion(items: FeedItem[]): void {
   })().finally(() => {
     checking = null;
   });
+}
+
+/** Load cached exhaustion, then finish the live check before the feed presents games. */
+export async function ensureFeedExhaustion(items: FeedItem[]): Promise<void> {
+  await hydrateLocallyExhaustedGames();
+  refreshFeedExhaustion(items);
+  while (checking) await checking;
 }

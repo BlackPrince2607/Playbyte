@@ -79,6 +79,10 @@ const STATUS_STYLES: Record<string, string> = {
   expired: "bg-card-alt text-lilac",
   archived: "bg-card-alt text-lilac",
   retired: "bg-card-alt text-lilac",
+  healthy: "bg-lime/15 text-lime",
+  low: "bg-amber-300/15 text-amber-200",
+  critical: "bg-pink/20 text-pink-soft",
+  generation_failed: "bg-pink/20 text-pink-soft",
   cancelled: "bg-card-alt text-lilac",
   draft: "bg-card-alt text-lilac",
 };

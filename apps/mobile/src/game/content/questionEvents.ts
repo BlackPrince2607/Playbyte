@@ -3,6 +3,10 @@ import type { GameEvent } from "../analytics/events";
 /** Engine events that mean the player answered or completed that question. Timeouts are excluded. */
 const ANSWERED_EVENTS = new Set(["quiz_answer", "choice_pick", "spot_found", "ws_found", "connect_pair"]);
 
+export function connectPairId(variation: string, round: number, color: number, seed = ""): string {
+  return `connect.${variation}.${seed || "board"}.r${round}.c${color}`;
+}
+
 export function answeredQuestionId(event: GameEvent): string | null {
   if (event.type !== "ENGINE" || !event.name || !ANSWERED_EVENTS.has(event.name)) return null;
   const props = event.props;
@@ -10,6 +14,9 @@ export function answeredQuestionId(event: GameEvent): string | null {
   for (const key of ["item", "itemId", "contentId", "contentItemId"]) {
     const value = props[key];
     if (typeof value === "string" && value) return value;
+  }
+  if (event.name === "connect_pair" && typeof props.color === "number" && Number.isFinite(props.color)) {
+    return connectPairId(event.variation, event.round, props.color, event.seed);
   }
   return null;
 }

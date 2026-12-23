@@ -1,0 +1,1427 @@
+{
+  "packId": "word_group",
+  "title": "शब्द समूह",
+  "items": [
+    {
+      "id": "wg.fruits.hi",
+      "type": "word_group",
+      "categories": [
+        "food"
+      ],
+      "answer": "फल",
+      "difficulty": 0.1,
+      "distractorGroup": "food",
+      "attributes": {
+        "members": [
+          "सेब",
+          "केला",
+          "आम",
+          "अंगूर",
+          "अनानास",
+          "तरबूज",
+          "चेरी",
+          "स्ट्रॉबेरी",
+          "नींबू",
+          "नाशपाती"
+        ],
+        "emoji": [
+          "🍎",
+          "🍌",
+          "🥭",
+          "🍇",
+          "🍍",
+          "🍉",
+          "🍒",
+          "🍓",
+          "🍋",
+          "🍐"
+        ],
+        "latinMembers": [
+          "Apple",
+          "Banana",
+          "Mango",
+          "Grapes",
+          "Pineapple",
+          "Watermelon",
+          "Cherry",
+          "Strawberry",
+          "Lemon",
+          "Pear"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.vegetables.hi",
+      "type": "word_group",
+      "categories": [
+        "food"
+      ],
+      "answer": "सब्ज़ियाँ",
+      "difficulty": 0.15,
+      "distractorGroup": "food",
+      "attributes": {
+        "members": [
+          "गाजर",
+          "आलू",
+          "प्याज़",
+          "ब्रोकली",
+          "खीरा",
+          "मक्का",
+          "लहसुन",
+          "बैंगन",
+          "शिमला मिर्च",
+          "पत्ता गोभी"
+        ],
+        "emoji": [
+          "🥕",
+          "🥔",
+          "🧅",
+          "🥦",
+          "🥒",
+          "🌽",
+          "🧄",
+          "🍆",
+          "🫑",
+          "🥬"
+        ],
+        "latinMembers": [
+          "Carrot",
+          "Potato",
+          "Onion",
+          "Broccoli",
+          "Cucumber",
+          "Corn",
+          "Garlic",
+          "Aubergine",
+          "Capsicum",
+          "Cabbage"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.sweets.hi",
+      "type": "word_group",
+      "categories": [
+        "food",
+        "india"
+      ],
+      "answer": "भारतीय मिठाइयाँ",
+      "difficulty": 0.3,
+      "distractorGroup": "food",
+      "attributes": {
+        "members": [
+          "जलेबी",
+          "लड्डू",
+          "रसगुल्ला",
+          "गुलाब जामुन",
+          "बर्फ़ी",
+          "काजू कतली",
+          "पेड़ा",
+          "हलवा"
+        ],
+        "latinMembers": [
+          "Jalebi",
+          "Laddoo",
+          "Rasgulla",
+          "Gulab Jamun",
+          "Barfi",
+          "Kaju Katli",
+          "Peda",
+          "Halwa"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.drinks.hi",
+      "type": "word_group",
+      "categories": [
+        "food"
+      ],
+      "answer": "पेय",
+      "difficulty": 0.1,
+      "distractorGroup": "food",
+      "attributes": {
+        "members": [
+          "चाय",
+          "कॉफ़ी",
+          "दूध",
+          "जूस",
+          "सोडा",
+          "बबल टी"
+        ],
+        "emoji": [
+          "🍵",
+          "☕",
+          "🥛",
+          "🧃",
+          "🥤",
+          "🧋"
+        ],
+        "latinMembers": [
+          "Tea",
+          "Coffee",
+          "Milk",
+          "Juice",
+          "Soda",
+          "Bubble tea"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.fast_food.hi",
+      "type": "word_group",
+      "categories": [
+        "food"
+      ],
+      "answer": "फ़ास्ट फ़ूड",
+      "difficulty": 0.1,
+      "distractorGroup": "food",
+      "attributes": {
+        "members": [
+          "पिज़्ज़ा",
+          "बर्गर",
+          "फ़्राइज़",
+          "हॉटडॉग",
+          "टैको",
+          "सैंडविच",
+          "बरिटो"
+        ],
+        "emoji": [
+          "🍕",
+          "🍔",
+          "🍟",
+          "🌭",
+          "🌮",
+          "🥪",
+          "🌯"
+        ],
+        "latinMembers": [
+          "Pizza",
+          "Burger",
+          "Fries",
+          "Hotdog",
+          "Taco",
+          "Sandwich",
+          "Burrito"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.spices.hi",
+      "type": "word_group",
+      "categories": [
+        "food",
+        "india"
+      ],
+      "answer": "मसाले",
+      "difficulty": 0.45,
+      "distractorGroup": "food",
+      "attributes": {
+        "members": [
+          "हल्दी",
+          "जीरा",
+          "इलायची",
+          "लौंग",
+          "दालचीनी",
+          "केसर",
+          "धनिया",
+          "मेथी"
+        ],
+        "latinMembers": [
+          "Turmeric",
+          "Cumin",
+          "Cardamom",
+          "Clove",
+          "Cinnamon",
+          "Saffron",
+          "Coriander",
+          "Fenugreek"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.farm.hi",
+      "type": "word_group",
+      "categories": [
+        "animals"
+      ],
+      "answer": "पालतू जानवर",
+      "difficulty": 0.1,
+      "distractorGroup": "animal",
+      "attributes": {
+        "members": [
+          "गाय",
+          "सूअर",
+          "भेड़",
+          "बकरी",
+          "घोड़ा",
+          "गधा",
+          "भैंस",
+          "लामा"
+        ],
+        "emoji": [
+          "🐄",
+          "🐖",
+          "🐑",
+          "🐐",
+          "🐎",
+          "🫏",
+          "🐃",
+          "🦙"
+        ],
+        "latinMembers": [
+          "Cow",
+          "Pig",
+          "Sheep",
+          "Goat",
+          "Horse",
+          "Donkey",
+          "Buffalo",
+          "Llama"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.wild.hi",
+      "type": "word_group",
+      "categories": [
+        "animals"
+      ],
+      "answer": "जंगली जानवर",
+      "difficulty": 0.1,
+      "distractorGroup": "animal",
+      "attributes": {
+        "members": [
+          "शेर",
+          "बाघ",
+          "हाथी",
+          "जिराफ़",
+          "ज़ेबरा",
+          "गैंडा",
+          "गोरिल्ला",
+          "तेंदुआ",
+          "दरियाई घोड़ा"
+        ],
+        "emoji": [
+          "🦁",
+          "🐅",
+          "🐘",
+          "🦒",
+          "🦓",
+          "🦏",
+          "🦍",
+          "🐆",
+          "🦛"
+        ],
+        "latinMembers": [
+          "Lion",
+          "Tiger",
+          "Elephant",
+          "Giraffe",
+          "Zebra",
+          "Rhino",
+          "Gorilla",
+          "Leopard",
+          "Hippo"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.birds.hi",
+      "type": "word_group",
+      "categories": [
+        "animals"
+      ],
+      "answer": "पक्षी",
+      "difficulty": 0.15,
+      "distractorGroup": "animal",
+      "attributes": {
+        "members": [
+          "तोता",
+          "चील",
+          "उल्लू",
+          "मोर",
+          "पेंगुइन",
+          "फ़्लेमिंगो",
+          "हंस",
+          "कबूतर"
+        ],
+        "emoji": [
+          "🦜",
+          "🦅",
+          "🦉",
+          "🦚",
+          "🐧",
+          "🦩",
+          "🦢",
+          "🕊️"
+        ],
+        "latinMembers": [
+          "Parrot",
+          "Eagle",
+          "Owl",
+          "Peacock",
+          "Penguin",
+          "Flamingo",
+          "Swan",
+          "Dove"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.sea.hi",
+      "type": "word_group",
+      "categories": [
+        "animals"
+      ],
+      "answer": "समुद्री जीव",
+      "difficulty": 0.2,
+      "distractorGroup": "animal",
+      "attributes": {
+        "members": [
+          "ऑक्टोपस",
+          "व्हेल",
+          "शार्क",
+          "डॉल्फ़िन",
+          "केकड़ा",
+          "लॉबस्टर",
+          "स्क्विड",
+          "सील"
+        ],
+        "emoji": [
+          "🐙",
+          "🐋",
+          "🦈",
+          "🐬",
+          "🦀",
+          "🦞",
+          "🦑",
+          "🦭"
+        ],
+        "latinMembers": [
+          "Octopus",
+          "Whale",
+          "Shark",
+          "Dolphin",
+          "Crab",
+          "Lobster",
+          "Squid",
+          "Seal"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.insects.hi",
+      "type": "word_group",
+      "categories": [
+        "animals"
+      ],
+      "answer": "कीड़े-मकोड़े",
+      "difficulty": 0.25,
+      "distractorGroup": "animal",
+      "attributes": {
+        "members": [
+          "चींटी",
+          "मधुमक्खी",
+          "तितली",
+          "लेडीबर्ड",
+          "मच्छर",
+          "बीटल",
+          "मक्खी"
+        ],
+        "emoji": [
+          "🐜",
+          "🐝",
+          "🦋",
+          "🐞",
+          "🦟",
+          "🪲",
+          "🪰"
+        ],
+        "latinMembers": [
+          "Ant",
+          "Bee",
+          "Butterfly",
+          "Ladybird",
+          "Mosquito",
+          "Beetle",
+          "Housefly"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.indian_cities.hi",
+      "type": "word_group",
+      "categories": [
+        "geo",
+        "india"
+      ],
+      "answer": "भारतीय शहर",
+      "difficulty": 0.2,
+      "distractorGroup": "place",
+      "attributes": {
+        "members": [
+          "मुंबई",
+          "दिल्ली",
+          "चेन्नई",
+          "कोलकाता",
+          "बेंगलुरु",
+          "हैदराबाद",
+          "पुणे",
+          "जयपुर",
+          "लखनऊ",
+          "अहमदाबाद"
+        ],
+        "latinMembers": [
+          "Mumbai",
+          "Delhi",
+          "Chennai",
+          "Kolkata",
+          "Bengaluru",
+          "Hyderabad",
+          "Pune",
+          "Jaipur",
+          "Lucknow",
+          "Ahmedabad"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.countries.hi",
+      "type": "word_group",
+      "categories": [
+        "geo"
+      ],
+      "answer": "देश",
+      "difficulty": 0.2,
+      "distractorGroup": "place",
+      "attributes": {
+        "members": [
+          "फ़्रांस",
+          "ब्राज़ील",
+          "जापान",
+          "मिस्र",
+          "कनाडा",
+          "केन्या",
+          "मेक्सिको",
+          "इटली",
+          "रूस",
+          "ऑस्ट्रेलिया"
+        ],
+        "emoji": [
+          "🇫🇷",
+          "🇧🇷",
+          "🇯🇵",
+          "🇪🇬",
+          "🇨🇦",
+          "🇰🇪",
+          "🇲🇽",
+          "🇮🇹",
+          "🇷🇺",
+          "🇦🇺"
+        ],
+        "latinMembers": [
+          "France",
+          "Brazil",
+          "Japan",
+          "Egypt",
+          "Canada",
+          "Kenya",
+          "Mexico",
+          "Italy",
+          "Russia",
+          "Australia"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.planets.hi",
+      "type": "word_group",
+      "categories": [
+        "science"
+      ],
+      "answer": "ग्रह",
+      "difficulty": 0.3,
+      "distractorGroup": "place",
+      "attributes": {
+        "members": [
+          "बुध",
+          "शुक्र",
+          "पृथ्वी",
+          "मंगल",
+          "बृहस्पति",
+          "शनि",
+          "यूरेनस",
+          "नेपच्यून"
+        ],
+        "latinMembers": [
+          "Mercury",
+          "Venus",
+          "Earth",
+          "Mars",
+          "Jupiter",
+          "Saturn",
+          "Uranus",
+          "Neptune"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.rivers.hi",
+      "type": "word_group",
+      "categories": [
+        "geo",
+        "india"
+      ],
+      "answer": "भारतीय नदियाँ",
+      "difficulty": 0.45,
+      "distractorGroup": "place",
+      "attributes": {
+        "members": [
+          "गंगा",
+          "यमुना",
+          "गोदावरी",
+          "कृष्णा",
+          "नर्मदा",
+          "कावेरी",
+          "ब्रह्मपुत्र",
+          "महानदी"
+        ],
+        "latinMembers": [
+          "Ganga",
+          "Yamuna",
+          "Godavari",
+          "Krishna",
+          "Narmada",
+          "Kaveri",
+          "Brahmaputra",
+          "Mahanadi"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.capitals.hi",
+      "type": "word_group",
+      "categories": [
+        "geo"
+      ],
+      "answer": "विश्व राजधानियाँ",
+      "difficulty": 0.4,
+      "distractorGroup": "place",
+      "attributes": {
+        "members": [
+          "पेरिस",
+          "टोक्यो",
+          "लंदन",
+          "काहिरा",
+          "मॉस्को",
+          "बीजिंग",
+          "ओटावा",
+          "कैनबरा",
+          "नैरोबी"
+        ],
+        "latinMembers": [
+          "Paris",
+          "Tokyo",
+          "London",
+          "Cairo",
+          "Moscow",
+          "Beijing",
+          "Ottawa",
+          "Canberra",
+          "Nairobi"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.vehicles.hi",
+      "type": "word_group",
+      "categories": [
+        "things"
+      ],
+      "answer": "वाहन",
+      "difficulty": 0.05,
+      "distractorGroup": "thing",
+      "attributes": {
+        "members": [
+          "कार",
+          "बस",
+          "ट्रेन",
+          "साइकिल",
+          "हवाई जहाज़",
+          "जहाज़",
+          "स्कूटर",
+          "ट्रक",
+          "हेलीकॉप्टर",
+          "ऑटो रिक्शा"
+        ],
+        "emoji": [
+          "🚗",
+          "🚌",
+          "🚆",
+          "🚲",
+          "✈️",
+          "🚢",
+          "🛵",
+          "🚚",
+          "🚁",
+          "🛺"
+        ],
+        "latinMembers": [
+          "Car",
+          "Bus",
+          "Train",
+          "Bicycle",
+          "Aeroplane",
+          "Ship",
+          "Scooter",
+          "Truck",
+          "Helicopter",
+          "Auto rickshaw"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.instruments.hi",
+      "type": "word_group",
+      "categories": [
+        "things",
+        "music"
+      ],
+      "answer": "संगीत वाद्य",
+      "difficulty": 0.2,
+      "distractorGroup": "thing",
+      "attributes": {
+        "members": [
+          "गिटार",
+          "पियानो",
+          "ड्रम",
+          "वायलिन",
+          "ट्रंपेट",
+          "सैक्सोफ़ोन",
+          "बैंजो",
+          "अकॉर्डियन"
+        ],
+        "emoji": [
+          "🎸",
+          "🎹",
+          "🥁",
+          "🎻",
+          "🎺",
+          "🎷",
+          "🪕",
+          "🪗"
+        ],
+        "latinMembers": [
+          "Guitar",
+          "Piano",
+          "Drum",
+          "Violin",
+          "Trumpet",
+          "Saxophone",
+          "Banjo",
+          "Accordion"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.furniture.hi",
+      "type": "word_group",
+      "categories": [
+        "things"
+      ],
+      "answer": "फ़र्नीचर",
+      "difficulty": 0.15,
+      "distractorGroup": "thing",
+      "attributes": {
+        "members": [
+          "कुर्सी",
+          "बिस्तर",
+          "सोफ़ा",
+          "मेज़",
+          "अलमारी",
+          "डेस्क",
+          "स्टूल",
+          "किताबों की अलमारी"
+        ],
+        "latinMembers": [
+          "Chair",
+          "Bed",
+          "Sofa",
+          "Table",
+          "Wardrobe",
+          "Desk",
+          "Stool",
+          "Bookshelf"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.clothes.hi",
+      "type": "word_group",
+      "categories": [
+        "things"
+      ],
+      "answer": "कपड़े",
+      "difficulty": 0.1,
+      "distractorGroup": "thing",
+      "attributes": {
+        "members": [
+          "शर्ट",
+          "जींस",
+          "ड्रेस",
+          "साड़ी",
+          "मोज़े",
+          "कोट",
+          "स्कार्फ़",
+          "दस्ताने",
+          "शॉर्ट्स"
+        ],
+        "emoji": [
+          "👕",
+          "👖",
+          "👗",
+          "🥻",
+          "🧦",
+          "🧥",
+          "🧣",
+          "🧤",
+          "🩳"
+        ],
+        "latinMembers": [
+          "Shirt",
+          "Jeans",
+          "Dress",
+          "Saree",
+          "Socks",
+          "Coat",
+          "Scarf",
+          "Gloves",
+          "Shorts"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.stationery.hi",
+      "type": "word_group",
+      "categories": [
+        "things"
+      ],
+      "answer": "स्टेशनरी",
+      "difficulty": 0.25,
+      "distractorGroup": "thing",
+      "attributes": {
+        "members": [
+          "पेंसिल",
+          "पेन",
+          "रूलर",
+          "कैंची",
+          "नोटबुक",
+          "क्रेयॉन",
+          "पेपरक्लिप",
+          "पुशपिन"
+        ],
+        "emoji": [
+          "✏️",
+          "🖊️",
+          "📏",
+          "✂️",
+          "📓",
+          "🖍️",
+          "📎",
+          "📌"
+        ],
+        "latinMembers": [
+          "Pencil",
+          "Pen",
+          "Ruler",
+          "Scissors",
+          "Notebook",
+          "Crayon",
+          "Paperclip",
+          "Pushpin"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.tools.hi",
+      "type": "word_group",
+      "categories": [
+        "things"
+      ],
+      "answer": "औज़ार",
+      "difficulty": 0.25,
+      "distractorGroup": "thing",
+      "attributes": {
+        "members": [
+          "हथौड़ा",
+          "रिंच",
+          "स्क्रूड्राइवर",
+          "आरा",
+          "कुल्हाड़ी",
+          "सीढ़ी"
+        ],
+        "emoji": [
+          "🔨",
+          "🔧",
+          "🪛",
+          "🪚",
+          "🪓",
+          "🪜"
+        ],
+        "latinMembers": [
+          "Hammer",
+          "Wrench",
+          "Screwdriver",
+          "Saw",
+          "Axe",
+          "Ladder"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.sports.hi",
+      "type": "word_group",
+      "categories": [
+        "sports"
+      ],
+      "answer": "खेल",
+      "difficulty": 0.1,
+      "distractorGroup": "sport",
+      "attributes": {
+        "members": [
+          "फ़ुटबॉल",
+          "टेनिस",
+          "हॉकी",
+          "बैडमिंटन",
+          "बास्केटबॉल",
+          "वॉलीबॉल",
+          "गोल्फ़",
+          "बॉक्सिंग"
+        ],
+        "emoji": [
+          "⚽",
+          "🎾",
+          "🏑",
+          "🏸",
+          "🏀",
+          "🏐",
+          "⛳",
+          "🥊"
+        ],
+        "latinMembers": [
+          "Football",
+          "Tennis",
+          "Hockey",
+          "Badminton",
+          "Basketball",
+          "Volleyball",
+          "Golf",
+          "Boxing"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.cricket_terms.hi",
+      "type": "word_group",
+      "categories": [
+        "sports",
+        "cricket"
+      ],
+      "answer": "क्रिकेट शब्द",
+      "difficulty": 0.5,
+      "distractorGroup": "sport",
+      "attributes": {
+        "members": [
+          "विकेट",
+          "बाउंसर",
+          "यॉर्कर",
+          "मेडन",
+          "गूगली",
+          "स्टंप्स",
+          "बाउंड्री",
+          "इनिंग्स"
+        ],
+        "latinMembers": [
+          "Wicket",
+          "Bouncer",
+          "Yorker",
+          "Maiden",
+          "Googly",
+          "Stumps",
+          "Boundary",
+          "Innings"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.colours.hi",
+      "type": "word_group",
+      "categories": [
+        "nature"
+      ],
+      "answer": "रंग",
+      "difficulty": 0.05,
+      "distractorGroup": "nature",
+      "attributes": {
+        "members": [
+          "लाल",
+          "नीला",
+          "हरा",
+          "पीला",
+          "बैंगनी",
+          "भूरा",
+          "काला",
+          "सफ़ेद"
+        ],
+        "emoji": [
+          "🟥",
+          "🟦",
+          "🟩",
+          "🟨",
+          "🟪",
+          "🟫",
+          "⬛",
+          "⬜"
+        ],
+        "latinMembers": [
+          "Red",
+          "Blue",
+          "Green",
+          "Yellow",
+          "Purple",
+          "Brown",
+          "Black",
+          "White"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.flowers.hi",
+      "type": "word_group",
+      "categories": [
+        "nature"
+      ],
+      "answer": "फूल",
+      "difficulty": 0.25,
+      "distractorGroup": "nature",
+      "attributes": {
+        "members": [
+          "गुलाब",
+          "ट्यूलिप",
+          "सूरजमुखी",
+          "गुड़हल",
+          "चमेली",
+          "गेंदा",
+          "लिली",
+          "कमल"
+        ],
+        "emoji": [
+          "🌹",
+          "🌷",
+          "🌻",
+          "🌺",
+          "🌸",
+          "🌼",
+          "💮",
+          "🪷"
+        ],
+        "latinMembers": [
+          "Rose",
+          "Tulip",
+          "Sunflower",
+          "Hibiscus",
+          "Jasmine",
+          "Marigold",
+          "Lily",
+          "Lotus"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.weather.hi",
+      "type": "word_group",
+      "categories": [
+        "nature"
+      ],
+      "answer": "मौसम",
+      "difficulty": 0.2,
+      "distractorGroup": "nature",
+      "attributes": {
+        "members": [
+          "बारिश",
+          "बर्फ़",
+          "गरज",
+          "कोहरा",
+          "हवा",
+          "बवंडर",
+          "इंद्रधनुष",
+          "धूप"
+        ],
+        "emoji": [
+          "🌧️",
+          "❄️",
+          "⚡",
+          "🌫️",
+          "💨",
+          "🌪️",
+          "🌈",
+          "☀️"
+        ],
+        "latinMembers": [
+          "Rain",
+          "Snow",
+          "Thunder",
+          "Fog",
+          "Wind",
+          "Tornado",
+          "Rainbow",
+          "Sunshine"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.body.hi",
+      "type": "word_group",
+      "categories": [
+        "body"
+      ],
+      "answer": "शरीर के अंग",
+      "difficulty": 0.05,
+      "distractorGroup": "body",
+      "attributes": {
+        "members": [
+          "हाथ",
+          "पैर",
+          "कान",
+          "नाक",
+          "आँख",
+          "मुँह",
+          "टांग",
+          "दाँत"
+        ],
+        "emoji": [
+          "✋",
+          "🦶",
+          "👂",
+          "👃",
+          "👁️",
+          "👄",
+          "🦵",
+          "🦷"
+        ],
+        "latinMembers": [
+          "Hand",
+          "Foot",
+          "Ear",
+          "Nose",
+          "Eye",
+          "Mouth",
+          "Leg",
+          "Tooth"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.jobs.hi",
+      "type": "word_group",
+      "categories": [
+        "people"
+      ],
+      "answer": "नौकरियाँ",
+      "difficulty": 0.15,
+      "distractorGroup": "people",
+      "attributes": {
+        "members": [
+          "डॉक्टर",
+          "शिक्षक",
+          "किसान",
+          "शेफ़",
+          "पायलट",
+          "फ़ायरफ़ाइटर",
+          "पुलिस अधिकारी",
+          "अंतरिक्ष यात्री",
+          "मैकेनिक"
+        ],
+        "emoji": [
+          "🧑‍⚕️",
+          "🧑‍🏫",
+          "🧑‍🌾",
+          "🧑‍🍳",
+          "🧑‍✈️",
+          "🧑‍🚒",
+          "👮",
+          "🧑‍🚀",
+          "🧑‍🔧"
+        ],
+        "latinMembers": [
+          "Doctor",
+          "Teacher",
+          "Farmer",
+          "Chef",
+          "Pilot",
+          "Firefighter",
+          "Police officer",
+          "Astronaut",
+          "Mechanic"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.days.hi",
+      "type": "word_group",
+      "categories": [
+        "time"
+      ],
+      "answer": "हफ़्ते के दिन",
+      "difficulty": 0.05,
+      "distractorGroup": "time",
+      "attributes": {
+        "members": [
+          "सोमवार",
+          "मंगलवार",
+          "बुधवार",
+          "गुरुवार",
+          "शुक्रवार",
+          "शनिवार",
+          "रविवार"
+        ],
+        "latinMembers": [
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday",
+          "Saturday",
+          "Sunday"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "wg.months.hi",
+      "type": "word_group",
+      "categories": [
+        "time"
+      ],
+      "answer": "महीने",
+      "difficulty": 0.05,
+      "distractorGroup": "time",
+      "attributes": {
+        "members": [
+          "जनवरी",
+          "फ़रवरी",
+          "मार्च",
+          "अप्रैल",
+          "मई",
+          "जून",
+          "जुलाई",
+          "अगस्त",
+          "सितंबर",
+          "अक्टूबर",
+          "नवंबर",
+          "दिसंबर"
+        ],
+        "latinMembers": [
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ]
+      },
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    }
+  ]
+}

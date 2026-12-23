@@ -132,7 +132,13 @@ export function createConnectEngine(meta: EngineMeta, variations: Record<string,
 
   function afterChange(prev: ConnectState, next: ConnectState, now: number): ReduceResult<ConnectState> {
     const newly = next.pairs.map((_, k) => k).filter((k) => isConnected(next, k) && !isConnected(prev, k));
-    const events = newly.map((k) => ({ name: "connect_pair", props: { color: k } as Record<string, Json> }));
+    const events = newly.map((k) => ({
+      name: "connect_pair",
+      props: {
+        color: k,
+        item: `connect.${next.variation}.s${next.size}.${next.pairs.map((pair) => pair.join("-")).join(".")}.c${k}`,
+      } as Record<string, Json>,
+    }));
     if (next.pairs.every((_, k) => isConnected(next, k))) {
       const r = close(next, now, true);
       return { ...r, events: [...events, ...(r.events ?? [])] };

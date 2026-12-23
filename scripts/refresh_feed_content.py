@@ -714,6 +714,10 @@ def main() -> int:
         refresh(args, api_url=api_url, headers=headers, outcome=outcome)
     except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 — finalize already-claimed jobs
         outcome.errors.append(f"{type(exc).__name__}: {exc}")
+    try:
+        refresh_games(args, api_url=api_url, headers=headers, outcome=outcome)
+    except Exception as exc:  # noqa: BLE001 — game replenishment must not hide feed results
+        outcome.errors.append(f"Game replenishment: {exc}")
 
     published = Counter(pool(row) for row in outcome.published)
     for key, target in outcome.targets.items():
@@ -825,7 +829,6 @@ def refresh(
     if not outcome.targets:
         print("No generation jobs claimed; skipping AI generation.", flush=True)
 
-    refresh_games(args, api_url=api_url, headers=headers, outcome=outcome)
     if not outcome.targets:
         return
     if not os.environ.get("OPENAI_API_KEY", "").strip():
@@ -1013,16 +1016,217 @@ def ingest_topics(*, api_url: str, headers: dict[str, str], now: datetime) -> No
     print(f"Topics persisted: {len(topic_rows)}", flush=True)
 
 
+def _pack_peers(api_url: str, headers: dict[str, str], pack_id: str, locale: str) -> list[dict[str, Any]]:
+    try:
+        payload = req(
+            "GET",
+            f"{api_url}/v1/content/packs/{pack_id}?locale={locale}",
+            headers={"Accept": "application/json"},
+        )
+    except Exception:  # noqa: BLE001 — duplicate checks still run against items accepted in this job
+        return []
+    items = payload.get("items") if isinstance(payload, dict) else None
+    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+
+
+def replenish_game_jobs(
+    args: argparse.Namespace, *, api_url: str, headers: dict[str, str], outcome: RefreshOutcome
+) -> None:
+    from app.modules.content.game_replenish import gate_game_candidate
+    from scripts.content_gen.game_generate import generate_game_candidates
+
+    if args.dry_run:
+        print("Game replenishment skipped in dry run.", flush=True)
+        return
+    try:
+        plan = req("POST", f"{api_url}/v1/admin/content/game-replenishment-plan", headers=headers, body={})
+    except Exception as exc:  # noqa: BLE001
+        outcome.errors.append(f"Game replenishment plan: {exc}")
+        return
+    jobs = plan.get("jobs") if isinstance(plan, dict) else None
+    if not isinstance(jobs, list):
+        outcome.errors.append("Game replenishment plan did not return jobs")
+        return
+    if not jobs:
+        print("Game inventory healthy or cooling down; no mini-game model calls.", flush=True)
+        return
+    if not os.environ.get("OPENAI_API_KEY", "").strip():
+        for job in jobs:
+            run_id = job.get("runId")
+            if isinstance(run_id, str):
+                req(
+                    "POST",
+                    f"{api_url}/v1/admin/content/generation-runs/{run_id}/finish",
+                    headers=headers,
+                    body={"status": "failed", "published": 0, "rejected": 0, "notes": "OPENAI_API_KEY is not set"},
+                )
+        outcome.errors.append("Game replenishment: OPENAI_API_KEY is not set")
+        return
+
+    for job in jobs:
+        pack_id = str(job.get("packId") or "")
+        locale = str(job.get("locale") or "")
+        run_id = str(job.get("runId") or "")
+        needed = int(job.get("needed") or 0)
+        batches = job.get("batches") if isinstance(job.get("batches"), list) else []
+        published = 0
+        rejected = 0
+        model_calls = 0
+        failure = None
+        try:
+            peers = _pack_peers(api_url, headers, pack_id, locale)
+            other_locale = "hi-IN" if locale == "en-IN" else "en-IN"
+            peers.extend(_pack_peers(api_url, headers, pack_id, other_locale))
+            answers = [str(item.get("answer") or "") for item in peers if item.get("locale") == locale]
+            for batch in batches:
+                if published >= needed:
+                    break
+                want = min(int(batch), needed - published)
+                candidates = generate_game_candidates(pack_id, locale, want, answers)
+                model_calls += 1
+                accepted: list[dict[str, Any]] = []
+                for raw in candidates:
+                    item, reasons = gate_game_candidate(raw, [*peers, *accepted])
+                    if item is None:
+                        rejected += 1
+                        req(
+                            "POST",
+                            f"{api_url}/v1/admin/content/rejections",
+                            headers=headers,
+                            body={
+                                "generationBatchId": run_id,
+                                "category": f"game:{pack_id}",
+                                "language": locale,
+                                "prompt": str(raw.get("answer") or raw.get("id") or "")[:300],
+                                "stage": "game-gate",
+                                "reason": ", ".join(reasons)[:500],
+                            },
+                        )
+                        continue
+                    accepted.append(item)
+                if not accepted:
+                    continue
+                result = req(
+                    "POST",
+                    f"{api_url}/v1/admin/content/items",
+                    headers=headers,
+                    body={"items": accepted, "partial": True},
+                )
+                server_rejected = result.get("rejected") or []
+                delivered = {str(item.get("id")) for item in _pack_peers(api_url, headers, pack_id, locale)}
+                for item in accepted:
+                    if item["id"] in delivered:
+                        published += 1
+                        peers.append(item)
+                        answers.append(str(item.get("answer") or ""))
+                    else:
+                        rejected += 1
+                        req(
+                            "POST",
+                            f"{api_url}/v1/admin/content/rejections",
+                            headers=headers,
+                            body={
+                                "generationBatchId": run_id,
+                                "category": f"game:{pack_id}",
+                                "language": locale,
+                                "prompt": str(item.get("answer") or item["id"])[:300],
+                                "stage": "publication",
+                                "reason": "; ".join(str(reason) for reason in server_rejected)[:500] or "not-delivered",
+                            },
+                        )
+            status = "published" if published else "failed"
+            if published and published < needed:
+                status = "partial"
+            req(
+                "POST",
+                f"{api_url}/v1/admin/content/generation-runs/{run_id}/finish",
+                headers=headers,
+                body={
+                    "status": status,
+                    "published": published,
+                    "rejected": rejected,
+                    "candidates": published + rejected,
+                    "modelCalls": model_calls,
+                    "notes": f"available_before={job.get('available')} published={published} rejected={rejected}",
+                },
+            )
+            print(f"Game replenishment {locale}/{pack_id}: published {published}/{needed}", flush=True)
+            if published == 0:
+                outcome.errors.append(f"Game replenishment {locale}/{pack_id}: no approved questions published")
+        except Exception as exc:  # noqa: BLE001 — one game must not stop the others
+            failure = f"{type(exc).__name__}: {exc}"
+            outcome.errors.append(f"Game replenishment {locale}/{pack_id}: {failure}")
+            try:
+                req(
+                    "POST",
+                    f"{api_url}/v1/admin/content/generation-runs/{run_id}/finish",
+                    headers=headers,
+                    body={
+                        "status": "failed",
+                        "published": published,
+                        "rejected": rejected,
+                        "candidates": published + rejected,
+                        "modelCalls": model_calls,
+                        "notes": failure[:500],
+                    },
+                )
+            except Exception as finish_exc:  # noqa: BLE001
+                outcome.errors.append(f"Game replenishment finish {locale}/{pack_id}: {finish_exc}")
+
+
 def refresh_games(
     args: argparse.Namespace, *, api_url: str, headers: dict[str, str], outcome: RefreshOutcome
 ) -> None:
+    from app.modules.content.game_inventory import items_to_add, replenishment_needed
+    from app.modules.content.reference_packs import ensure_reference_packs
     from scripts.content_gen.game_reserve import prepared_reserve_items
     from scripts.content_gen.game_trends import live_choice_items
 
-    publishers = (
-        ("Live game pairs", lambda: (live_choice_items(), [])),
-        ("Game reserve", prepared_reserve_items),
+    try:
+        report = req("GET", f"{api_url}/v1/admin/content/game-inventory", headers=headers)
+    except Exception as exc:  # noqa: BLE001 — inventory must be visible before any pack write
+        outcome.errors.append(f"Game inventory: {exc}")
+        report = {"packs": {}}
+
+    try:
+        catalog = ensure_reference_packs()
+        missing = items_to_add(report, catalog)
+        if missing and not args.dry_run:
+            result = req(
+                "POST",
+                f"{api_url}/v1/admin/content/items",
+                headers=headers,
+                body={"items": missing, "partial": True},
+            )
+            if result.get("upserted") != len(missing) or result.get("rejected"):
+                outcome.errors.append(
+                    f"Reference packs published {result.get('upserted')}/{len(missing)}: {result.get('rejected')}"
+                )
+            else:
+                print(f"Reference packs added: {len(missing)} items", flush=True)
+        else:
+            print(f"Reference packs missing from inventory: {len(missing)}", flush=True)
+    except Exception as exc:  # noqa: BLE001
+        outcome.errors.append(f"Reference packs: {exc}")
+
+    publishers = []
+    live_needed = any(
+        replenishment_needed(report, "choice_pair", locale) for locale in ("en-IN", "hi-IN")
     )
+    reserve_needed = any(
+        replenishment_needed(report, pack, locale)
+        for pack in ("emoji_cricket", "emoji_football", "emoji_mythology")
+        for locale in ("en-IN", "hi-IN")
+    )
+    if live_needed:
+        publishers.append(("Live game pairs", lambda: (live_choice_items(), [])))
+    else:
+        print("Live game pairs skipped: choice inventory is sufficient", flush=True)
+    if reserve_needed:
+        publishers.append(("Game reserve", prepared_reserve_items))
+    else:
+        print("Game reserve skipped: emoji inventory is sufficient", flush=True)
+
     for name, prepare in publishers:
         try:
             items, rejected = prepare()
@@ -1046,6 +1250,22 @@ def refresh_games(
                 print(f"{name} published: {len(items)} items", flush=True)
         except Exception as exc:  # noqa: BLE001 — attempted independently of the feed
             outcome.errors.append(f"{name}: {exc}")
+
+    gaps = report.get("deliveryGaps") if isinstance(report, dict) else None
+    if gaps:
+        outcome.errors.append(f"Game delivery gaps: {gaps}")
+
+    replenish_game_jobs(args, api_url=api_url, headers=headers, outcome=outcome)
+    try:
+        verified = req("GET", f"{api_url}/v1/admin/content/game-inventory", headers=headers)
+        low = [
+            f"{row.get('locale')}/{row.get('packId')}"
+            for row in verified.get("shortages") or []
+            if isinstance(row, dict) and row.get("health") in {"below_minimum", "undeliverable"}
+        ]
+        print(f"Game inventory verification: {len(low)} pools still below minimum", flush=True)
+    except Exception as exc:  # noqa: BLE001
+        outcome.errors.append(f"Game inventory verification: {exc}")
 
 
 if __name__ == "__main__":

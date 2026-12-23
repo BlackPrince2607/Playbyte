@@ -9,7 +9,7 @@ export function getContentLocale(): ContentLocale {
   return locale;
 }
 
-/** Hindi packs are requested as hi-IN and fall back to en-IN when that pack is missing. */
+/** Hindi packs are requested as hi-IN. A missing Hindi pack stays missing; English is not substituted. */
 export function setContentLocale(lang: AppLang) {
   const next: ContentLocale = lang === "hi" ? "hi-IN" : "en-IN";
   if (next === locale) return;

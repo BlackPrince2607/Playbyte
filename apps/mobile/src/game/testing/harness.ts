@@ -30,6 +30,7 @@ export type HeadlessOptions<S, A, P> = {
   /** Stop after this many steps (for mid-game snapshots). */
   stopAfter?: number;
   startLevel?: number;
+  avoidIds?: readonly string[];
 };
 
 export function playHeadless<S, A, P>(opts: HeadlessOptions<S, A, P>) {
@@ -50,6 +51,7 @@ export function playHeadless<S, A, P>(opts: HeadlessOptions<S, A, P>) {
     bus,
     wallClock: () => 1_700_000_000_000 + clock.now(),
     startLevel: opts.startLevel,
+    avoidIds: opts.avoidIds,
   });
   const actionRng = createRng(`${opts.seed ?? "seed-test"}/player`);
   const stepMs = opts.stepMs ?? 400;

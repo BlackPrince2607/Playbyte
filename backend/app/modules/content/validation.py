@@ -200,6 +200,7 @@ def validate_item(raw: Any) -> dict:
         "source": source if isinstance(source, dict) else None,
         "status": status,
         "version": raw.get("version", 1) if isinstance(raw.get("version"), int) else 1,
+        "contentConceptId": raw.get("contentConceptId") if isinstance(raw.get("contentConceptId"), str) else None,
     }
 
 

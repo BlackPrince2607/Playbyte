@@ -1,0 +1,372 @@
+{
+  "packId": "emoji_cricket",
+  "title": "इमोजी क्रिकेट",
+  "items": [
+    {
+      "id": "ec.dhoni.hi",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "एमएस धोनी",
+      "aliases": [
+        "धोनी",
+        "एम एस धोनी"
+      ],
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧤7️⃣🚁"
+        }
+      ],
+      "hints": [
+        "भारत के फिनिशर कप्तान",
+        "हेलीकॉप्टर शॉट"
+      ],
+      "distractorGroup": "india_captains",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ec.sachin.hi",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "सचिन तेंदुलकर",
+      "aliases": [
+        "सचिन"
+      ],
+      "difficulty": 0.05,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💯🏏👦"
+        }
+      ],
+      "hints": [
+        "मास्टर ब्लास्टर",
+        "100 अंतरराष्ट्रीय सेंचुरियाँ"
+      ],
+      "distractorGroup": "india_batters",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ec.kohli.hi",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "विराट कोहली",
+      "aliases": [
+        "कोहली",
+        "किंग कोहली"
+      ],
+      "difficulty": 0.1,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "👑🇮🇳🔥"
+        }
+      ],
+      "hints": [
+        "चेज़ मास्टर",
+        "अक्सर किंग कोहली कहलाते हैं"
+      ],
+      "distractorGroup": "india_batters",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ec.rohit.hi",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "रोहित शर्मा",
+      "aliases": [
+        "रोहित",
+        "हिटमैन"
+      ],
+      "difficulty": 0.2,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💥6️⃣🧢"
+        }
+      ],
+      "hints": [
+        "हिटमैन",
+        "दो वनडे डबल हंड्रेड"
+      ],
+      "distractorGroup": "india_batters",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ec.bumrah.hi",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "जसप्रीत बुमराह",
+      "aliases": [
+        "बुमराह"
+      ],
+      "difficulty": 0.25,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🎯💨🏏"
+        }
+      ],
+      "hints": [
+        "डेथ ओवर में यॉर्कर",
+        "अलग स्लिंग एक्शन"
+      ],
+      "distractorGroup": "india_bowlers",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ec.kapil.hi",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "कपिल देव",
+      "aliases": [
+        "कपिल"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🏆🏏"
+        }
+      ],
+      "hints": [
+        "1983 वर्ल्ड कप विजेता कप्तान",
+        "भारत के ऑलराउंड महान"
+      ],
+      "distractorGroup": "india_captains",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ec.dravid.hi",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "राहुल द्रविड़",
+      "aliases": [
+        "द्रविड़",
+        "द वॉल"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🧱🧤🏏"
+        }
+      ],
+      "hints": [
+        "द वॉल",
+        "वनडे में विकेटकीपिंग भी की"
+      ],
+      "distractorGroup": "india_batters",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ec.ganguly.hi",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "सौरव गांगुली",
+      "aliases": [
+        "गांगुली",
+        "दादा"
+      ],
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "👕🏟️👑"
+        }
+      ],
+      "hints": [
+        "दादा",
+        "लॉर्ड्स पर शर्ट लहराने वाले कप्तान"
+      ],
+      "distractorGroup": "india_captains",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ec.yuvraj.hi",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "युवराज सिंह",
+      "aliases": [
+        "युवराज"
+      ],
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "6️⃣6️⃣6️⃣"
+        }
+      ],
+      "hints": [
+        "एक ओवर में छह छक्के",
+        "2007 टी20 वर्ल्ड कप स्टार"
+      ],
+      "distractorGroup": "india_batters",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ec.jadeja.hi",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "रविंद्र जडेजा",
+      "aliases": [
+        "जडेजा",
+        "सर जडेजा"
+      ],
+      "difficulty": 0.3,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "⚔️🏏🧔"
+        }
+      ],
+      "hints": [
+        "सर जडेजा",
+        "तलवार वाला सेलिब्रेशन"
+      ],
+      "distractorGroup": "india_allrounders",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ec.kumble.hi",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "अनिल कुंबले",
+      "aliases": [
+        "कुंबले"
+      ],
+      "difficulty": 0.4,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "🔟🎳🏏"
+        }
+      ],
+      "hints": [
+        "एक टेस्ट पारी में 10 विकेट",
+        "लेग-स्पिन के महान"
+      ],
+      "distractorGroup": "india_bowlers",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    },
+    {
+      "id": "ec.sehwag.hi",
+      "type": "emoji_cricket",
+      "categories": [
+        "cricket",
+        "sports"
+      ],
+      "answer": "वीरेंद्र सेहवाग",
+      "aliases": [
+        "सेहवाग"
+      ],
+      "difficulty": 0.35,
+      "media": [
+        {
+          "kind": "emoji",
+          "value": "💣🏏😱"
+        }
+      ],
+      "hints": [
+        "नवाब ऑफ़ नजफ़गढ़",
+        "निडर ओपनर"
+      ],
+      "distractorGroup": "india_batters",
+      "locale": "hi-IN",
+      "status": "approved",
+      "source": {
+        "kind": "seed",
+        "ref": "hi-native"
+      }
+    }
+  ]
+}

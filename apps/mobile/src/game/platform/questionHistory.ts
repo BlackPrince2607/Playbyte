@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api } from "../../api";
+import { expandQuestionHistory } from "../content/questionInventory";
 import { answeredQuestionId } from "../content/questionEvents";
 import { gameBus, recentIdsStore } from "./services";
 
@@ -134,9 +135,9 @@ export async function loadQuestionHistory(engine: string, variation: string): Pr
   try {
     const shared = await api<{ itemIds?: string[]; completedItemIds?: string[] }>("/v1/content/exposures");
     // itemIds also contains questions that were fetched or displayed. Only completed items are answered.
-    return [...new Set([...local, ...answered, ...pending, ...(shared.completedItemIds ?? [])])];
+    return expandQuestionHistory([...local, ...answered, ...pending, ...(shared.completedItemIds ?? [])]);
   } catch {
-    return [...new Set([...local, ...answered, ...pending])];
+    return expandQuestionHistory([...local, ...answered, ...pending]);
   }
 }
 

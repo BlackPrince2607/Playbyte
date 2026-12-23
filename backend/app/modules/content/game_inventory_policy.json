@@ -1,0 +1,50 @@
+{
+  "checkIntervalHours": 2,
+  "defaults": {
+    "min": 12,
+    "target": 24,
+    "max": 36,
+    "batchSize": 8,
+    "cooldownHours": 4
+  },
+  "packs": {
+    "flag": { "min": 24, "target": 70, "max": 96, "batchSize": 8, "cooldownHours": 4 },
+    "indian_state": { "min": 12, "target": 28, "max": 40, "batchSize": 8, "cooldownHours": 4 },
+    "food": { "min": 12, "target": 36, "max": 48, "batchSize": 8, "cooldownHours": 4 },
+    "landmark": { "min": 12, "target": 33, "max": 48, "batchSize": 8, "cooldownHours": 4 },
+    "emoji_movie": { "min": 12, "target": 50, "max": 64, "batchSize": 8, "cooldownHours": 4 },
+    "emoji_phrase": { "min": 12, "target": 31, "max": 48, "batchSize": 8, "cooldownHours": 4 },
+    "emoji_word": { "min": 12, "target": 30, "max": 48, "batchSize": 8, "cooldownHours": 4 },
+    "emoji_song": { "min": 12, "target": 36, "max": 48, "batchSize": 8, "cooldownHours": 4 },
+    "emoji_cricket": { "min": 24, "target": 24, "max": 36, "batchSize": 8, "cooldownHours": 4 },
+    "emoji_football": { "min": 24, "target": 24, "max": 36, "batchSize": 8, "cooldownHours": 4 },
+    "emoji_mythology": { "min": 24, "target": 24, "max": 36, "batchSize": 8, "cooldownHours": 4 },
+    "cricketer": { "min": 12, "target": 24, "max": 36, "batchSize": 8, "cooldownHours": 4 },
+    "footballer": { "min": 12, "target": 24, "max": 36, "batchSize": 8, "cooldownHours": 4 },
+    "myth_figure": { "min": 12, "target": 24, "max": 36, "batchSize": 8, "cooldownHours": 4 },
+    "word_group": { "min": 12, "target": 31, "max": 48, "batchSize": 8, "cooldownHours": 4 },
+    "fact": { "min": 24, "target": 85, "max": 96, "batchSize": 8, "cooldownHours": 4 },
+    "choice_pair": { "min": 12, "target": 70, "max": 96, "batchSize": 8, "cooldownHours": 4 },
+    "spot_pair": { "min": 12, "target": 24, "max": 36, "batchSize": 8, "cooldownHours": 4 }
+  },
+  "locales": {
+    "flag": {},
+    "indian_state": {},
+    "food": {},
+    "landmark": {},
+    "emoji_movie": {},
+    "emoji_phrase": {},
+    "emoji_word": {},
+    "emoji_song": {},
+    "emoji_cricket": {},
+    "emoji_football": {},
+    "emoji_mythology": {},
+    "cricketer": {},
+    "footballer": {},
+    "myth_figure": {},
+    "word_group": {},
+    "fact": {},
+    "choice_pair": {},
+    "spot_pair": {}
+  }
+}

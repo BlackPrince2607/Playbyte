@@ -36,11 +36,13 @@ from app.modules.content.freshness import (
 )
 from app.modules.crowd.volume import volume_state
 from app.modules.feed.eligibility import (
+    exhausted_game_keys,
     game_identity,
     game_last_interactions,
     select_eligible_games,
 )
 from app.modules.feed.exposure import concept_history, exposed_moments
+from app.modules.feed.game_interests import game_matches_interests
 from app.modules.feed.ranking import (
     FeedCursor,
     RankedItem,
@@ -767,23 +769,30 @@ async def build_feed(
         # Already-played cards stay out of the stream.
         return interleave(fresh_unseen) + interleave(fresh_seen) + interleave(older_unseen)
 
-    # Interest picks scope trivia and polls. Every enabled mini-game stays in the feed,
-    # including question games outside the selected categories.
+    # Interest picks scope trivia, polls, and mapped mini-games. Arcade games with no
+    # category stay available. Unselected question games stay out of the feed.
     games = list(
         await session.scalars(
             select(MiniGame).where(MiniGame.status == "enabled").order_by(MiniGame.sort_order, MiniGame.key)
         )
     )
+    interest_slugs_for_games = await interest_slugs(session, user_id, guest_id) if interests else set()
+    games = [
+        game
+        for game in games
+        if game_matches_interests(str(game.key), getattr(game, "engine", None), interest_slugs_for_games)
+    ]
     # Mini-game cards use the same per-user history check as moment cards. Interactions
     # from before this scroll decide eligibility, so later pages keep their positions.
     game_history = await game_last_interactions(session, user_id, guest_id, before=session_start)
-    # Question exhaustion is decided on the device against the inventory the game
-    # actually loads, including bundled questions that are absent from the database.
+    game_locale = "hi-IN" if _wants_hindi(lang) else "en-IN"
+    exhausted = await exhausted_game_keys(session, games, game_history, locale=game_locale)
     games = select_eligible_games(
         games,
         game_history,
         session_start,
         other_content_available=bool(moments),
+        exhausted_keys=exhausted,
     )
     if loaded:
         snapshots_all = {
@@ -847,7 +856,8 @@ async def build_feed(
             items.append(payload)
         else:
             g = game_map[item.id]
-            payload = serialize_game(g)
+            # Only games that passed history, exhaustion, and interest filtering are serialized.
+            payload = serialize_game(g, eligible=str(g.key) in game_map)
             payload["engagement"] = game_engagement.get(g.key) or dict(EMPTY_ENGAGEMENT)
             items.append(payload)
     import logging
@@ -862,7 +872,7 @@ async def build_feed(
     return {"items": items, "cursor": next_cursor.encode() if next_cursor else None}
 
 
-def serialize_game(g: MiniGame) -> dict[str, Any]:
+def serialize_game(g: MiniGame, *, eligible: bool = True) -> dict[str, Any]:
     out: dict[str, Any] = {
         "type": "mini_game",
         "key": g.key,
@@ -877,7 +887,7 @@ def serialize_game(g: MiniGame) -> dict[str, Any]:
     out["genre"] = identity.genre
     out["deliveryFormat"] = identity.delivery_format
     out["contentId"] = identity.content_id
-    out["eligible"] = True
+    out["eligible"] = eligible
     return out
 
 

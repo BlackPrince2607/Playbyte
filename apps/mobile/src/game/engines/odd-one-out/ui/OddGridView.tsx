@@ -4,7 +4,7 @@ import Animated, { FadeIn } from "react-native-reanimated";
 import { useLanguage } from "../../../../context/LanguageContext";
 import { localizeChrome } from "../../../../i18n/chrome";
 import { promptMinFontScale, promptTextStyle } from "../../../../lib/promptSize";
-import { colors, spacing } from "../../../../theme/colors";
+import { colors, feedSpec, spacing } from "../../../../theme/colors";
 import { feedCard, type } from "../../../../theme/typography";
 import { GridTile, HintBar, TileState } from "../../../ui/kit";
 import { useShake } from "../../../ui/motion";
@@ -29,6 +29,20 @@ export function OddGridView({
   const q = state.q;
   const wrongSeq = snapshot.lastOutcome && !snapshot.lastOutcome.correct ? snapshot.lastOutcome.seq : 0;
   const shake = useShake(wrongSeq);
+  if (!q && state.exhausted) {
+    return (
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: spacing.md }}>
+        <Text style={[feedCard.prompt, { color: feedSpec.text, textAlign: "center", fontFamily: ui.display }]}>
+          {language === "hi" ? "आज के नए पोल पूरे" : "You're caught up"}
+        </Text>
+        <Text style={[feedCard.lede, { color: feedSpec.muted, textAlign: "center", marginTop: 8, fontFamily: ui.body }]}>
+          {language === "hi"
+            ? "इस गेम के सभी सवाल पूरे हो चुके हैं। नए सवाल आने पर यह गेम फिर दिखेगा।"
+            : "You've answered every question in this game. It will return when new questions are available."}
+        </Text>
+      </View>
+    );
+  }
   if (!q) return null;
   const answered = state.answer;
   const textual = q.options.some((o) => o.label);

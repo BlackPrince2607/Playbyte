@@ -25,6 +25,26 @@ describe("question history", () => {
   it("records an answered question from its answer event", () => {
     assert.equal(answeredQuestionId(event("quiz_answer", { item: "myth.sita" })), "myth.sita");
     assert.equal(answeredQuestionId(event("choice_pick", { itemId: "pair.1" })), "pair.1");
+    assert.equal(
+      answeredQuestionId({
+        ...event("connect_pair", {}),
+        engineId: "connect_dots",
+        variation: "classic",
+        props: { color: 2, item: "connect.classic.s5.1-2.c2" },
+      }),
+      "connect.classic.s5.1-2.c2",
+    );
+    assert.equal(
+      answeredQuestionId({
+        ...event("connect_pair", {}),
+        engineId: "connect_dots",
+        variation: "classic",
+        seed: "board-seed",
+        round: 3,
+        props: { color: 1 },
+      }),
+      "connect.classic.board-seed.r3.c1",
+    );
   });
 
   it("does not mark an unanswered question as seen", () => {
@@ -38,5 +58,21 @@ describe("question history", () => {
     assert.deepEqual(emojiGraphemes("🌾👸"), ["🌾", "👸"]);
     assert.deepEqual(emojiGraphemes("⚖️🎲"), ["⚖️", "🎲"]);
     assert.deepEqual(emojiGraphemes("🌾👸🔥"), ["🌾", "👸", "🔥"]);
+  });
+
+  it("keeps every reviewed emoji clue fully segmented", async () => {
+    const { FALLBACK_PACKS, FALLBACK_PACKS_HI } = await import("../content/packs");
+    for (const packs of [FALLBACK_PACKS, FALLBACK_PACKS_HI]) {
+      for (const [name, load] of Object.entries(packs)) {
+        if (!name.startsWith("emoji_")) continue;
+        const items = (await load()) as Array<{ id: string; media?: Array<{ kind?: string; value?: string }> }>;
+        for (const item of items) {
+          const clue = item.media?.find((entry) => entry.kind === "emoji")?.value ?? "";
+          const glyphs = emojiGraphemes(clue);
+          assert.ok(glyphs.length >= 1, `${item.id} missing emoji clue`);
+          assert.equal(glyphs.join(""), clue.replace(/\s+/g, ""), `${item.id} dropped an emoji`);
+        }
+      }
+    }
   });
 });
