@@ -163,3 +163,4 @@ def test_concurrent_generation_is_skipped_while_a_job_is_running() -> None:
 def test_refresh_runs_every_two_hours() -> None:
     workflow = (ROOT / ".github" / "workflows" / "refresh-feed-content.yml").read_text(encoding="utf-8")
     assert 'cron: "0 */2 * * *"' in workflow
+    assert "sqlalchemy[asyncio]" in workflow
