@@ -17,7 +17,7 @@ The internal CMS lives in the existing Next.js admin app at `apps/admin`. It use
 
 ## APIs
 
-All routes require an admin identity through the existing `require_admin` check: a Supabase user listed in `admin_users`, or the automation `X-Admin-Key`.
+All routes require an admin identity through the existing `require_admin` check. The CMS sign-in form accepts the shared `ADMIN_API_KEY` and sends it as `X-Admin-Key`. A Supabase user listed in `admin_users` can still call the same routes.
 
 | Method | Path |
 | --- | --- |
@@ -74,9 +74,9 @@ If the backend has `GITHUB_DISPATCH_TOKEN` and `GITHUB_REPOSITORY`, a manual req
 ## Deployment prerequisites
 
 1. Apply `supabase/migrations/0022_editorial_cms.sql` after migrations 0019–0021.
-2. Set `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `NEXT_PUBLIC_APP_ENV` for the admin app. Use only the Supabase anon key in the browser.
+2. Set `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_APP_ENV` for the admin app. CMS sign-in uses the shared admin password; do not put `ADMIN_API_KEY` in the browser bundle.
 3. Include the admin app origin in the backend `CORS_ORIGINS`.
-4. Assign roles in `admin_users`.
+4. Keep `ADMIN_API_KEY` as a strong secret of at least 32 characters on the API. Anyone who has that password can open the CMS.
 5. Deploy the updated refresh script so queued generation requests are processed.
 
 ## Analytics sources
