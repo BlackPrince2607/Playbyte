@@ -23,6 +23,8 @@ def test_moment_transitions() -> None:
     assert can_transition("draft", "ready")
     assert can_transition("ready", "live")
     assert not can_transition("live", "draft")
+    assert can_transition("closed", "ready")
+    assert not can_transition("closed", "live")
     assert restricted_requires_second_approver("election")
     ok, _ = can_go_live(
         restricted_topic="election",

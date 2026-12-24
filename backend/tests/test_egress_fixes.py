@@ -482,6 +482,7 @@ def test_history_endpoint_returns_slim_publication_rows() -> None:
                 "concept:pink-city",
                 topic_id,
                 "general-knowledge",
+                None,
             )
         ]
     )
@@ -530,8 +531,8 @@ def test_new_refresh_client_reads_the_history_endpoint() -> None:
     session = AsyncMock()
     session.execute = AsyncMock(
         return_value=[
-            (uuid4(), "live", "What's a fair snack price at the cinema?", None, "en", None, None, "indian-foods"),
-            (uuid4(), "retired", "Which city is known as the Pink City?", None, "en", None, None, "general-knowledge"),
+            (uuid4(), "live", "What's a fair snack price at the cinema?", None, "en", None, None, "indian-foods", None),
+            (uuid4(), "retired", "Which city is known as the Pink City?", None, "en", None, None, "general-knowledge", None),
         ]
     )
     app = create_app()

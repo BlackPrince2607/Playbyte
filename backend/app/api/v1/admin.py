@@ -206,6 +206,7 @@ async def moment_history(
             Moment.content_concept_id,
             Moment.topic_id,
             Category.slug,
+            Moment.generation_batch_id,
         )
         .outerjoin(Category, Category.id == Moment.category_id)
         .order_by(Moment.created_at.desc())
@@ -223,8 +224,9 @@ async def moment_history(
                 "contentConceptId": concept_id,
                 "topicId": str(topic_id) if topic_id else None,
                 "categorySlug": slug,
+                "generationBatchId": str(batch_id) if batch_id else None,
             }
-            for moment_id, row_status, prompt, ends_at, content_lang, concept_id, topic_id, slug in found
+            for moment_id, row_status, prompt, ends_at, content_lang, concept_id, topic_id, slug, batch_id in found
         ],
         "count": len(found),
     }

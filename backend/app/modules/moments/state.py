@@ -7,7 +7,7 @@ TRANSITIONS: dict[str, set[str]] = {
     "scheduled": {"ready", "draft"},
     "ready": {"live", "draft"},
     "live": {"closed"},
-    "closed": {"retired"},
+    "closed": {"retired", "ready"},
     "retired": set(),
 }
 
