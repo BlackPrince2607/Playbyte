@@ -88,7 +88,7 @@ PROFILES: dict[str, dict[str, Any]] = {
         "hindi": "सामान्य ज्ञान के रोचक तथ्य सरल हिंदी में पूछें।",
     },
     "kpop": {
-        "instructions": "Cover K-pop groups, releases, fandom names, and fandom culture.",
+        "instructions": "Mix hypothetical fan polls, preferences, this-or-that questions, creative scenarios, and evergreen K-pop knowledge.",
         "boundaries": "K-pop music and its fandom.",
         "clusters": ["discographies", "fandom names", "debuts", "comebacks", "fan culture", "award shows"],
         "formats": ["trivia", "quiz", "poll"],
@@ -132,9 +132,9 @@ PROFILES: dict[str, dict[str, Any]] = {
         "hindi": "मेमोरी खेलों के निर्देश स्वाभाविक हिंदी में लिखें।",
     },
     "word-puzzles": {
-        "instructions": "Create anagrams, missing-letter puzzles, riddles, and vocabulary questions with one solution.",
-        "boundaries": "Word puzzles only.",
-        "clusters": ["anagrams", "missing letters", "riddles", "synonyms", "word groups"],
+        "instructions": "Create category-themed anagrams, missing letters, word completion, clues, associations, odd-one-out, hidden words, and riddles with one solution.",
+        "boundaries": "Word puzzles themed to Bollywood, cricket, football, K-pop, mythology, Indian foods, TV serials, or general knowledge.",
+        "clusters": ["anagrams", "missing letters", "word completion", "clues", "associations", "odd one out", "hidden words", "riddles"],
         "formats": ["quiz"],
         "standards": "An anagram answer must use exactly the given letters. Only one option may fit a letter pattern. Riddles must not have two fitting options.",
         "strong": ["Which word means almost the same as 'silent'?", "Complete the word so only one option fits the missing letters."],

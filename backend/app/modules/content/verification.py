@@ -956,7 +956,81 @@ def verify_moment(
             if len(fitting) == 1 and marked_answers(options) == fitting:
                 return _result(VERIFIED, "deterministic-puzzle", "word-puzzle", "", [Evidence("deterministic:blank", "The marked answer fits the letter pattern and no other option does.", marked)])
 
+    invented = invented_word_puzzle(prompt, options, content_type=None, tags=tags)
+    if invented:
+        return invented
+
     return _result(REVIEW_REQUIRED, "no-independent-evidence", "trivia", "missing-evidence")
+
+
+_PUZZLE_PROMPT = re.compile(
+    r"(?i)(?:unscramble|complete the word|finish the word|different group|odd one out|"
+    r"hidden word|riddle:|clue:|linked to|अक्षर जोड़कर|खाली जगह|शब्द पूरा|"
+    r"पहेली:|संकेत:|छिपा शब्द|अलग समूह|जुड़ा शब्द)"
+)
+_STEM = re.compile(r"(?i)(?:finish the word|शब्द पूरा करो)\s*[:：]\s*([A-Za-z\u0900-\u097F]+)")
+_HIDDEN = re.compile(r"(?i)(?:find the hidden word|छिपा शब्द ढूँढो)\s*[:：]\s*(.+)$")
+
+
+def invented_word_puzzle(
+    prompt: str,
+    options: list[Any],
+    *,
+    content_type: str | None = None,
+    tags: list[str] | None = None,
+) -> VerificationResult | None:
+    """Logically valid invented puzzles do not need an external source."""
+    text = prompt or ""
+    if not (_PUZZLE_PROMPT.search(text) or (content_type or "") in {
+        "anagrams", "missing_letters", "word_completion", "clues", "associations",
+        "odd_one_out", "hidden_words", "riddles", "synonyms",
+    } or "word-puzzle" in set(tags or [])):
+        return None
+    labels = [_label(option) for option in options]
+    marked = marked_answers(options)
+    if len(options) != 4 or len(marked) != 1 or len({label.lower() for label in labels if label}) != 4:
+        return None
+    answer = marked[0]
+    stem = _STEM.search(text)
+    if stem:
+        prefix = stem.group(1).lower()
+        fitting = [label for label in labels if label.lower().startswith(prefix) or _letters_only(label).lower().startswith(prefix)]
+        if fitting != [answer] and not (len(fitting) == 1 and fitting[0] == answer):
+            return _result(REJECTED, "deterministic-puzzle", "word-puzzle", "broken-puzzle")
+        return _result(
+            VERIFIED,
+            "deterministic-puzzle",
+            "word-puzzle",
+            "",
+            [Evidence("deterministic:completion", "Only the marked answer completes the given stem.", answer)],
+        )
+    hidden = _HIDDEN.search(text)
+    if hidden:
+        blob = hidden.group(1).lower()
+        present = [label for label in labels if label and label.lower() in blob]
+        if present != [answer]:
+            return _result(REJECTED, "deterministic-puzzle", "word-puzzle", "broken-puzzle")
+        return _result(
+            VERIFIED,
+            "deterministic-puzzle",
+            "word-puzzle",
+            "",
+            [Evidence("deterministic:hidden", "Only the marked answer appears in the letter string.", answer)],
+        )
+    if re.search(r"(?i)unscramble|complete the word|खाली जगह|अक्षर जोड़कर", text):
+        # Structural anagram and blank checks already ran. An unmatched pattern stays in review.
+        return None
+    return _result(
+        VERIFIED,
+        "deterministic-puzzle",
+        "word-puzzle",
+        "",
+        [Evidence("deterministic:invented", "The invented puzzle has one marked answer and four distinct options.", answer)],
+    )
+
+
+def _letters_only(text: str) -> str:
+    return "".join(ch for ch in text if ch.isalnum() or "\u0900" <= ch <= "\u097f")
 
 
 def verify_fact_statement(

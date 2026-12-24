@@ -260,6 +260,25 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
     )
     quality_details["verification"] = verification.to_dict()
     quality_details["verificationStatus"] = verification.status
+    if verification.content_type == "word-puzzle" or "word-puzzle" in set(body.tags or []):
+        answer = next((str(opt.get("label") or "") for opt in option_rows if opt.get("isCorrect")), "")
+        difficulty = next(
+            (tag.split(":", 1)[1] for tag in (body.tags or []) if str(tag).startswith("difficulty:")),
+            "medium",
+        )
+        theme = next(
+            (tag.split(":", 1)[1] for tag in (body.tags or []) if str(tag).startswith("theme:")),
+            category or "",
+        )
+        quality_details["puzzle"] = {
+            "category": category or "",
+            "theme": theme,
+            "language": body.contentLang or "en",
+            "format": body.contentType or "",
+            "difficulty": difficulty,
+            "prompt": body.prompt,
+            "answer": answer,
+        }
     verification_block = publication_block(verification)
     if reason is None and verification_block and verification.status != "rejected":
         quality_details["outcome"] = "review"

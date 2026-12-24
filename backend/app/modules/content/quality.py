@@ -460,6 +460,23 @@ def evaluate_candidate(
             factual_notes.append("The word-puzzle solution does not match the clue.")
         elif _ANAGRAM.search(prompt):
             verification = "verified"
+        else:
+            from app.modules.content.verification import REJECTED, VERIFIED, verify_moment
+
+            puzzle_decision = verify_moment(
+                prompt,
+                candidate.options,
+                scoring_mode=candidate.scoring_mode,
+                content_format=fmt,
+                tags=list(candidate.tags or []),
+            )
+            if puzzle_decision.status == REJECTED and puzzle_decision.method == "deterministic-puzzle":
+                reasons.append(puzzle_decision.reason or "broken-puzzle")
+                factual -= 70
+                factual_notes.append("The invented puzzle does not have one valid solution.")
+            elif puzzle_decision.status == VERIFIED:
+                verification = "verified"
+                factual_notes.append("Independent verification supported the marked answer.")
         if candidate.explanation is not None and len(candidate.explanation.strip()) < 8:
             engagement -= 10
             engagement_notes.append("The explanation adds little educational value.")

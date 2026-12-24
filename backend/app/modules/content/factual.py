@@ -16,7 +16,7 @@ _ANAGRAM = re.compile(
     r"(?i)(?:anagram|unscramble|rearrange|अक्षर जोड़कर|अक्षरों को)[^:：]*[:：]\s*([A-Za-z\u0900-\u097F][A-Za-z\u0900-\u097F\s]*?)\s*[?？।.]*\s*$"
 )
 _BLANK = re.compile(
-    r"(?i)(?:fill in the blanks?|complete the word|खाली जगह भर(?:ो|ें))\s*[:：]\s*((?:[A-Za-z\u0900-\u097F_]\s*)*[A-Za-z\u0900-\u097F_])"
+    r"(?i)(?:fill in the blanks?|complete the word|खाली जगह भर(?:ो|ें)?)\s*[:：]\s*((?:[A-Za-z\u0900-\u097F_]\s*)*[A-Za-z\u0900-\u097F_])"
 )
 _ANAGRAM_INLINE = re.compile(
     r"(?i)(?:anagram|unscramble|rearrange)\s+(?:these\s+letters\s+)?(?:to\s+make\s+[^:]{0,40}?\s+)?([A-Za-z]{3,})\b"

@@ -143,6 +143,17 @@ _STD_THIS = ("versus", "habits", "preferences", "nostalgia")
 _FTD_THEMES = ("objects", "city", "garden", "space")
 _STD_QUIZ = ("rules", "facts", "who", "which", "records")
 _STD_TRIVIA = ("who", "which", "facts", "recognition")
+WORD_PUZZLE_TYPES = (
+    "anagrams",
+    "missing_letters",
+    "word_completion",
+    "clues",
+    "associations",
+    "odd_one_out",
+    "hidden_words",
+    "riddles",
+    "synonyms",
+)
 
 TAXONOMY: dict[str, dict[str, Any]] = {
     "bollywood": _entry(
@@ -434,9 +445,19 @@ TAXONOMY: dict[str, dict[str, Any]] = {
         label="Word Puzzles",
         formats=(FORMAT_QUIZ,),
         types={
-            FORMAT_QUIZ: ("anagrams", "missing_letters", "synonyms", "riddles"),
+            FORMAT_QUIZ: WORD_PUZZLE_TYPES,
         },
-        include=("anagrams", "word riddles", "missing letters", "synonyms"),
+        include=(
+            "anagrams",
+            "word riddles",
+            "missing letters",
+            "word completion",
+            "clues",
+            "associations",
+            "odd one out",
+            "hidden words",
+            "synonyms",
+        ),
         exclude=(
             "long essay answers",
             "opinion polls",
@@ -461,6 +482,21 @@ TAXONOMY: dict[str, dict[str, Any]] = {
         scope_note="QUIZ ONLY — every card needs one objectively correct answer.",
     ),
 }
+
+
+for _slug, _entry_row in TAXONOMY.items():
+    if _slug in {
+        "bollywood",
+        "mythology",
+        "tv-serials",
+        "cricket",
+        "indian-foods",
+        "football",
+        "general-knowledge",
+        "kpop",
+    }:
+        quiz_types = list(_entry_row["types"].get(FORMAT_QUIZ, []))
+        _entry_row["types"][FORMAT_QUIZ] = list(dict.fromkeys([*quiz_types, *WORD_PUZZLE_TYPES]))
 
 
 def normalize_slug(slug: str) -> str:

@@ -304,7 +304,10 @@ def _category_rules(slug: str) -> list[str]:
             "No meme-face reactions, dating/texting behaviour, or lifestyle quizzes.",
         ],
         "kpop": [
-            "Concept/comeback debates and fandom rituals — stay inside K-pop.",
+            "Mix hypothetical fan polls, preferences, this-or-that, creative scenarios, and evergreen factual knowledge.",
+            "Subjective or hypothetical K-pop cards do not need external verification.",
+            "Current or specific factual claims need evidence. If reliable evidence is unavailable, use evergreen topics.",
+            "Stay inside K-pop. Do not rank idols as facts.",
         ],
         "boys-girls": [
             "POLL ONLY. Playful balanced who-is-more-likely / daily dilemmas — never insult either gender.",
@@ -320,9 +323,10 @@ def _category_rules(slug: str) -> list[str]:
         ],
         "word-puzzles": [
             "QUIZ ONLY — never polls or 'which do you prefer' opinions. One correct answer every time.",
-            "Ship solvable puzzles: anagrams to unscramble, riddles to solve, missing letters, synonyms.",
+            "Ship category-themed solvable puzzles: anagrams, missing letters, word completion, clues, associations, odd-one-out, hidden words, and riddles.",
+            "Themes: Bollywood, cricket, football, K-pop, mythology, Indian foods, TV serials, and general knowledge.",
             "BAD: meta definitions like 'A short question that hides the answer in wordplay is a…'.",
-            "GOOD: a new anagram, riddle, or missing-letter puzzle whose answer is not a previously published classic.",
+            "GOOD: a new puzzle whose answer is not a previously published classic.",
             "Do not reuse PLEAP, C_FF__, T_G_R, keyboard, or map riddles, or the same puzzle with different letters.",
         ],
         "maths": [
@@ -716,6 +720,7 @@ def _messages(
         )[:40],
         "engagementInsights": insights or {},
         "generationMemory": memory_for_model(resolved_memory),
+        "retryFocus": resolved_memory.get("retryFocus") or "",
         "categoryProfile": __import__("scripts.content_gen.category_profiles", fromlist=["profile_for"]).profile_for(slug, "en"),
         "voiceExamples": {
             "englishGood": (
@@ -854,7 +859,7 @@ def _messages_hi(
             + (
                 "QUIZ ONLY — solvable puzzles with one correct answer. No polls. "
                 if quiz_only
-                else "Invent original Devanagari Hinglish cards — not translations of English. "
+                else "Invent original natural Devanagari Hindi cards — not Hinglish and not translations of English. "
             )
             + "English is a separate generation agent with its own pool."
         ),
@@ -885,6 +890,7 @@ def _messages_hi(
         )[:40],
         "engagementInsights": insights or {},
         "generationMemory": memory_for_model(resolved_memory),
+        "retryFocus": resolved_memory.get("retryFocus") or "",
         "voiceExamples": {
             "hindiGood": (
                 styled
@@ -1365,12 +1371,21 @@ def rank_and_diversify(
 
 
 def needs_fact_verify(card: Card) -> bool:
-    """Every knowledge card without a brief must pass an LLM fact gate before publish.
+    """Factual knowledge cards pass an LLM fact gate. Invented puzzles do not.
 
     Dialogue, cast, records, and other taxonomy types are included. Restricting
     the gate to a few question types let dialogue questions skip verification.
+    Opinions, hypotheticals, and logically checkable word puzzles skip the gate.
     """
-    return card.format in KNOWLEDGE_FORMATS
+    if card.format not in KNOWLEDGE_FORMATS:
+        return False
+    from scripts.content_gen.word_puzzles import looks_like_word_puzzle
+
+    return not looks_like_word_puzzle(
+        str(getattr(card, "prompt", "") or ""),
+        getattr(card, "question_type", None),
+        list(getattr(card, "tags", None) or []),
+    )
 
 
 def prediction_brief_open(brief: dict[str, Any], prompt: str, today: date | None = None) -> bool:
@@ -1869,6 +1884,17 @@ def fill_evergreen(slug: str, cards: list[Card], need: int) -> list[Card]:
     deficit = need - len(out)
     if deficit <= 0:
         return out
+    if normalize_slug(slug) == "word-puzzles":
+        from scripts.content_gen.word_puzzles import category_word_puzzles
+
+        for card in category_word_puzzles(slug, "en", deficit, avoid_prompts=list(have)):
+            if card.prompt in have:
+                continue
+            out.append(card)
+            have.add(card.prompt)
+            if len(out) >= need:
+                break
+        return out
     if len(out) >= max(1, need // 2):
         evergreen_slots = min(deficit, max(2, need // 4))
     else:
@@ -2196,7 +2222,29 @@ def _agent_candidates_for_lang(
     if len(cards) < need:
         shortfall = need - len(cards)
         stronger_avoid = avoid + [c.prompt for c in cards]
+        resolved_memory["retryFocus"] = (
+            "Previous candidates were rejected or repetitive. Use different topics and formats. "
+            "Do not recycle saturated examples or swap only a name or number."
+        )
         refill, refill_drop = _one_pass(stronger_avoid, max(shortfall + 2, int(shortfall * 1.5)))
+        dropped.extend(refill_drop)
+        have = {c.prompt for c in cards}
+        for card in refill:
+            if card.prompt in have:
+                continue
+            if any(near_duplicate_prompt(card.prompt, prev) for prev in have):
+                continue
+            cards.append(card)
+            have.add(card.prompt)
+            if len(cards) >= need:
+                break
+    if len(cards) < need:
+        shortfall = need - len(cards)
+        resolved_memory["retryFocus"] = (
+            "Second retry: change the topic cluster and the question format. "
+            "Prefer unused clusters from generationMemory. Invent a new angle."
+        )
+        refill, refill_drop = _one_pass(avoid + [c.prompt for c in cards], max(shortfall + 4, shortfall * 2))
         dropped.extend(refill_drop)
         have = {c.prompt for c in cards}
         for card in refill:
@@ -2212,7 +2260,8 @@ def _agent_candidates_for_lang(
         summary = ", ".join(dropped[:12])
         extra = f" (+{len(dropped) - 12} more)" if len(dropped) > 12 else ""
         print(f"DROP {lang}/{slug}: {len(dropped)} candidate(s): {summary}{extra}", flush=True)
-    return rank_and_diversify(cards, need, insights=insights, slug=slug)
+    spare = max(2, need // 2)
+    return rank_and_diversify(cards, need + spare, insights=insights, slug=slug)
 
 
 # Kept as a short alias for tests / older imports; full brief lives in hi_localize_prompt.py.

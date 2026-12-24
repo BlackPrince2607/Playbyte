@@ -441,6 +441,10 @@ def stage_moment(
         print(f"STAGED {moment['categorySlug']}: {prompt[:60]}")
         return str(mid)
     except Exception as exc:  # noqa: BLE001
+        detail = str(exc)
+        if "quality_review" in detail or "held for human review" in detail or "held for verification review" in detail:
+            print(f"HOLD review {moment['categorySlug']}: {prompt[:50]} -> {exc}")
+            return "review"
         print(f"FAIL stage {moment['categorySlug']}: {prompt[:50]} -> {exc}")
         return None
 
@@ -745,6 +749,10 @@ def plan_agent_batch(
         generate = agent_candidates_hi if lang == "hi" else agent_candidates
         pure = _hi_pure if lang == "hi" else _en_pure
         print(f"AGENT {lang}/{slug}: requesting {need} cards…", flush=True)
+        from scripts.content_gen.word_puzzles import TOPIC_PUZZLE_CATEGORIES, category_word_puzzles
+
+        spare = max(2, need // 2)
+        puzzle_pool = slug == "word-puzzles" or slug in TOPIC_PUZZLE_CATEGORIES
         try:
             proposed = generate(
                 slug,
@@ -758,12 +766,27 @@ def plan_agent_batch(
             if lang == "en":
                 proposed = [*proposed, *event_cards(slug, now=now)]
         except Exception as exc:  # noqa: BLE001 — isolate one model/job failure
-            if errors is None:
-                raise
-            errors[(slug, lang)] = f"{type(exc).__name__}: {exc}"
-            print(f"FAIL generation {lang}/{slug}: {exc}", flush=True)
-            continue
+            if slug == "word-puzzles":
+                proposed = []
+                print(f"WARN generation {lang}/{slug}: {exc}; using local category puzzles", flush=True)
+            else:
+                if errors is None:
+                    raise
+                errors[(slug, lang)] = f"{type(exc).__name__}: {exc}"
+                print(f"FAIL generation {lang}/{slug}: {exc}", flush=True)
+                continue
+        if puzzle_pool:
+            puzzle_need = need + spare if slug == "word-puzzles" else max(2, need // 3)
+            local_puzzles = category_word_puzzles(
+                slug,
+                lang,
+                puzzle_need,
+                avoid_prompts=[*avoid, *pool_prompts],
+            )
+            # Topic pools keep model cards first so puzzles add variety instead of replacing the batch.
+            proposed = [*local_puzzles, *proposed] if slug == "word-puzzles" else [*proposed, *local_puzzles]
         added = 0
+        keep_limit = need + spare
         for card in proposed:
             if card.category_slug != slug:
                 print(f"SKIP category-mismatch {lang}/{slug}: {card.prompt[:60]}", flush=True)
@@ -782,13 +805,15 @@ def plan_agent_batch(
             if reason:
                 print(f"SKIP {reason} {lang}/{slug}: {row['prompt'][:60]}", flush=True)
                 continue
-            if slug in QUIZ_ONLY_SLUGS and superficial_variation(row["prompt"], pool_prompts):
+            if (slug in QUIZ_ONLY_SLUGS or "word-puzzle" in set(row.get("tags") or [])) and superficial_variation(
+                row["prompt"], pool_prompts
+            ):
                 print(f"SKIP superficial-variation {lang}/{slug}: {row['prompt'][:60]}", flush=True)
                 continue
             planned.append(row)
             history.append(published_prompt(row))
             added += 1
-            if added >= need:
+            if added >= keep_limit:
                 break
         print(f"AGENT {lang}/{slug}: kept {added}/{need}", flush=True)
     return planned
@@ -1441,6 +1466,12 @@ def refresh(
             starts=starts,
             dry_run=args.dry_run,
         )
+        if staged_id == "review":
+            print(
+                f"HOLD quality_review {key[1]}/{key[0]}: {str(moment.get('prompt') or '')[:60]}",
+                flush=True,
+            )
+            continue
         if staged_id:
             submitted.add(submit_key)
             published[key] += 1

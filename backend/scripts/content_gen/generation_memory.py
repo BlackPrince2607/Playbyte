@@ -280,6 +280,8 @@ def memory_rules(memory: dict[str, Any]) -> list[str]:
             "Quiz-only pools need a new solvable problem with one correct answer and exactly 4 options. "
             "Do not recycle percentage drills, doubling sequences, PLEAP/COFFEE/TIGER/NUCIM anagrams, or keyboard/map riddles."
         )
+    if memory.get("retryFocus"):
+        rules.append(str(memory["retryFocus"]))
     if memory.get("language") == "hi":
         rules.append(
             "Every Hindi option label must contain Devanagari. Write numeric answers with Devanagari digits "

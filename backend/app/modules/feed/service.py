@@ -51,6 +51,7 @@ from app.modules.feed.ranking import (
     rotate_games,
     weighted_score,
 )
+from app.modules.feed.word_puzzles import word_puzzle_allowed
 from app.modules.social.service import EMPTY_ENGAGEMENT, engagement_for, game_engagement_for
 
 # Random score added per request: reshuffles moments within the same tier (interest match is +100,
@@ -528,7 +529,20 @@ async def build_feed(
     # Expired cards are already excluded by the query. Valid evergreen cards remain eligible
     # and rank below fresher cards inside the same interaction priority.
     # Preference picks are the pool. Unselected categories stay out.
-    moments = [m for m in loaded if m.category_id in interests] if interests else loaded
+    # Word puzzles follow the same selected-category rule for users and guests.
+    if interests:
+        selected_slugs = {
+            str(getattr(getattr(moment, "category", None), "slug", "") or "")
+            for moment in loaded
+            if moment.category_id in interests
+        }
+        moments = [
+            moment
+            for moment in loaded
+            if moment.category_id in interests and word_puzzle_allowed(moment, selected_slugs)
+        ]
+    else:
+        moments = loaded
     # Suppression follows exposures recorded before this scroll began, so pages already
     # laid out keep their positions while later sessions leave seen concepts out.
     exposure_cutoff = session_start if cursor else None

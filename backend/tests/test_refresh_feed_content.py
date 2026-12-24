@@ -54,6 +54,7 @@ class API:
         self.fail_plan = False
         self.fail_retire = False
         self.fail_create_once = False
+        self.hold_prompt: str | None = None
         self.create_attempts = 0
         self.ack_game_count: int | None = None
         self.created: list[dict] = []
@@ -125,6 +126,10 @@ class API:
         if method == "POST" and path == "/v1/admin/moments":
             assert body
             self.create_attempts += 1
+            if self.hold_prompt and body.get("prompt") == self.hold_prompt:
+                raise RuntimeError(
+                    'POST /v1/admin/moments -> 422: {"code":"quality_review","message":"Candidate is held for human review and was not published."}'
+                )
             if self.fail_create_once:
                 self.fail_create_once = False
                 raise RuntimeError("publication timed out")
@@ -400,7 +405,9 @@ def test_failure_in_one_language_does_not_discard_success_in_another(
         jobs=[job(), job("hi")], errors=errors,
     )
     assert set(errors) == {("indian-foods", "en")}
-    assert [refresh.pool(row) for row in rows] == [("indian-foods", "hi")]
+    assert rows
+    assert all(refresh.pool(row) == ("indian-foods", "hi") for row in rows)
+    assert any(row["prompt"] == hindi.prompt for row in rows)
 
 
 def test_healthy_game_inventory_does_not_call_the_model(api: API, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -721,6 +728,19 @@ def test_cms_drafts_without_a_generation_batch_are_not_promoted(
     assert refresh.main() == 1
     assert api.created == []
     assert api.transitioned("cms-draft") == []
+    assert api.transitioned("working") == []
+
+
+def test_quality_review_hold_tries_the_next_candidate(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spare = "Which chutney belongs with a rainy-evening pakora plate?"
+    api.hold_prompt = EN
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [poll(EN), poll(spare)])
+    assert refresh.main() == 0
+    assert [row["prompt"] for row in api.created] == [spare]
+    assert api.payload("/job-en/finish")["status"] == "published"
+    assert api.payload("/job-en/finish")["rejected"] == 0
     assert api.transitioned("working") == []
 
 

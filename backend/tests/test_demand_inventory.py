@@ -114,7 +114,8 @@ def test_answered_trivia_is_not_counted_as_available_inventory() -> None:
 
 def test_selected_categories_remain_feed_eligibility() -> None:
     source = (ROOT / "backend" / "app" / "modules" / "feed" / "service.py").read_text(encoding="utf-8")
-    assert "moments = [m for m in loaded if m.category_id in interests] if interests else loaded" in source
+    assert "moment.category_id in interests" in source
+    assert "moments = loaded" in source
     assert "demand_score" not in source
 
 

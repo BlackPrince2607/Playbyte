@@ -174,11 +174,13 @@ POLL_CATEGORY_PLAYBOOK: dict[str, dict[str, Any]] = {
     "kpop": {
         "label": "K-pop",
         "explore": [
-            "Concept/comeback debates, fandom rituals, idol versus with a situation.",
+            "Hypothetical fan polls, preferences, this-or-that, and creative concert scenarios.",
+            "Evergreen fandom knowledge when a current claim cannot be verified.",
             "Ships and personality reveals — playful, never toxic.",
         ],
         "exampleAngles": [
             "Title track or b-side — which defines a comeback for you?",
+            "If your bias missed the encore, would you stay for the ment or leave?",
         ],
         "tone": "Stay inside K-pop / light K-drama crossover.",
     },
@@ -293,6 +295,7 @@ HI_POLL_CATEGORY_PLAYBOOK: dict[str, dict[str, Any]] = {
         "explore": POLL_CATEGORY_PLAYBOOK["kpop"]["explore"],
         "exampleAngles": [
             "कमबैक की पहचान — टाइटल ट्रैक या बी-साइड?",
+            "बायस एनकोर छोड़ दे तो मेंट के लिए रुकोगे या निकल जाओगे?",
         ],
         "tone": POLL_CATEGORY_PLAYBOOK["kpop"]["tone"],
     },
