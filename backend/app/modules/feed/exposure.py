@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.postgres.models import (
@@ -130,8 +130,26 @@ async def exposed_moments(
     return list(found.values())
 
 
+_CONCEPT_HISTORY: list[ContentRecord] | None = None
+_CONCEPT_FINGERPRINT: tuple[int, object] | None = None
+CONCEPT_HISTORY_LOADS = 0
+
+
+def reset_concept_history_cache() -> None:
+    global _CONCEPT_HISTORY, _CONCEPT_FINGERPRINT, CONCEPT_HISTORY_LOADS
+    _CONCEPT_HISTORY = None
+    _CONCEPT_FINGERPRINT = None
+    CONCEPT_HISTORY_LOADS = 0
+
+
 async def concept_history(session: AsyncSession) -> list[ContentRecord]:
     """Prompt and concept identity for stored cards, including retired cards."""
+    global _CONCEPT_HISTORY, _CONCEPT_FINGERPRINT, CONCEPT_HISTORY_LOADS
+    fingerprint_row = (await session.execute(select(func.count(Moment.id), func.max(Moment.updated_at)))).one()
+    fingerprint = (int(fingerprint_row[0] or 0), fingerprint_row[1])
+    if _CONCEPT_HISTORY is not None and _CONCEPT_FINGERPRINT == fingerprint:
+        return list(_CONCEPT_HISTORY)
+    CONCEPT_HISTORY_LOADS += 1
     rows = await session.execute(
         select(
             Moment.id,
@@ -144,7 +162,7 @@ async def concept_history(session: AsyncSession) -> list[ContentRecord]:
             Category.slug,
         ).outerjoin(Category, Category.id == Moment.category_id)
     )
-    return [
+    records = [
         ContentRecord(
             id=str(moment_id),
             kind="moment",
@@ -158,3 +176,6 @@ async def concept_history(session: AsyncSession) -> list[ContentRecord]:
         )
         for moment_id, prompt, prompt_hi, language, concept, created_at, status, slug in rows
     ]
+    _CONCEPT_HISTORY = records
+    _CONCEPT_FINGERPRINT = fingerprint
+    return list(records)

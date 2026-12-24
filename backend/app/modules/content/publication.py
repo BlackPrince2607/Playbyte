@@ -7,18 +7,17 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.common.errors import AppError
-from app.infrastructure.postgres.models import Category, ContentItem, ContentTopic, Moment
+from app.infrastructure.postgres.models import Category, ContentTopic
 from app.modules.content.duplicates import (
-    PublishedPrompt,
     duplicate_reason,
     factual_source_issue,
     quality_score,
     shared_concept,
 )
 from app.modules.content.lifecycle import CONTENT_CLASSES, classify_content, topic_can_produce_cards
+from app.modules.content.publication_history import get_publication_context
 from app.modules.content.topics import (
     acquire_publication_lock,
     record_rejection,
@@ -35,20 +34,6 @@ def _labels(options: list[Any]) -> list[str]:
         elif isinstance(opt, dict):
             labels.append(str(opt.get("label") or ""))
     return labels
-
-
-def _game_text(payload: Any) -> list[str]:
-    found: list[str] = []
-    if isinstance(payload, dict):
-        for key, value in payload.items():
-            if key in {"prompt", "question", "text", "title"} and isinstance(value, str):
-                found.append(value)
-            else:
-                found.extend(_game_text(value))
-    elif isinstance(payload, list):
-        for value in payload:
-            found.extend(_game_text(value))
-    return found
 
 
 async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any]:
@@ -131,8 +116,6 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
     minimum = policy.min_quality if policy else 0.5
     reason = None
     stage = "quality"
-    if quality < minimum:
-        reason = f"quality-below-{minimum}"
 
     from app.modules.content.quality import Candidate, evaluate_candidate
 
@@ -144,26 +127,62 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
             option_rows.append({"label": str(opt.get("label") or ""), "isCorrect": bool(opt.get("isCorrect"))})
     if concept is None:
         concept = shared_concept(None, body.prompt)
-    rows = list(
-        await session.scalars(
-            select(Moment).options(selectinload(Moment.category)).order_by(Moment.created_at.desc()).limit(100000)
+    if quality < minimum:
+        # Keep local diagnostics and verification, but do not scan publication history.
+        evaluation = evaluate_candidate(
+            Candidate(
+                prompt=body.prompt,
+                options=option_rows,
+                category=category or "",
+                language=body.contentLang or "en",
+                content_format=body.contentFormat,
+                scoring_mode=body.scoringMode,
+                tags=list(body.tags or []),
+                content_class=content_class,
+                source_reference=body.sourceReference,
+                brief_id=body.briefId,
+                concept_id=concept,
+                concept_key=body.conceptKey,
+                explanation=body.explanation,
+                verification_status=body.verificationStatus,
+                self_reported_score=body.qualityScore,
+                topic_expired=topic is not None and not topic_can_produce_cards(topic.topic_status, topic.expires_at),
+                history=[],
+                game_prompts=[],
+            )
         )
-    )
-    history = [
-        PublishedPrompt(
-            prompt=row.prompt,
-            language=(row.content_lang or "en"),
-            concept_id=row.content_concept_id,
-            topic_id=str(row.topic_id) if row.topic_id else None,
-            status=row.status,
+        from app.modules.content.verification import verify_moment
+
+        verification = verify_moment(
+            body.prompt,
+            option_rows,
+            scoring_mode=body.scoringMode,
+            content_format=body.contentFormat,
+            tags=list(body.tags or []),
+            evidence=getattr(body, "evidence", None),
+            explanation=body.explanation,
+            claimed_status=body.verificationStatus,
         )
-        for row in rows
-    ]
-    items = list(await session.scalars(select(ContentItem).where(ContentItem.status == "approved").limit(3000)))
-    game_prompts: list[str] = []
-    for item in items:
-        game_prompts.extend(_game_text(item.attributes))
-        game_prompts.extend(_game_text(item.facts))
+        quality_details = evaluation.to_dict()
+        quality_details["verification"] = verification.to_dict()
+        quality_details["verificationStatus"] = verification.status
+        quality_details["localQualityScore"] = quality
+        await record_rejection(
+            session,
+            run_id=body.generationBatchId,
+            category=category,
+            language=body.contentLang,
+            prompt=body.prompt,
+            stage="quality",
+            reason=f"quality-below-{minimum}",
+            quality_score=quality,
+            details=quality_details,
+        )
+        raise AppError("rejected_candidate", f"Candidate rejected: quality-below-{minimum}.", 422)
+
+    publication = await get_publication_context(session)
+    history = publication.history
+    game_prompts = publication.game_prompts
     evaluation = evaluate_candidate(
         Candidate(
             prompt=body.prompt,

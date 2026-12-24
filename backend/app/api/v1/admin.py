@@ -4,9 +4,9 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from pydantic import AliasChoices, BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -16,6 +16,7 @@ from app.common.errors import AppError
 from app.infrastructure.postgres.db import get_session
 from app.infrastructure.postgres.models import (
     AuditLog,
+    Category,
     ContentTag,
     ContentWindow,
     MiniGame,
@@ -166,50 +167,144 @@ async def post_media_multipart(
     return await _store_moment_media(key=object_key, data=data, content_type=content_type)
 
 
+def _moment_filters(
+    stmt,
+    *,
+    status: str | None,
+    category: str | None,
+    language: str | None,
+    q: str | None,
+):
+    if status:
+        stmt = stmt.where(Moment.status == status)
+    if language:
+        stmt = stmt.where(Moment.content_lang == language)
+    if category:
+        stmt = stmt.where(Category.slug == category)
+    if q:
+        needle = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Moment.prompt.ilike(needle), Moment.prompt_hi.ilike(needle)))
+    return stmt
+
+
+@router.get("/moments/history")
+async def moment_history(
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+    status: str | None = None,
+    category: str | None = None,
+    language: str | None = None,
+) -> dict:
+    """Lightweight publication history for duplicate detection and refresh planning."""
+    stmt = (
+        select(
+            Moment.id,
+            Moment.status,
+            Moment.prompt,
+            Moment.ends_at,
+            Moment.content_lang,
+            Moment.content_concept_id,
+            Moment.topic_id,
+            Category.slug,
+        )
+        .outerjoin(Category, Category.id == Moment.category_id)
+        .order_by(Moment.created_at.desc())
+    )
+    stmt = _moment_filters(stmt, status=status, category=category, language=language, q=None)
+    found = list(await session.execute(stmt))
+    return {
+        "moments": [
+            {
+                "id": str(moment_id),
+                "status": row_status,
+                "prompt": prompt,
+                "endsAt": ends_at.isoformat() if ends_at else None,
+                "contentLang": content_lang,
+                "contentConceptId": concept_id,
+                "topicId": str(topic_id) if topic_id else None,
+                "categorySlug": slug,
+            }
+            for moment_id, row_status, prompt, ends_at, content_lang, concept_id, topic_id, slug in found
+        ],
+        "count": len(found),
+    }
+
+
+def _serialize_admin_moment(moment: Moment, tags: list[Any]) -> dict[str, Any]:
+    return {
+        "id": str(moment.id),
+        "type": moment.type,
+        "status": moment.status,
+        "categorySlug": moment.category.slug if moment.category else None,
+        "prompt": moment.prompt,
+        "promptImageUrl": media_url(moment.prompt_image_key),
+        "scoringMode": moment.scoring_mode,
+        "tags": tags,
+        "restrictedTopic": moment.restricted_topic,
+        "startsAt": moment.starts_at.isoformat() if moment.starts_at else None,
+        "endsAt": moment.ends_at.isoformat() if moment.ends_at else None,
+        "contentLang": moment.content_lang,
+        "contentConceptId": moment.content_concept_id,
+        "topicId": str(moment.topic_id) if moment.topic_id else None,
+        "contentClass": moment.content_class,
+        "generationBatchId": str(moment.generation_batch_id) if moment.generation_batch_id else None,
+        "createdAt": moment.created_at.isoformat() if moment.created_at else None,
+        "options": [
+            {
+                "label": option.label,
+                "imageUrl": media_url(option.image_key),
+                "isCorrect": option.is_correct,
+            }
+            for option in sorted(moment.options, key=lambda item: item.sort_order)
+        ],
+    }
+
+
 @router.get("/moments")
 async def list_moments(
     session: AsyncSession = Depends(get_session),
     _: Actor = Depends(require_admin),
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int | None = Query(default=None, ge=0),
+    status: str | None = None,
+    category: str | None = None,
+    language: str | None = None,
+    q: str | None = None,
 ) -> dict:
-    rows = list(
-        await session.scalars(
-            select(Moment)
-            .options(selectinload(Moment.options), selectinload(Moment.category))
-            .order_by(Moment.created_at.desc())
-        )
+    """Legacy clients omit paging and still receive the complete moment list.
+
+    Updated CMS clients pass limit/offset and receive a bounded page.
+    """
+    filters = dict(status=status, category=category, language=language, q=q)
+    paged = any(value is not None for value in (limit, offset, status, category, language, q))
+    stmt = _moment_filters(
+        select(Moment)
+        .outerjoin(Category, Category.id == Moment.category_id)
+        .options(selectinload(Moment.options), selectinload(Moment.category))
+        .order_by(Moment.created_at.desc()),
+        **filters,
     )
+    if not paged:
+        rows = list(await session.scalars(stmt))
+        tag_map = await tags_for_moments(session, [m.id for m in rows])
+        return {"moments": [_serialize_admin_moment(moment, tag_map.get(moment.id, [])) for moment in rows]}
+
+    page_limit = 50 if limit is None else limit
+    page_offset = 0 if offset is None else offset
+    count_stmt = _moment_filters(
+        select(func.count(Moment.id)).outerjoin(Category, Category.id == Moment.category_id),
+        **filters,
+    )
+    total = int(await session.scalar(count_stmt) or 0)
+    rows = list(await session.scalars(stmt.offset(page_offset).limit(page_limit)))
     tag_map = await tags_for_moments(session, [m.id for m in rows])
+    next_offset = page_offset + len(rows)
     return {
-        "moments": [
-            {
-                "id": str(m.id),
-                "type": m.type,
-                "status": m.status,
-                "categorySlug": m.category.slug if m.category else None,
-                "prompt": m.prompt,
-                "promptImageUrl": media_url(m.prompt_image_key),
-                "scoringMode": m.scoring_mode,
-                "tags": tag_map.get(m.id, []),
-                "restrictedTopic": m.restricted_topic,
-                "startsAt": m.starts_at.isoformat() if m.starts_at else None,
-                "endsAt": m.ends_at.isoformat() if m.ends_at else None,
-                "contentLang": m.content_lang,
-                "contentConceptId": m.content_concept_id,
-                "topicId": str(m.topic_id) if m.topic_id else None,
-                "contentClass": m.content_class,
-                "generationBatchId": str(m.generation_batch_id) if m.generation_batch_id else None,
-                "createdAt": m.created_at.isoformat() if m.created_at else None,
-                "options": [
-                    {
-                        "label": o.label,
-                        "imageUrl": media_url(o.image_key),
-                        "isCorrect": o.is_correct,
-                    }
-                    for o in sorted(m.options, key=lambda x: x.sort_order)
-                ],
-            }
-            for m in rows
-        ]
+        "moments": [_serialize_admin_moment(moment, tag_map.get(moment.id, [])) for moment in rows],
+        "total": total,
+        "limit": page_limit,
+        "offset": page_offset,
+        "nextOffset": next_offset if next_offset < total else None,
     }
 
 

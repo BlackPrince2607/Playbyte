@@ -178,7 +178,9 @@ class Moment(Base):
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
     topic_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("content_topics.id", ondelete="SET NULL"))
     content_concept_id: Mapped[str | None] = mapped_column(Text)
     generation_batch_id: Mapped[UUID | None] = mapped_column(

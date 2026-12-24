@@ -1,7 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { api } from "../../api";
+import { api, getUserAccessToken } from "../../api";
 import { expandQuestionHistory } from "../content/questionInventory";
 import { answeredQuestionId } from "../content/questionEvents";
+import { createRequestCoalescer } from "./historyCoalesce";
 import { gameBus, recentIdsStore } from "./services";
 
 export { answeredQuestionId, emojiGraphemes } from "../content/questionEvents";
@@ -112,6 +113,7 @@ export function syncPendingQuestionHistory(): Promise<void> {
 export async function recordAnsweredQuestion(entry: PendingEntry): Promise<void> {
   await recentIdsStore.record(entry.engine, entry.variation, [entry.itemId]).catch(() => {});
   await rememberAnswered(entry.itemId);
+  resetQuestionHistoryCoalescing();
   for (const listener of historyListeners) listener();
   const pending = await readPending();
   if (!pending.some((item) => item.itemId === entry.itemId && item.gameKey === entry.gameKey)) {
@@ -126,6 +128,18 @@ export async function pendingQuestionIds(): Promise<string[]> {
   return (await readPending()).map((entry) => entry.itemId);
 }
 
+type SharedHistory = { itemIds?: string[]; completedItemIds?: string[] };
+
+const sharedHistory = createRequestCoalescer<SharedHistory>(5_000);
+
+export function resetQuestionHistoryCoalescing(): void {
+  sharedHistory.reset();
+}
+
+function loadSharedQuestionHistory(): Promise<SharedHistory> {
+  return sharedHistory.load(() => api<SharedHistory>("/v1/content/exposures"), getUserAccessToken() ?? "signed-out");
+}
+
 /** History shared by inline feed games and full-screen games: local, pending, and server. */
 export async function loadQuestionHistory(engine: string, variation: string): Promise<string[]> {
   const local = await recentIdsStore.get(engine, variation).catch(() => [] as string[]);
@@ -133,7 +147,7 @@ export async function loadQuestionHistory(engine: string, variation: string): Pr
   const answered = await readAnswered();
   void syncPendingQuestionHistory();
   try {
-    const shared = await api<{ itemIds?: string[]; completedItemIds?: string[] }>("/v1/content/exposures");
+    const shared = await loadSharedQuestionHistory();
     // itemIds also contains questions that were fetched or displayed. Only completed items are answered.
     return expandQuestionHistory([...local, ...answered, ...pending, ...(shared.completedItemIds ?? [])]);
   } catch {

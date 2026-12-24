@@ -764,7 +764,7 @@ def refresh(
 
     # One authoritative history snapshot (all statuses/languages), including when
     # retirement is disabled. Never run blind if the history API is unavailable.
-    history = req("GET", f"{api_url}/v1/admin/moments", headers=headers)["moments"]
+    history = req("GET", f"{api_url}/v1/admin/moments/history", headers=headers)["moments"]
     if not isinstance(history, list):
         raise RuntimeError("Invalid moment history response")
     outcome.previous = [
@@ -860,6 +860,7 @@ def refresh(
     history_prompts = [published_prompt(row) for row in history if row.get("prompt")]
     job_ids = {pool(job): job["runId"] for job in outcome.jobs}
     published: Counter[tuple[str, str]] = Counter()
+    submitted: set[tuple[str, str]] = set()
     # Allow fresh media inside the requested count, rather than counting a
     # previously published trailer or adding extra cards to a full pool.
     for raw in [*trailers, *agent_batch]:
@@ -961,6 +962,10 @@ def refresh(
             print(f"SKIP low quality ({evaluation.overall_score}): {str(moment.get('prompt') or '')[:60]}")
             continue
 
+        submit_key = (key[1], str(moment.get("prompt") or "").strip().lower())
+        if submit_key in submitted:
+            print(f"SKIP already submitted {key[1]}/{key[0]}: {str(moment.get('prompt') or '')[:60]}", flush=True)
+            continue
         if key in job_ids:
             moment["generationBatchId"] = job_ids[key]
         cat_id = by_slug[moment["categorySlug"]]
@@ -973,6 +978,7 @@ def refresh(
             dry_run=args.dry_run,
         )
         if ok:
+            submitted.add(submit_key)
             published[key] += 1
             outcome.published.append(moment)
             history_prompts.append(published_prompt(moment))

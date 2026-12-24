@@ -157,6 +157,10 @@ async def transition_moment(
     target: str,
     actor_id: UUID | None,
 ) -> Moment:
+    from app.modules.content.topics import acquire_publication_lock
+
+    # Same lock order as publication: advisory lock, then row locks.
+    await acquire_publication_lock(session)
     m = await session.get(Moment, moment_id, options=[selectinload(Moment.options)], with_for_update=True)
     if m is None:
         raise AppError("not_found", "Moment not found.", 404)
