@@ -364,6 +364,186 @@ def publish_moment(
         return False
 
 
+def moment_create_body(moment: dict[str, Any], *, category_id: str, starts: datetime) -> dict[str, Any]:
+    prompt = str(moment["prompt"]).strip()
+    body: dict[str, Any] = {
+        "type": moment["type"],
+        "categoryId": category_id,
+        "prompt": prompt,
+        "options": normalize_options_for_api(moment.get("options") or []),
+        "restrictedTopic": "none",
+        "startsAt": starts.isoformat().replace("+00:00", "Z"),
+        "scoringMode": moment.get("scoringMode") or "none",
+        "tags": list(moment.get("tags") or ["poll"]),
+        "categorySlug": moment.get("categorySlug"),
+    }
+    prompt_hi = moment.get("promptHi") or moment.get("prompt_hi")
+    if prompt_hi:
+        body["promptHi"] = str(prompt_hi).strip()
+    content_lang = str(moment.get("contentLang") or moment.get("content_lang") or "en").strip().lower()
+    body["contentLang"] = "hi" if content_lang == "hi" else "en"
+    content_format = moment.get("contentFormat") or moment.get("content_format")
+    if content_format:
+        body["contentFormat"] = str(content_format).strip()
+    content_type = moment.get("contentType") or moment.get("content_type")
+    if content_type:
+        body["contentType"] = str(content_type).strip()
+    if moment.get("endsAt"):
+        body["endsAt"] = moment["endsAt"]
+    if moment.get("promptImageKey"):
+        body["promptImageKey"] = moment["promptImageKey"]
+    if moment.get("promptVideoUrl"):
+        body["promptVideoUrl"] = moment["promptVideoUrl"]
+    for key in (
+        "topicId",
+        "topicKey",
+        "topicName",
+        "conceptKey",
+        "contentConceptId",
+        "generationBatchId",
+        "sourceReference",
+        "qualityScore",
+        "contentClass",
+        "briefId",
+        "verificationStatus",
+        "explanation",
+        "evidence",
+    ):
+        if moment.get(key) is not None:
+            body[key] = moment[key]
+    return body
+
+
+def stage_moment(
+    *,
+    api_url: str,
+    headers: dict[str, str],
+    category_id: str,
+    moment: dict[str, Any],
+    starts: datetime,
+    dry_run: bool,
+) -> str | None:
+    """Create a draft candidate. Targeted publication promotes drafts only after every pool is complete."""
+    prompt = str(moment["prompt"]).strip()
+    if dry_run:
+        print(f"[dry-run] stage {moment['categorySlug']}: {prompt[:70]}")
+        return "dry-run"
+    try:
+        created = req(
+            "POST",
+            f"{api_url}/v1/admin/moments",
+            headers=headers,
+            body=moment_create_body(moment, category_id=category_id, starts=starts),
+        )
+        mid = created.get("id")
+        if not mid or created.get("status") != "draft":
+            raise RuntimeError(f"Moment create did not acknowledge a draft: {created}")
+        print(f"STAGED {moment['categorySlug']}: {prompt[:60]}")
+        return str(mid)
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL stage {moment['categorySlug']}: {prompt[:50]} -> {exc}")
+        return None
+
+
+def rollback_promoted(
+    staged: list[dict[str, Any]],
+    *,
+    api_url: str,
+    headers: dict[str, str],
+) -> None:
+    """Undo this run's promotion without touching previously live cards."""
+    for row in staged:
+        mid = str(row.get("_stagedId") or "")
+        status = str(row.get("_stagedStatus") or "")
+        if not mid or status not in {"live", "ready"}:
+            continue
+        target = "closed" if status == "live" else "draft"
+        try:
+            transition_moment(api_url=api_url, headers=headers, mid=mid, status=target)
+            row["_stagedStatus"] = target
+            print(f"ROLLBACK {mid} -> {target}", flush=True)
+        except Exception as exc:  # noqa: BLE001
+            print(f"WARN rollback failed {mid}: {exc}", flush=True)
+
+
+def promote_staged(
+    staged: list[dict[str, Any]],
+    *,
+    api_url: str,
+    headers: dict[str, str],
+    dry_run: bool,
+) -> list[dict[str, Any]]:
+    """Publish staged cards only after the targeted run is complete."""
+    if dry_run:
+        for row in staged:
+            print(f"[dry-run] {row['categorySlug']}: {str(row.get('prompt') or '')[:70]}")
+        return list(staged)
+    promoted: list[dict[str, Any]] = []
+    try:
+        for row in staged:
+            mid = str(row.get("_stagedId") or "")
+            if not mid:
+                raise RuntimeError("Staged card is missing an id")
+            status = str(row.get("_stagedStatus") or "draft")
+            if status == "live":
+                promoted.append(row)
+                continue
+            if status == "closed":
+                transition_moment(api_url=api_url, headers=headers, mid=mid, status="ready")
+                row["_stagedStatus"] = "ready"
+                status = "ready"
+            if status == "draft":
+                transition_moment(api_url=api_url, headers=headers, mid=mid, status="ready")
+                row["_stagedStatus"] = "ready"
+                status = "ready"
+            if status != "ready":
+                raise RuntimeError(f"Moment {mid} cannot be promoted from {status}")
+            transition_moment(api_url=api_url, headers=headers, mid=mid, status="live")
+            row["_stagedStatus"] = "live"
+            promoted.append(row)
+            print(f"OK [live] {row['categorySlug']}: {str(row.get('prompt') or '')[:60]}")
+        return promoted
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL promote: {exc}", flush=True)
+        rollback_promoted(staged, api_url=api_url, headers=headers)
+        return []
+
+
+def recoverable_staged_rows(
+    history: list[dict[str, Any]],
+    targets: dict[tuple[str, str], int],
+    *,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Draft/ready generation cards, plus closed cards from a failed promotion rollback."""
+    now = now or datetime.now(UTC)
+    found: list[dict[str, Any]] = []
+    counts: Counter[tuple[str, str]] = Counter()
+    for row in history:
+        key = pool(row)
+        if key not in targets or counts[key] >= targets[key]:
+            continue
+        status = str(row.get("status") or "")
+        ends = parse_timestamp(row.get("endsAt"))
+        expired = ends is not None and ends <= now
+        generated = bool(row.get("generationBatchId"))
+        if status in {"draft", "ready"} and generated:
+            found.append(row)
+            counts[key] += 1
+            continue
+        if status == "closed" and generated and not expired:
+            found.append(row)
+            counts[key] += 1
+    return found
+
+
+def staged_match(row: dict[str, Any], moment: dict[str, Any]) -> bool:
+    return (
+        pool(row) == pool(moment)
+        and str(row.get("prompt") or "").strip().lower() == str(moment.get("prompt") or "").strip().lower()
+    )
+
+
 def _option_labels(moment: dict[str, Any]) -> list[str]:
     labels: list[str] = []
     for opt in moment.get("options") or []:
@@ -533,6 +713,7 @@ def plan_agent_batch(
     jobs: list[dict[str, Any]] | None = None,
     errors: dict[tuple[str, str], str] | None = None,
     rejections: list[dict[str, Any]] | None = None,
+    drop_sink: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Fresh EN + HI agent cards per category. Separate pools — never localize EN into HI."""
     from app.modules.content.duplicates import duplicate_reason
@@ -572,6 +753,7 @@ def plan_agent_batch(
                 insights=cat_insights,
                 freshness_hours=freshness_hours,
                 memory=memory,
+                drop_sink=drop_sink,
             )
             if lang == "en":
                 proposed = [*proposed, *event_cards(slug, now=now)]
@@ -667,21 +849,81 @@ def validate_planned_job_counts(jobs: list[dict[str, Any]], inventory: dict[str,
             raise RuntimeError(f"Invalid generation count for {key[1]}/{key[0]}: {exc}") from exc
 
 
-def fetch_rejection_history(*, api_url: str, headers: dict[str, str]) -> list[dict[str, Any]]:
+def fetch_rejection_history(
+    *,
+    api_url: str,
+    headers: dict[str, str],
+    jobs: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     """Load prior generation rejections when the admin API exposes them."""
+    queries = [f"{api_url}/v1/admin/content/rejections?limit=800"]
+    if jobs:
+        queries = [
+            (
+                f"{api_url}/v1/admin/content/rejections?limit=400"
+                f"&category={urllib.parse.quote(str(job.get('category') or ''))}"
+                f"&language={urllib.parse.quote(str(job.get('language') or ''))}"
+            )
+            for job in jobs
+        ]
+    rows: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
     try:
-        payload = req("GET", f"{api_url}/v1/admin/content/rejections?limit=800", headers=headers)
+        for url in queries:
+            payload = req("GET", url, headers=headers)
+            batch = payload.get("rejections")
+            if not isinstance(batch, list):
+                print("WARN rejection history was invalid; using publication history only", flush=True)
+                return []
+            for row in batch:
+                if not isinstance(row, dict):
+                    continue
+                key = (
+                    str(row.get("category") or ""),
+                    str(row.get("language") or ""),
+                    str(row.get("prompt") or ""),
+                )
+                if key in seen:
+                    continue
+                seen.add(key)
+                rows.append(row)
     except RuntimeError as exc:
         detail = str(exc)
         if " -> 404:" in detail or " -> 405:" in detail:
             print("WARN rejection history unavailable; using publication history only", flush=True)
             return []
         raise
-    rows = payload.get("rejections")
-    if not isinstance(rows, list):
-        print("WARN rejection history was invalid; using publication history only", flush=True)
-        return []
-    return [row for row in rows if isinstance(row, dict)]
+    return rows
+
+
+def record_feed_rejection(
+    *,
+    api_url: str,
+    headers: dict[str, str],
+    category: str,
+    language: str,
+    prompt: str,
+    stage: str,
+    reason: str,
+    run_id: str | None = None,
+    dry_run: bool = False,
+) -> None:
+    """Persist a generation or publication drop so the next run can avoid it."""
+    if dry_run or not str(prompt or "").strip():
+        return
+    body = {
+        "category": category,
+        "language": language,
+        "prompt": str(prompt)[:300],
+        "stage": stage,
+        "reason": str(reason)[:500],
+    }
+    if run_id:
+        body["generationBatchId"] = run_id
+    try:
+        req("POST", f"{api_url}/v1/admin/content/rejections", headers=headers, body=body)
+    except Exception as exc:  # noqa: BLE001 — rejection memory must not block publication
+        print(f"WARN rejection record: {exc}", flush=True)
 
 
 def claim_cms_requests(*, api_url: str, headers: dict[str, str]) -> list[dict[str, Any]]:
@@ -700,6 +942,7 @@ class RefreshOutcome:
         self.jobs: list[dict[str, Any]] = []
         self.targets: dict[tuple[str, str], int] = {}
         self.published: list[dict[str, Any]] = []
+        self.staged: list[dict[str, Any]] = []
         self.rejected: Counter[tuple[str, str]] = Counter()
         self.generation_errors: dict[tuple[str, str], str] = {}
         self.errors: list[str] = []
@@ -843,6 +1086,8 @@ def main() -> int:
             ok = retired == len(eligible)
         elif not ok:
             print("Refresh incomplete; leaving previously published feed untouched.", flush=True)
+    elif outcome.staged:
+        print("Refresh incomplete; leaving previously published feed untouched.", flush=True)
     elif outcome.previous:
         print(f"Nothing published; keeping the {len(outcome.previous)} prior moments.")
     if not args.dry_run:
@@ -951,7 +1196,12 @@ def refresh(
         return
     if not os.environ.get("OPENAI_API_KEY", "").strip():
         raise RuntimeError("OPENAI_API_KEY is not set")
-    rejections = fetch_rejection_history(api_url=api_url, headers=headers)
+    rejections = fetch_rejection_history(
+        api_url=api_url,
+        headers=headers,
+        jobs=None if args.dry_run else outcome.jobs,
+    )
+    generation_drops: list[dict[str, Any]] = []
     agent_batch = plan_agent_batch(
         history,
         per_category=args.per_category,
@@ -961,7 +1211,22 @@ def refresh(
         jobs=None if args.dry_run else outcome.jobs,
         errors=outcome.generation_errors,
         rejections=rejections,
+        drop_sink=generation_drops,
     )
+    if not args.dry_run:
+        job_ids = {pool(job): job["runId"] for job in outcome.jobs}
+        for drop in generation_drops:
+            record_feed_rejection(
+                api_url=api_url,
+                headers=headers,
+                category=str(drop.get("category") or ""),
+                language=str(drop.get("language") or ""),
+                prompt=str(drop.get("prompt") or ""),
+                stage="generation",
+                reason=str(drop.get("reason") or "dropped"),
+                run_id=job_ids.get((str(drop.get("category") or ""), str(drop.get("language") or ""))),
+                dry_run=args.dry_run,
+            )
 
     from app.modules.content.duplicates import duplicate_reason, shared_concept
     from app.modules.content.lifecycle import policy_for
@@ -981,6 +1246,27 @@ def refresh(
     job_ids = {pool(job): job["runId"] for job in outcome.jobs}
     published: Counter[tuple[str, str]] = Counter()
     submitted: set[tuple[str, str]] = set()
+    claimed_stage_ids: set[str] = set()
+    recoverable = recoverable_staged_rows(history, outcome.targets)
+    for row in recoverable:
+        key = pool(row)
+        if published[key] >= outcome.targets.get(key, 0):
+            continue
+        staged_row = {
+            **row,
+            "prompt": row.get("prompt"),
+            "categorySlug": key[0],
+            "contentLang": key[1],
+            "_stagedId": str(row.get("id") or ""),
+            "_stagedStatus": str(row.get("status") or "draft"),
+        }
+        if not staged_row["_stagedId"]:
+            continue
+        claimed_stage_ids.add(staged_row["_stagedId"])
+        published[key] += 1
+        submitted.add((key[1], str(row.get("prompt") or "").strip().lower()))
+        outcome.staged.append(staged_row)
+        print(f"RECOVER staged {key[1]}/{key[0]}: {str(row.get('prompt') or '')[:60]}", flush=True)
     # Allow fresh media inside the requested count, rather than counting a
     # previously published trailer or adding extra cards to a full pool.
     for raw in [*trailers, *agent_batch]:
@@ -988,12 +1274,56 @@ def refresh(
         if published[key] >= outcome.targets.get(key, 0):
             continue
         moment = raw
+        reuse = next(
+            (
+                row
+                for row in history
+                if row.get("id")
+                and str(row.get("id")) not in claimed_stage_ids
+                and staged_match(row, raw)
+                and row.get("generationBatchId")
+                and (
+                    str(row.get("status") or "") in {"draft", "ready"}
+                    or (
+                        str(row.get("status") or "") == "closed"
+                        and (
+                            parse_timestamp(row.get("endsAt")) is None
+                            or parse_timestamp(row.get("endsAt")) > datetime.now(UTC)
+                        )
+                    )
+                )
+            ),
+            None,
+        )
+        if reuse:
+            claimed_stage_ids.add(str(reuse["id"]))
+            staged_row = {
+                **raw,
+                "_stagedId": str(reuse["id"]),
+                "_stagedStatus": str(reuse.get("status") or "draft"),
+            }
+            published[key] += 1
+            submitted.add((key[1], str(raw.get("prompt") or "").strip().lower()))
+            outcome.staged.append(staged_row)
+            print(f"REUSE staged {key[1]}/{key[0]}: {str(raw.get('prompt') or '')[:60]}", flush=True)
+            continue
         reason = duplicate_reason(
             prompt=raw["prompt"], language=key[1], concept=raw.get("contentConceptId"),
             topic_id=raw.get("topicId"), history=history_prompts,
         )
         if reason:
             print(f"SKIP {reason} {key[1]}/{key[0]}: {raw['prompt'][:60]}", flush=True)
+            record_feed_rejection(
+                api_url=api_url,
+                headers=headers,
+                category=key[0],
+                language=key[1],
+                prompt=str(raw.get("prompt") or ""),
+                stage="duplicate",
+                reason=reason,
+                run_id=job_ids.get(key),
+                dry_run=args.dry_run,
+            )
             continue
         if key[0] in {"word-puzzles", "math-puzzles", "maths"}:
             from scripts.content_gen.generation_memory import superficial_variation
@@ -1103,7 +1433,7 @@ def refresh(
         if key in job_ids:
             moment["generationBatchId"] = job_ids[key]
         cat_id = by_slug[moment["categorySlug"]]
-        ok = publish_moment(
+        staged_id = stage_moment(
             api_url=api_url,
             headers=headers,
             category_id=cat_id,
@@ -1111,13 +1441,37 @@ def refresh(
             starts=starts,
             dry_run=args.dry_run,
         )
-        if ok:
+        if staged_id:
             submitted.add(submit_key)
             published[key] += 1
-            outcome.published.append(moment)
+            outcome.staged.append({**moment, "_stagedId": staged_id, "_stagedStatus": "draft"})
             history_prompts.append(published_prompt(moment))
         else:
             outcome.rejected[key] += 1
+
+    complete = (
+        bool(outcome.targets)
+        and not outcome.errors
+        and not outcome.generation_errors
+        and not outcome.rejected
+        and all(published[key] >= target for key, target in outcome.targets.items())
+    )
+    if not complete:
+        print(
+            f"Staged {len(outcome.staged)} candidates; not promoting until every targeted pool is complete.",
+            flush=True,
+        )
+        return
+    outcome.published = promote_staged(
+        outcome.staged,
+        api_url=api_url,
+        headers=headers,
+        dry_run=args.dry_run,
+    )
+    if len(outcome.published) != len(outcome.staged):
+        for row in outcome.staged:
+            outcome.rejected[pool(row)] += 1
+        print("Promotion did not publish every staged card; live feed was not left with a partial set.", flush=True)
 
 
 def parse_timestamp(value: Any) -> datetime | None:

@@ -289,6 +289,9 @@ def _category_rules(slug: str) -> list[str]:
         "mythology": [
             "Respect religious beliefs and regional versions. Never insult.",
             "Cover both Mahabharat and Ramayana angles across batches.",
+            "Most mythology cards must be trivia or quiz about episodes, names, festivals, and symbols.",
+            "Opinion polls are a minority. Do not fill the batch with 'Did X do the right thing?' moral polls.",
+            "Do not repeat Sita's trial, Sita's exile, Ravana hero/villain, or Duryodhana ambition debates.",
         ],
         "tv-serials": [
             "Plot twists, character debates, nostalgia — Indian TV serials only.",
@@ -435,11 +438,11 @@ def build_format_mix(slug: str, need: int) -> dict[str, int]:
     weights: dict[str, float] = {}
     for fmt in allowed:
         if fmt in KNOWLEDGE_FORMATS:
-            weights[fmt] = 1.2
+            weights[fmt] = 1.6 if key == "mythology" else 1.2
         elif fmt == FORMAT_THIS_OR_THAT:
-            weights[fmt] = 0.9
+            weights[fmt] = 0.4 if key == "mythology" else 0.9
         else:
-            weights[fmt] = 1.0
+            weights[fmt] = 0.5 if key == "mythology" else 1.0
     total_w = sum(weights.values()) or 1.0
     raw = {fmt: need * (weights[fmt] / total_w) for fmt in allowed}
     targets = {fmt: max(1, int(round(raw[fmt]))) for fmt in allowed}
@@ -472,6 +475,10 @@ def build_shared_system_rules(
         )
         if poll_target == 0:
             mix_rule += " Opinion polls / this_or_that are NOT allowed for this category."
+        elif poll_target <= max(1, (quiz_target + poll_target) // 4):
+            mix_rule += (
+                " Opinion polls are a minority. Most cards must be trivia or quiz with a knowable answer."
+            )
     else:
         mix_rule = (
             f"MIX (soft target): about {quiz_target} knowledge cards and {poll_target} opinion cards. "
@@ -499,9 +506,11 @@ def build_shared_system_rules(
         "MOBILE READABILITY (critical): prompt max ~90 characters / ~18 words. Option labels max ~36 characters.",
         "Write a complete readable question — never cryptic stubs like 'Heat level. You…' or 'Movement today is…'.",
         "Avoid long dictionary definitions ('X is a…' with a paragraph). Keep quizzes punchy and scannable.",
-        "trivia/quiz: exactly one correct option and exactly 4 options. poll/this_or_that: isCorrect false on every option.",
+        "trivia/quiz: exactly one correct option and exactly 4 options, and type must be pulse. "
+        "Never return a 2-option or 3-option quiz.",
+        "poll/this_or_that: isCorrect false on every option.",
         "Incorrect quiz/trivia options must be plausible — no absurd distractors, no 'All/None of the above'.",
-        "Two options use type predict. Three or four use type pulse.",
+        "Polls and this_or_that with two options use type predict. Three or four opinion options use type pulse.",
         "Do not use gambling words.",
     ]
 
@@ -591,7 +600,9 @@ def build_hindi_purity_rules() -> list[str]:
         "No bilingual fields ('Excited! / एक्साइटेड'). No promptHi, labelHi, or optionsHi.",
         "Never use Arabic/Urdu script (ا ب پ …). Names like Real Madrid must be fully Devanagari "
         "(रियल मैड्रिड), never mixed scripts like रियल مدريد.",
-        "Short Latin brands/acronyms inside Hindi (IPL, OTT, DRS, Maggi) are OK; long English leftovers are not.",
+        "A short Latin acronym may appear inside a Devanagari label, but a Latin-only option such as "
+        "'42', 'BTS', or 'Cumin' is invalid. Write '४२', 'बीटीएस', or 'जीरा'.",
+        "Numeric answers must use Devanagari digits or a Hindi unit/word ('९०', '९० डिग्री'), never bare Latin digits.",
         "Invent ORIGINAL Hindi cards — do not translate or mirror English sibling prompts.",
     ]
 
@@ -599,6 +610,9 @@ def build_hindi_purity_rules() -> list[str]:
 def build_output_contract(need: int) -> list[str]:
     return [
         "Output schema per candidate: format, category, questionType, type, prompt, options[{label,isCorrect}], briefId, evidence[{source, excerpt}].",
+        "Quiz/trivia example: {\"format\":\"quiz\",\"type\":\"pulse\",\"options\":["
+        "{\"label\":\"A\",\"isCorrect\":true},{\"label\":\"B\",\"isCorrect\":false},"
+        "{\"label\":\"C\",\"isCorrect\":false},{\"label\":\"D\",\"isCorrect\":false}]}.",
         "For factual cards, evidence must cite a reliable page and quote the passage that states the marked answer. Do not invent sources.",
         "Follow categoryProfile: its topic clusters, quality standards, strong examples, and repetition controls.",
         "Do NOT include promptHi, labelHi, or optionsHi — they are forbidden in this stage.",
@@ -616,7 +630,7 @@ def _resolved_memory(
     from scripts.content_gen.generation_memory import memory_from_prompts
 
     resolved = memory or memory_from_prompts(slug, language, list(avoid_prompts or []))
-    avoid = list(resolved.get("avoidPrompts") or avoid_prompts or [])[:120]
+    avoid = list(resolved.get("avoidPrompts") or avoid_prompts or [])
     return resolved, avoid
 
 
@@ -642,7 +656,7 @@ def _messages(
     tax = taxonomy_payload(slug)
     # LLM text formats only in preferFormats (FTD via pack).
     text_formats = [f for f in tax["allowedFormats"] if f in TEXT_FORMATS]
-    from scripts.content_gen.generation_memory import memory_rules, style_examples
+    from scripts.content_gen.generation_memory import memory_for_model, memory_rules, style_examples
 
     resolved_memory, avoid = _resolved_memory(slug, "en", avoid_prompts, memory)
     styled = style_examples(slug, "en")
@@ -696,12 +710,12 @@ def _messages(
             {k: v for k, v in t.items() if k != "brief"} for t in trends
         ],
         "briefs": briefs,
-        "avoidPrompts": avoid,
+        "avoidPrompts": avoid[:120],
         "avoidNames": sorted(
             {n for prompt in avoid for n in proper_names(str(prompt))}
         )[:40],
         "engagementInsights": insights or {},
-        "generationMemory": resolved_memory,
+        "generationMemory": memory_for_model(resolved_memory),
         "categoryProfile": __import__("scripts.content_gen.category_profiles", fromlist=["profile_for"]).profile_for(slug, "en"),
         "voiceExamples": {
             "englishGood": (
@@ -777,7 +791,7 @@ def _messages_hi(
     trends = merge_verified_trends(slug, briefs, manual_rows=manual_trends, now=now)
     tax = taxonomy_payload(slug)
     text_formats = [f for f in tax["allowedFormats"] if f in TEXT_FORMATS]
-    from scripts.content_gen.generation_memory import memory_rules, style_examples
+    from scripts.content_gen.generation_memory import memory_for_model, memory_rules, style_examples
 
     resolved_memory, avoid = _resolved_memory(slug, "hi", avoid_prompts, memory)
     styled = style_examples(slug, "hi")
@@ -795,13 +809,17 @@ def _messages_hi(
     shared.append("Only use allowedFormats and typesByFormat from this payload.")
     if quiz_only:
         shared.append(
-            "QUIZ ONLY — solvable puzzles with one correct answer. Never invent polls or preference questions."
+            "QUIZ ONLY — solvable puzzles with one correct answer and exactly 4 Devanagari options. "
+            "Never invent polls or preference questions."
         )
     hi_output = [
         "Output schema per candidate: format, category, questionType, type, prompt, options[{label,isCorrect}], briefId, evidence[{source, excerpt}].",
+        "Quiz/trivia example: {\"format\":\"quiz\",\"type\":\"pulse\",\"options\":["
+        "{\"label\":\"पहला\",\"isCorrect\":true},{\"label\":\"दूसरा\",\"isCorrect\":false},"
+        "{\"label\":\"तीसरा\",\"isCorrect\":false},{\"label\":\"चौथा\",\"isCorrect\":false}]}.",
         "For factual cards, evidence must cite a reliable page and quote the passage that states the marked answer. Do not invent sources.",
         "Follow categoryProfile: its topic clusters, quality standards, strong examples, and repetition controls.",
-        "prompt and options[].label are Devanagari Hindi. Do NOT include promptHi, labelHi, or optionsHi.",
+        "prompt and every options[].label must contain Devanagari Hindi. Do NOT include promptHi, labelHi, or optionsHi.",
         f"Aim for about {need} strong candidates. Quality over quantity — return fewer rather than pad with weak cards.",
         "Pass an internal swipe-feed check before including a card: clear in ~3s, reason to tap, specific not generic.",
     ]
@@ -861,12 +879,12 @@ def _messages_hi(
         ),
         "verifiedTrends": [{k: v for k, v in t.items() if k != "brief"} for t in trends],
         "briefs": briefs,
-        "avoidPrompts": avoid,
+        "avoidPrompts": avoid[:120],
         "avoidNames": sorted(
             {n for prompt in avoid for n in proper_names(str(prompt))}
         )[:40],
         "engagementInsights": insights or {},
-        "generationMemory": resolved_memory,
+        "generationMemory": memory_for_model(resolved_memory),
         "voiceExamples": {
             "hindiGood": (
                 styled
@@ -1147,6 +1165,9 @@ def mix_targets_for(slug: str, need: int, format_targets: dict[str, int]) -> tup
     if opinion_n and not knowledge_n:
         return 0, max(1, opinion_n)
     if knowledge_n and opinion_n:
+        if normalize_slug(slug) == "mythology":
+            poll_cap = max(1, need // 4)
+            return max(1, need - poll_cap), poll_cap
         return max(1, knowledge_n), max(1, opinion_n)
     quiz_target = max(1, round(need * 0.6))
     return quiz_target, max(1, need - quiz_target)
@@ -1292,6 +1313,19 @@ def score_candidate(
     return score
 
 
+def _cap_opinion_cards(cards: list[Card], need: int, slug: str | None) -> list[Card]:
+    """Keep mythology (and other mixed pools) from being filled by opinion polls."""
+    if not slug or is_quiz_only_category(slug):
+        return list(cards)
+    if normalize_slug(slug) != "mythology":
+        return list(cards)
+    knowledge = [card for card in cards if card.format in KNOWLEDGE_FORMATS]
+    opinion = [card for card in cards if card.format in OPINION_FORMATS]
+    other = [card for card in cards if card.format not in KNOWLEDGE_FORMATS | OPINION_FORMATS]
+    poll_cap = max(1, need // 4) if knowledge else 1
+    return [*knowledge, *opinion[:poll_cap], *other]
+
+
 def rank_and_diversify(
     cards: list[Card],
     need: int,
@@ -1300,6 +1334,7 @@ def rank_and_diversify(
     slug: str | None = None,
 ) -> list[Card]:
     """Prefer strong cards while filling each allowed format and varying types."""
+    cards = _cap_opinion_cards(cards, need, slug)
     if len(cards) <= need:
         return list(cards)
     format_targets = build_format_mix(slug, need) if slug else {}
@@ -1365,6 +1400,7 @@ def validate_candidates(
     avoid_prompts: list[str] | None = None,
     verified_trends: list[dict[str, Any]] | None = None,
     content_lang: str = "en",
+    history_prompts: list[str] | None = None,
 ) -> tuple[list[Card], list[str]]:
     """Keep candidates that match the catalog. Drop the rest with a short reason.
 
@@ -1393,10 +1429,21 @@ def validate_candidates(
     kept_prompts: list[str] = []
     used_names: set[str] = set()
     avoid = [str(p).strip() for p in (avoid_prompts or []) if str(p).strip()]
+    history = [str(p).strip() for p in (history_prompts or []) if str(p).strip()]
+    local_avoid = []
+    seen_avoid: set[str] = set()
+    for prev in [*avoid, *history]:
+        key = prev.lower()
+        if key in seen_avoid:
+            continue
+        seen_avoid.add(key)
+        local_avoid.append(prev)
     avoid_names: set[str] = set()
-    for prev in avoid:
+    for prev in local_avoid:
         avoid_names |= proper_names(prev)
     pattern_counts: dict[str, int] = {}
+    from scripts.content_gen.generation_memory import copied_style_example, superficial_variation
+
     for index, item in enumerate(raw.get("candidates") or []):
         if not isinstance(item, dict):
             dropped.append(f"{index}:shape")
@@ -1415,6 +1462,22 @@ def validate_candidates(
             dropped.append(f"{index}:arabic-script")
             continue
         if lang == "hi":
+            cleaned["prompt"] = repair_hindi_numeric_script(raw_prompt)
+            repaired_options = []
+            for opt in cleaned.get("options") or []:
+                if not isinstance(opt, dict):
+                    continue
+                repaired = dict(opt)
+                repaired["label"] = repair_hindi_numeric_script(str(opt.get("label") or ""))
+                repaired_options.append(repaired)
+            if repaired_options:
+                cleaned["options"] = repaired_options
+            raw_prompt = str(cleaned.get("prompt") or "")
+            raw_labels = [
+                str(opt.get("label") or "")
+                for opt in (cleaned.get("options") or [])
+                if isinstance(opt, dict)
+            ]
             if not has_devanagari(raw_prompt) or any(
                 not has_devanagari(label) for label in raw_labels
             ):
@@ -1469,8 +1532,14 @@ def validate_candidates(
         if any(near_duplicate_prompt(prompt, prev) for prev in kept_prompts):
             dropped.append(f"{index}:near-duplicate")
             continue
-        if any(near_duplicate_prompt(prompt, prev) for prev in avoid):
+        if any(near_duplicate_prompt(prompt, prev) for prev in local_avoid):
             dropped.append(f"{index}:avoid-near-duplicate")
+            continue
+        if copied_style_example(prompt, slug, lang):
+            dropped.append(f"{index}:copied-example")
+            continue
+        if is_quiz_only_category(slug) and superficial_variation(prompt, local_avoid):
+            dropped.append(f"{index}:superficial-variation")
             continue
         names = proper_names(prompt)
         # One focused star/name per batch; also skip names already hammered in avoidPrompts.
@@ -1613,23 +1682,50 @@ def _candidate_content_type(item: dict[str, Any]) -> str:
     return raw
 
 
+_ASCII_TO_DEVANAGARI_DIGITS = str.maketrans("0123456789", "०१२३४५६७८९")
+_NUMERIC_SCRIPT_RE = re.compile(r"^[\d\s.,:%+\-−×xX/=₹$€£()]+$")
+
+
+def repair_hindi_numeric_script(text: str) -> str:
+    """Turn a Latin-digit-only Hindi answer into Devanagari digits. Leave words untouched."""
+    raw = (text or "").strip()
+    if not raw or has_devanagari(raw):
+        return raw
+    if _NUMERIC_SCRIPT_RE.match(raw) and any(ch.isdigit() for ch in raw):
+        return raw.translate(_ASCII_TO_DEVANAGARI_DIGITS)
+    return raw
+
+
 def _normalize_candidate_options(item: dict[str, Any]) -> dict[str, Any]:
     """Accept sheet-style polls: question + string options → prompt + [{label, isCorrect}]."""
     out = dict(item)
     if not str(out.get("prompt") or "").strip() and out.get("question"):
         out["prompt"] = str(out["question"]).strip()
-    options = out.get("options")
+    options = out.get("options") or out.get("choices") or out.get("answers")
     if not isinstance(options, list) or not options:
         return out
+    mapped: list[dict[str, Any]] = []
     if all(isinstance(opt, dict) for opt in options):
+        for opt in options:
+            label = str(opt.get("label") or opt.get("text") or opt.get("value") or "").strip()
+            mapped.append(
+                {
+                    **opt,
+                    "label": label,
+                    "isCorrect": bool(opt.get("isCorrect", opt.get("correct", False))),
+                }
+            )
+    elif all(isinstance(opt, str) for opt in options):
+        mapped = [{"label": opt.strip(), "isCorrect": False} for opt in options if str(opt).strip()]
+        if not str(out.get("format") or "").strip():
+            out["format"] = FORMAT_POLL
+    else:
         return out
-    if not all(isinstance(opt, str) for opt in options):
-        return out
-    mapped = [{"label": opt.strip(), "isCorrect": False} for opt in options if str(opt).strip()]
     out["options"] = mapped
-    if not str(out.get("format") or "").strip():
-        out["format"] = FORMAT_POLL
-    if not str(out.get("type") or "").strip():
+    fmt = str(out.get("format") or out.get("contentFormat") or "").strip().lower()
+    if fmt in {"quiz", "trivia"} and len(mapped) == 4:
+        out["type"] = "pulse"
+    elif not str(out.get("type") or "").strip():
         out["type"] = "predict" if len(mapped) == 2 else "pulse"
     return out
 
@@ -1727,6 +1823,10 @@ def _reject(
                 return issues[0]
             # Freeform taxonomy types are allowed without bank copy.
             if question_type in TREND_QUIZ_TYPES or question_type not in _evergreen_types(key, FORMAT_QUIZ):
+                return None
+            # Quiz-only Hindi pools use the same taxonomy types as the English bank.
+            # Original Hindi cards must not be rejected just because those type names match.
+            if lang == "hi" and question_type in set(types_for(key, fmt)):
                 return None
         if lang == "hi":
             return "hindi-bank-forbidden"
@@ -1958,6 +2058,7 @@ def agent_candidates(
     insights: dict[str, Any] | None = None,
     freshness_hours: int = DEFAULT_FRESHNESS_HOURS,
     memory: dict[str, Any] | None = None,
+    drop_sink: list[dict[str, Any]] | None = None,
 ) -> list[Card]:
     """Ask OpenAI for English cards for one category. Raises MissingOpenAIKey when the key is absent.
 
@@ -1973,6 +2074,7 @@ def agent_candidates(
         insights=insights,
         freshness_hours=freshness_hours,
         memory=memory,
+        drop_sink=drop_sink,
     )
 
 
@@ -1985,6 +2087,7 @@ def agent_candidates_hi(
     insights: dict[str, Any] | None = None,
     freshness_hours: int = DEFAULT_FRESHNESS_HOURS,
     memory: dict[str, Any] | None = None,
+    drop_sink: list[dict[str, Any]] | None = None,
 ) -> list[Card]:
     """Ask OpenAI for original Hindi cards for one category.
 
@@ -2000,6 +2103,7 @@ def agent_candidates_hi(
         insights=insights,
         freshness_hours=freshness_hours,
         memory=memory,
+        drop_sink=drop_sink,
     )
 
 
@@ -2013,12 +2117,46 @@ def _agent_candidates_for_lang(
     insights: dict[str, Any] | None = None,
     freshness_hours: int = DEFAULT_FRESHNESS_HOURS,
     memory: dict[str, Any] | None = None,
+    drop_sink: list[dict[str, Any]] | None = None,
 ) -> list[Card]:
     rows = briefs_for(slug, briefs, now=datetime.now(UTC))
     request = max(need, int(need * 2.0))
     lang = "hi" if content_lang == "hi" else "en"
     resolved_memory, avoid = _resolved_memory(slug, lang, avoid_prompts, memory)
     verified = merge_verified_trends(slug, rows)
+    pool_history = [
+        str(prompt).strip()
+        for prompt in (resolved_memory.get("poolHistory") or avoid)
+        if str(prompt).strip()
+    ]
+    rejected_history = [
+        str(prompt).strip()
+        for prompt in (resolved_memory.get("rejectedPrompts") or [])
+        if str(prompt).strip()
+    ]
+
+    def _record_drops(raw: dict[str, Any], drop: list[str]) -> None:
+        if drop_sink is None:
+            return
+        candidates = raw.get("candidates") if isinstance(raw, dict) else None
+        for entry in drop:
+            prompt = ""
+            reason = entry
+            if isinstance(candidates, list) and ":" in entry and entry.split(":", 1)[0].isdigit():
+                index_text, reason = entry.split(":", 1)
+                index = int(index_text)
+                if 0 <= index < len(candidates) and isinstance(candidates[index], dict):
+                    prompt = str(candidates[index].get("prompt") or candidates[index].get("question") or "")
+            elif ":" in entry:
+                prompt = entry.rsplit(":", 1)[-1]
+            drop_sink.append(
+                {
+                    "category": slug,
+                    "language": lang,
+                    "prompt": prompt,
+                    "reason": reason,
+                }
+            )
 
     def _one_pass(extra_avoid: list[str], count: int) -> tuple[list[Card], list[str]]:
         pass_memory = dict(resolved_memory)
@@ -2043,6 +2181,7 @@ def _agent_candidates_for_lang(
             avoid_prompts=extra_avoid,
             verified_trends=verified,
             content_lang=lang,
+            history_prompts=[*pool_history, *rejected_history],
         )
         batch, fact_drop = verify_quiz_facts(batch)
         if any(reason.startswith("verify-error:") for reason in fact_drop):
@@ -2050,6 +2189,7 @@ def _agent_candidates_for_lang(
         if fact_drop:
             drop.extend(fact_drop)
             print(f"FACT-GATE {lang}/{slug}: dropped {len(fact_drop)} unverified quiz(es)")
+        _record_drops(raw, drop)
         return batch, drop
 
     cards, dropped = _one_pass(avoid, request)

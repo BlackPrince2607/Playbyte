@@ -151,6 +151,8 @@ def test_failed_pools_receive_publication_and_rejection_memory() -> None:
         assert "PLEAP" not in " ".join(examples)
         assert "C_FF__" not in " ".join(examples)
         assert "Half of 100" not in " ".join(examples)
+        assert "NUCIM" not in " ".join(examples)
+        assert "poolHistory" not in payload["generationMemory"]
         if HISTORY[(slug, language)]:
             assert payload["avoidPrompts"]
             assert HISTORY[(slug, language)][0] in payload["avoidPrompts"]

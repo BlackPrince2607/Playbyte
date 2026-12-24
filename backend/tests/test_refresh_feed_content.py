@@ -67,6 +67,8 @@ class API:
             return {"moments": self.history}
         if method == "GET" and path.endswith("/content/rejections"):
             return {"rejections": [], "count": 0}
+        if method == "POST" and path.endswith("/content/rejections"):
+            return {"ok": True}
         if path.endswith("/moments/insights"):
             return {}
         if path.endswith("/requests/claim"):
@@ -127,7 +129,7 @@ class API:
                 self.fail_create_once = False
                 raise RuntimeError("publication timed out")
             self.created.append(body)
-            return {"id": f"new-{len(self.created)}", "status": "draft"}
+            return {"id": f"new-{self.create_attempts}", "status": "draft"}
         if path.endswith("/transition"):
             assert body
             mid = path.split("/")[-2]
@@ -183,12 +185,20 @@ def test_partial_transition_fails_job_and_keeps_prior_feed(api: API, monkeypatch
     ])
     assert refresh.main() == 1
     result = api.payload("/job-en/finish")
-    assert (result["status"], result["published"], result["rejected"]) == ("partial", 1, 1)
+    assert (result["status"], result["published"]) == ("failed", 0)
+    assert result["rejected"] >= 1
     assert api.payload("/request/finish")["status"] == "failed"
+    assert api.transitioned("new-1") == ["ready", "live", "closed"]
+    assert api.transitioned("new-2") == ["ready", "live", "draft"]
     assert api.transitioned("expired") == api.transitioned("working") == []
+    assert "live" not in {
+        body["status"]
+        for method, path, body in api.calls
+        if method == "POST" and path.endswith("/transition") and body and path.split("/")[-2] in {"working", "expired"}
+    }
 
 
-@pytest.mark.parametrize("count,rows,status", [(2, [poll(EN)], "partial"), (1, [], "failed")])
+@pytest.mark.parametrize("count,rows,status", [(2, [poll(EN)], "failed"), (1, [], "failed")])
 def test_generation_shortfalls_cannot_be_green(
     api: API, monkeypatch: pytest.MonkeyPatch, count: int, rows: list[dict], status: str
 ) -> None:
@@ -197,6 +207,10 @@ def test_generation_shortfalls_cannot_be_green(
     assert refresh.main() == 1
     assert api.payload("/job-en/finish")["status"] == status
     assert api.transitioned("expired") == []
+    assert api.transitioned("working") == []
+    if rows:
+        assert api.created
+        assert api.transitioned("new-1") == []
 
 
 def test_plan_failure_has_no_full_catalog_fallback(api: API, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -633,6 +647,81 @@ def test_targeted_dispatch_requires_allowlist_capable_api(
 def test_unfiltered_dispatch_still_claims_planner_jobs_without_an_allowlist(api: API) -> None:
     assert refresh.main() == 0
     assert api.payload("/generation-plan") == {"maxCalls": 3}
+
+
+def test_incomplete_targeted_run_stages_and_publishes_nothing(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.jobs = [job(count=2), job("hi", count=1)]
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [poll(EN)])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [str(SCRIPT), "--api-url", "https://local-test.invalid", "--pools", "indian-foods:en,indian-foods:hi"],
+    )
+    assert refresh.main() == 1
+    assert len(api.created) == 1
+    assert api.transitioned("new-1") == []
+    assert api.transitioned("working") == []
+    assert api.transitioned("expired") == []
+    assert api.payload("/job-en/finish")["published"] == 0
+    assert api.payload("/job-hi/finish")["published"] == 0
+
+
+def test_retry_reuses_staged_drafts_without_duplicating_them(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    second = "Where would you cook a street snack in a power cut?"
+    api.jobs = [job(count=2)]
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [poll(EN)])
+    assert refresh.main() == 1
+    assert len(api.created) == 1
+    assert api.transitioned("new-1") == []
+    api.history.append({
+        "id": "new-1",
+        "status": "draft",
+        "generationBatchId": "job-en",
+        **api.created[0],
+    })
+    api.calls.clear()
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [poll(EN), poll(second)])
+    assert refresh.main() == 0
+    assert [row["prompt"] for row in api.created] == [EN, second]
+    assert api.transitioned("new-1") == ["ready", "live"]
+    assert api.transitioned("new-2") == ["ready", "live"]
+    assert api.transitioned("working") == []
+
+
+def test_failed_promotion_rolls_back_and_retry_republishes_closed_cards(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.fail_live = "new-1"
+    assert refresh.main() == 1
+    assert api.transitioned("new-1") == ["ready", "live", "draft"]
+    assert api.transitioned("working") == []
+    api.history.append({
+        "id": "new-1",
+        "status": "closed",
+        "generationBatchId": "job-en",
+        **api.created[0],
+    })
+    api.fail_live = None
+    api.calls.clear()
+    assert refresh.main() == 0
+    assert len(api.created) == 1
+    assert api.transitioned("new-1") == ["ready", "live"]
+    assert api.transitioned("expired") == ["closed", "retired"]
+
+
+def test_cms_drafts_without_a_generation_batch_are_not_promoted(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.history.append({"id": "cms-draft", "status": "draft", **poll(EN)})
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [poll(EN)])
+    assert refresh.main() == 1
+    assert api.created == []
+    assert api.transitioned("cms-draft") == []
+    assert api.transitioned("working") == []
 
 
 def test_bad_trailer_host_or_id_is_not_playable() -> None:
