@@ -261,8 +261,33 @@ LEFT JOIN content_topics t ON t.id = m.topic_id
 """
 
 
+_MOMENT_CACHE: list[dict[str, Any]] | None = None
+_MOMENT_FINGERPRINT: tuple[Any, Any] | None = None
+MOMENT_HISTORY_LOADS = 0
+
+
+def reset_moment_cache() -> None:
+    global _MOMENT_CACHE, _MOMENT_FINGERPRINT, MOMENT_HISTORY_LOADS
+    _MOMENT_CACHE = None
+    _MOMENT_FINGERPRINT = None
+    MOMENT_HISTORY_LOADS = 0
+
+
 async def load_moments(session: AsyncSession) -> list[dict[str, Any]]:
-    return await rows(session, MOMENT_SELECT + " ORDER BY m.created_at DESC LIMIT 100000")
+    """Projected moment history for CMS analytics and library views."""
+    global _MOMENT_CACHE, _MOMENT_FINGERPRINT, MOMENT_HISTORY_LOADS
+    fingerprint_rows = await rows(
+        session,
+        "SELECT COUNT(*) AS n, MAX(updated_at) AS updated_at FROM moments",
+    )
+    fingerprint = (fingerprint_rows[0]["n"], fingerprint_rows[0]["updated_at"]) if fingerprint_rows else (0, None)
+    if _MOMENT_CACHE is not None and _MOMENT_FINGERPRINT == fingerprint:
+        return list(_MOMENT_CACHE)
+    MOMENT_HISTORY_LOADS += 1
+    loaded = await rows(session, MOMENT_SELECT + " ORDER BY m.created_at DESC")
+    _MOMENT_CACHE = loaded
+    _MOMENT_FINGERPRINT = fingerprint
+    return list(loaded)
 
 
 async def load_options(session: AsyncSession, moment_ids: list[UUID]) -> dict[str, list[dict[str, Any]]]:

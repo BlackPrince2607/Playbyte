@@ -53,6 +53,8 @@ class API:
         self.fail_finish = False
         self.fail_plan = False
         self.fail_retire = False
+        self.fail_create_once = False
+        self.create_attempts = 0
         self.ack_game_count: int | None = None
         self.created: list[dict] = []
 
@@ -61,7 +63,7 @@ class API:
         self.calls.append((method, path, body))
         if path == "/v1/categories":
             return {"categories": [{"slug": slug, "id": slug} for slug in refresh.LIVE_CATEGORIES]}
-        if method == "GET" and path == "/v1/admin/moments":
+        if method == "GET" and path in {"/v1/admin/moments", "/v1/admin/moments/history"}:
             return {"moments": self.history}
         if path.endswith("/moments/insights"):
             return {}
@@ -92,6 +94,10 @@ class API:
             return {"upserted": len(body["items"]), "rejected": []}
         if method == "POST" and path == "/v1/admin/moments":
             assert body
+            self.create_attempts += 1
+            if self.fail_create_once:
+                self.fail_create_once = False
+                raise RuntimeError("publication timed out")
             self.created.append(body)
             return {"id": f"new-{len(self.created)}", "status": "draft"}
         if path.endswith("/transition"):
@@ -214,6 +220,27 @@ def test_retirement_retry_finishes_expired_closed_row_without_reclosing(api: API
     assert api.transitioned("expired") == ["retired"]
 
 
+def test_refresh_retry_does_not_create_duplicates(api: API) -> None:
+    assert refresh.main() == 0
+    published = api.created[0]
+    api.history.append({"id": "new-1", "status": "live", **published})
+    api.calls.clear()
+    api.created.clear()
+    assert refresh.main() == 1
+    assert api.created == []
+    assert sum(1 for method, path, _ in api.calls if method == "GET" and path.endswith("/admin/moments/history")) == 1
+
+
+def test_failed_plan_loads_history_once_and_does_not_publish(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.fail_plan = True
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: pytest.fail("Model called"))
+    assert refresh.main() == 1
+    assert api.created == []
+    assert sum(1 for method, path, _ in api.calls if method == "GET" and path.endswith("/admin/moments/history")) == 1
+
+
 def test_draft_and_retired_duplicates_are_filtered_even_with_skip_retire(
     api: API, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -227,7 +254,7 @@ def test_draft_and_retired_duplicates_are_filtered_even_with_skip_retire(
     monkeypatch.setattr(sys, "argv", [*sys.argv, "--skip-retire"])
     assert refresh.main() == 1
     assert api.created == []
-    assert sum(1 for method, path, _ in api.calls if method == "GET" and path.endswith("/admin/moments")) == 1
+    assert sum(1 for method, path, _ in api.calls if method == "GET" and path.endswith("/admin/moments/history")) == 1
 
 
 def test_similar_or_cross_category_cards_do_not_retire_working_feed() -> None:
@@ -449,6 +476,36 @@ def test_one_game_failure_does_not_stop_another_game(api: API, monkeypatch: pyte
     assert refresh.main() == 1
     assert any(path.endswith("/good/finish") for path in finished)
     assert any(path.endswith("/bad/finish") for path in finished)
+
+
+def test_failed_publication_can_retry(api: API, monkeypatch: pytest.MonkeyPatch) -> None:
+    api.fail_create_once = True
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [poll(EN)])
+    assert refresh.main() == 1
+    assert api.create_attempts == 1
+    assert api.created == []
+    api.calls.clear()
+    assert refresh.main() == 0
+    assert api.create_attempts == 2
+    assert len(api.created) == 1
+    assert api.created[0]["prompt"] == EN
+
+
+def test_successful_publication_is_not_submitted_twice(api: API, monkeypatch: pytest.MonkeyPatch) -> None:
+    api.jobs = [job(count=2)]
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [poll(EN), poll(EN)])
+    assert refresh.main() == 1
+    assert api.create_attempts == 1
+    assert len(api.created) == 1
+
+
+def test_same_run_retry_after_failed_post(api: API, monkeypatch: pytest.MonkeyPatch) -> None:
+    api.jobs = [job(count=2)]
+    api.fail_create_once = True
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [poll(EN), poll(EN)])
+    refresh.main()
+    assert api.create_attempts == 2
+    assert len(api.created) == 1
 
 
 def test_bad_trailer_host_or_id_is_not_playable() -> None:

@@ -1,5 +1,6 @@
 import re
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel, Field
@@ -14,6 +15,37 @@ from app.infrastructure.postgres.models import ContentItem, ContentItemExposure,
 from app.modules.content.freshness import game_concept_keys
 from app.modules.content.service import load_pack, pack_etag
 from app.modules.feed.exposure import actor_guest_ids
+
+_ITEM_IDENTITIES: list[Any] | None = None
+_ITEM_FINGERPRINT: tuple[int, object] | None = None
+CONTENT_IDENTITY_LOADS = 0
+
+
+def reset_content_identity_cache() -> None:
+    global _ITEM_IDENTITIES, _ITEM_FINGERPRINT, CONTENT_IDENTITY_LOADS
+    _ITEM_IDENTITIES = None
+    _ITEM_FINGERPRINT = None
+    CONTENT_IDENTITY_LOADS = 0
+
+
+async def content_item_identities(session: AsyncSession) -> list[Any]:
+    """Slim identity rows used only to expand shared game concepts."""
+    global _ITEM_IDENTITIES, _ITEM_FINGERPRINT, CONTENT_IDENTITY_LOADS
+    fingerprint_row = (
+        await session.execute(select(func.count(ContentItem.id), func.max(ContentItem.updated_at)))
+    ).one()
+    fingerprint = (int(fingerprint_row[0] or 0), fingerprint_row[1])
+    if _ITEM_IDENTITIES is not None and _ITEM_FINGERPRINT == fingerprint:
+        return list(_ITEM_IDENTITIES)
+    CONTENT_IDENTITY_LOADS += 1
+    rows = list(
+        await session.execute(
+            select(ContentItem.id, ContentItem.type, ContentItem.content_concept_id, ContentItem.answer)
+        )
+    )
+    _ITEM_IDENTITIES = rows
+    _ITEM_FINGERPRINT = fingerprint
+    return list(rows)
 
 router = APIRouter(prefix="/content", tags=["content"])
 
@@ -110,37 +142,51 @@ async def get_exposures(
         item_ids.update(ids)
         completed.update(ids)
 
-    items = list(await session.scalars(select(ContentItem)))
-    by_id = {item.id: item for item in items}
+    needed = (
+        list(
+            await session.execute(
+                select(ContentItem.id, ContentItem.type, ContentItem.content_concept_id, ContentItem.answer).where(
+                    ContentItem.id.in_(item_ids)
+                )
+            )
+        )
+        if item_ids
+        else []
+    )
+    identities = await content_item_identities(session) if item_ids else []
+    by_id = {item_id: (item_type, concept_id, answer) for item_id, item_type, concept_id, answer in needed}
+    for item_id, item_type, concept_id, answer in identities:
+        by_id.setdefault(item_id, (item_type, concept_id, answer))
     exposed_keys: set[str] = set()
     completed_keys: set[str] = set()
     concepts = {row.content_concept_id for row in rows if row.content_concept_id}
     for item_id in item_ids:
-        item = by_id.get(item_id)
-        if item is None:
+        found = by_id.get(item_id)
+        if found is None:
             continue
+        item_type, concept_id, answer = found
         keys = game_concept_keys(
-            item_id=item.id,
-            item_type=item.type,
-            concept_id=item.content_concept_id,
-            answer=item.answer,
+            item_id=item_id,
+            item_type=item_type,
+            concept_id=concept_id,
+            answer=answer,
         )
         exposed_keys |= keys
         if item_id in completed:
             completed_keys |= keys
-        if item.content_concept_id:
-            concepts.add(item.content_concept_id)
-    for item in items:
+        if concept_id:
+            concepts.add(concept_id)
+    for item_id, item_type, concept_id, answer in identities:
         keys = game_concept_keys(
-            item_id=item.id,
-            item_type=item.type,
-            concept_id=item.content_concept_id,
-            answer=item.answer,
+            item_id=item_id,
+            item_type=item_type,
+            concept_id=concept_id,
+            answer=answer,
         )
         if keys & exposed_keys:
-            item_ids.add(item.id)
+            item_ids.add(item_id)
         if keys & completed_keys:
-            completed.add(item.id)
+            completed.add(item_id)
     return {
         "itemIds": sorted(item_ids),
         "conceptIds": sorted(concepts),

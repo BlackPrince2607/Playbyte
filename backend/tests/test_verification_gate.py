@@ -391,7 +391,7 @@ def test_scheduled_workflow_and_publication_share_verification() -> None:
     assert "python -u scripts/refresh_feed_content.py" in workflow
     refresh = (ROOT / "scripts/refresh_feed_content.py").read_text(encoding="utf-8")
     assert "/v1/admin/content/generation-plan" in refresh
-    assert 'f"{api_url}/v1/admin/moments"' in refresh
+    assert 'f"{api_url}/v1/admin/moments/history"' in refresh
     assert '/transition' in refresh
     publish = refresh.split("def publish_moment", 1)[1].split("created = req", 1)[0]
     assert '"evidence"' in publish

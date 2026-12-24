@@ -226,6 +226,7 @@ async def attach_moment_metadata(
         topic = await session.get(ContentTopic, topic_id)
         if topic is not None:
             moment.ends_at = cap_card_expiry(moment.ends_at, topic.expires_at)
+    moment.updated_at = datetime.now(UTC)
     await session.flush()
 
 

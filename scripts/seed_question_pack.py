@@ -73,7 +73,7 @@ def main() -> int:
         raise SystemExit(f"Missing categories on API: {', '.join(missing)}")
 
     # Fetch existing live prompts to skip duplicates
-    existing = req("GET", f"{base}/v1/admin/moments", headers=headers)
+    existing = req("GET", f"{base}/v1/admin/moments/history?status=live", headers=headers)
     live_prompts = {
         (m.get("prompt") or "").strip()
         for m in existing.get("moments", [])

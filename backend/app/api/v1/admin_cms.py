@@ -818,6 +818,9 @@ async def edit_library_content(
 ) -> dict:
     require_editor(admin)
     if kind == "moment":
+        from app.modules.content.topics import acquire_publication_lock
+
+        await acquire_publication_lock(session)
         moment, options = await _moment_with_options(session, content_id)
         previous = _moment_snapshot(moment, options)
         tags = (await ed.load_tags(session, [moment.id])).get(str(moment.id), [])
@@ -1003,6 +1006,9 @@ async def archive_library_content(
     if not body.confirm:
         raise AppError("confirmation_required", "Confirm this archive action.", 422)
     if kind == "moment":
+        from app.modules.content.topics import acquire_publication_lock
+
+        await acquire_publication_lock(session)
         moment, options = await _moment_with_options(session, content_id)
         previous = _moment_snapshot(moment, options)
         if moment.status == "retired":
@@ -1038,6 +1044,9 @@ async def invalidate_library_content(
     if not body.confirm:
         raise AppError("confirmation_required", "Confirm this invalidation.", 422)
     if kind == "moment":
+        from app.modules.content.topics import acquire_publication_lock
+
+        await acquire_publication_lock(session)
         moment, options = await _moment_with_options(session, content_id)
         previous = _moment_snapshot(moment, options)
         topic_previous = None

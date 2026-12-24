@@ -49,8 +49,8 @@ export function MomentsManager({ view }: { view: MomentsView }) {
   const canEdit = Boolean(session?.permissions.edit);
   const tab = view;
   const [loaded, setLoaded] = useState(false);
-  const [visible, setVisible] = useState(MOMENT_PAGE);
   const [momentQuery, setMomentQuery] = useState("");
+  const [momentTotal, setMomentTotal] = useState(0);
   const [moments, setMoments] = useState<MomentRow[]>([]);
   const [windows, setWindows] = useState<WindowRow[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
@@ -72,9 +72,21 @@ export function MomentsManager({ view }: { view: MomentsView }) {
   const [winStart, setWinStart] = useState("");
   const [winEnd, setWinEnd] = useState("");
 
-  const refresh = useCallback(async () => {
-    const [m, w, r, cats, tags] = await Promise.all([
-      api("/v1/admin/moments"),
+  const loadMoments = useCallback(async (query: string, offset: number, append: boolean) => {
+    const params = new URLSearchParams({
+      limit: String(MOMENT_PAGE),
+      offset: String(offset),
+    });
+    if (query.trim()) params.set("q", query.trim());
+    const page = await api(`/v1/admin/moments?${params.toString()}`);
+    setMoments((current) => (append ? [...current, ...(page.moments ?? [])] : page.moments ?? []));
+    setMomentTotal(typeof page.total === "number" ? page.total : (page.moments ?? []).length);
+    return page;
+  }, []);
+
+  const refresh = useCallback(async (query = momentQuery) => {
+    const [, w, r, cats, tags] = await Promise.all([
+      loadMoments(query, 0, false),
       api("/v1/admin/windows"),
       api("/v1/admin/reports"),
       fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/v1/categories`).then((res) =>
@@ -84,14 +96,13 @@ export function MomentsManager({ view }: { view: MomentsView }) {
         res.json(),
       ),
     ]);
-    setMoments(m.moments);
     setWindows(w.windows);
     setReports(r.reports);
     setCategories(cats.categories ?? []);
     setContentTags(tags.tags ?? []);
     if (!categoryId && cats.categories?.[0]) setCategoryId(cats.categories[0].id);
     setLoaded(true);
-  }, [categoryId]);
+  }, [categoryId, loadMoments, momentQuery]);
 
   useEffect(() => {
     refresh().catch((err) => {
@@ -165,9 +176,7 @@ export function MomentsManager({ view }: { view: MomentsView }) {
   const inputCls =
     "w-full rounded-xl border border-line bg-card-alt px-3 py-2.5 text-sm outline-none focus:border-pink";
 
-  const filteredMoments = moments.filter((moment) =>
-    moment.prompt.toLowerCase().includes(momentQuery.trim().toLowerCase()),
-  );
+  const filteredMoments = moments;
 
   return (
     <div className="space-y-6">
@@ -269,20 +278,23 @@ export function MomentsManager({ view }: { view: MomentsView }) {
 
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-display text-lg font-bold">Moments ({filteredMoments.length})</h2>
+                <h2 className="font-display text-lg font-bold">Moments ({momentTotal})</h2>
                 <input
                   className={inputCls + " max-w-xs"}
                   placeholder="Search moments"
                   value={momentQuery}
                   onChange={(event) => {
-                    setMomentQuery(event.target.value);
-                    setVisible(MOMENT_PAGE);
+                    const next = event.target.value;
+                    setMomentQuery(next);
+                    void refresh(next).catch((err) => {
+                      setError(err instanceof Error ? err.message : "Could not load moments");
+                    });
                   }}
                   aria-label="Search moments"
                 />
               </div>
               {!filteredMoments.length ? <Empty title="No moments match" /> : null}
-              {filteredMoments.slice(0, visible).map((m) => (
+              {filteredMoments.map((m) => (
                 <article key={m.id} className="rounded-2xl border border-line bg-card p-5">
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusPill status={m.status} />
@@ -356,11 +368,15 @@ export function MomentsManager({ view }: { view: MomentsView }) {
                   </div>
                 </article>
               ))}
-              {filteredMoments.length > visible ? (
+              {moments.length < momentTotal ? (
                 <button
                   type="button"
                   className="rounded-lg border border-line px-3 py-1.5 text-sm text-lilac"
-                  onClick={() => setVisible((count) => count + MOMENT_PAGE)}
+                  onClick={() => {
+                    void loadMoments(momentQuery, moments.length, true).catch((err) => {
+                      setError(err instanceof Error ? err.message : "Could not load moments");
+                    });
+                  }}
                 >
                   Show more
                 </button>
