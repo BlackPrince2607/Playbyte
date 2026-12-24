@@ -14,6 +14,11 @@ on:
         required: false
         default: ""
         type: string
+      ignore_cooldown:
+        description: Temporarily claim underfilled allowlisted pools even when cooldown would skip them.
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: refresh-feed-content
@@ -39,6 +44,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_MODEL: gpt-4o-mini
           REFRESH_POOLS: ${{ inputs.pools }}
+          REFRESH_IGNORE_COOLDOWN: ${{ inputs.ignore_cooldown }}
         run: |
           if [ -z "$MAJA_API_URL" ] || [ -z "$MAJA_ADMIN_KEY" ] || [ -z "$OPENAI_API_KEY" ]; then
             echo "Missing MAJA_API_URL, MAJA_ADMIN_KEY, or OPENAI_API_KEY secrets."
@@ -47,6 +53,9 @@ jobs:
           extra=()
           if [ -n "$REFRESH_POOLS" ]; then
             extra+=(--pools "$REFRESH_POOLS")
+          fi
+          if [ "$REFRESH_IGNORE_COOLDOWN" = "true" ]; then
+            extra+=(--ignore-cooldown)
           fi
           python -u scripts/refresh_feed_content.py \
             --api-url "$MAJA_API_URL" \

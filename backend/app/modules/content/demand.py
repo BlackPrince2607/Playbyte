@@ -131,6 +131,7 @@ def decide_generation(
     inventory_at_last_generation: int | None = None,
     generation_in_progress: bool = False,
     last_run_unproductive: bool = False,
+    ignore_cooldown: bool = False,
 ) -> GenerationDecision:
     available = available_inventory(snapshot)
     score = demand_score(signals, snapshot, policy)
@@ -179,7 +180,7 @@ def decide_generation(
             return skip("inventory-healthy")
         reason = "below-minimum"
 
-    if last_generated_at is not None and last_run_unproductive:
+    if not ignore_cooldown and last_generated_at is not None and last_run_unproductive:
         # The previous attempt published nothing, usually because candidates failed
         # verification or quality checks. Wait for the next two-hour refresh instead
         # of paying for another attempt that is likely to fail the same way.
@@ -187,7 +188,7 @@ def decide_generation(
         if now - last < timedelta(minutes=110):
             return skip("cooldown-after-unproductive-run")
 
-    if last_generated_at is not None and reason not in {"below-minimum", "new-trend"}:
+    if not ignore_cooldown and last_generated_at is not None and reason not in {"below-minimum", "new-trend"}:
         last = last_generated_at if last_generated_at.tzinfo else last_generated_at.replace(tzinfo=UTC)
         wait = policy.cooldown_hours
         if reason == "below-target":

@@ -314,7 +314,7 @@ def _last_run(runs: list[GenerationRun], category: str, language: str) -> Genera
     return None
 
 
-def build_decisions(data: dict) -> list[GenerationDecision]:
+def build_decisions(data: dict, *, ignore_cooldown: bool = False) -> list[GenerationDecision]:
     now = data["now"]
     decisions: list[GenerationDecision] = []
     for snapshot in data["snapshots"]:
@@ -347,6 +347,7 @@ def build_decisions(data: dict) -> list[GenerationDecision]:
                         or (last.status in {"published", "partial"} and int(last.published or 0) == 0)
                     )
                 ),
+                ignore_cooldown=ignore_cooldown,
             )
         )
     return decisions
@@ -357,6 +358,7 @@ async def claim_generation_plan(
     *,
     max_calls: int | None = None,
     pools: list[dict[str, str]] | list[str] | str | None = None,
+    ignore_cooldown: bool = False,
 ) -> dict:
     """Choose category/language jobs and record them as running so concurrent refreshes skip them."""
     try:
@@ -365,7 +367,7 @@ async def claim_generation_plan(
         raise AppError("invalid_generation_pools", str(exc), 400) from exc
     await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": PUBLICATION_LOCK_KEY + 1})
     data = await collect_inventory(session)
-    decisions = build_decisions(data)
+    decisions = build_decisions(data, ignore_cooldown=ignore_cooldown)
     if allowlist is not None:
         decisions = [decision for decision in decisions if (decision.category, decision.language) in allowlist]
     limit = max_calls if max_calls is not None else None
@@ -432,6 +434,7 @@ async def claim_generation_plan(
         "estimatedCostUsd": round(sum(job["estimatedCostUsd"] for job in jobs), 4),
         "modelCalls": len(jobs),
         "allowlistApplied": allowlist is not None,
+        "ignoreCooldownApplied": bool(ignore_cooldown),
         "requestedPools": [
             {"category": category, "language": language}
             for category, language in sorted(allowlist or ())

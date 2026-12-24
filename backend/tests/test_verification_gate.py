@@ -345,6 +345,8 @@ def test_unproductive_run_waits_before_spending_again() -> None:
     )
     recent = decide_generation(**args, last_generated_at=now - timedelta(minutes=30))
     assert not recent.generate and recent.reason == "cooldown-after-unproductive-run"
+    overridden = decide_generation(**args, last_generated_at=now - timedelta(minutes=30), ignore_cooldown=True)
+    assert overridden.generate
     later = decide_generation(**args, last_generated_at=now - timedelta(hours=2))
     assert later.generate
 

@@ -845,6 +845,18 @@ def api_supports_pool_allowlist(*, api_url: str) -> bool:
     return "pools" in properties
 
 
+def api_supports_ignore_cooldown(*, api_url: str) -> bool:
+    """True when the deployed generation-plan contract accepts a one-run cooldown override."""
+    try:
+        spec = req("GET", f"{api_url}/openapi.json", headers={"Accept": "application/json"})
+    except RuntimeError:
+        return False
+    schemas = ((spec.get("components") or {}).get("schemas") or {}) if isinstance(spec, dict) else {}
+    plan = schemas.get("GenerationPlanIn") or {}
+    properties = plan.get("properties") or {}
+    return "ignoreCooldown" in properties
+
+
 def validate_planned_job_counts(jobs: list[dict[str, Any]], inventory: dict[str, Any]) -> None:
     """Check claimed counts against live inventory and the existing min/target/max policies."""
     from app.modules.content.demand import InventoryPolicy, validate_generation_count
@@ -1065,6 +1077,11 @@ def main() -> int:
         default="",
         help="Comma-separated category:language allowlist. Empty claims every eligible pool.",
     )
+    parser.add_argument(
+        "--ignore-cooldown",
+        action="store_true",
+        help="Temporarily claim underfilled allowlisted pools even when cooldown would skip them.",
+    )
     args = parser.parse_args()
     if args.per_category < 1:
         parser.error("--per-category must be positive")
@@ -1182,6 +1199,10 @@ def refresh(
                 raise RuntimeError("Deployed API cannot target an explicit pool allowlist")
             plan_body["pools"] = allowlist
             plan_body["maxCalls"] = len(allowlist)
+        if getattr(args, "ignore_cooldown", False):
+            if not api_supports_ignore_cooldown(api_url=api_url):
+                raise RuntimeError("Deployed API cannot ignore generation cooldown for this refresh")
+            plan_body["ignoreCooldown"] = True
         plan = req(
             "POST",
             f"{api_url}/v1/admin/content/generation-plan",
@@ -1194,6 +1215,8 @@ def refresh(
         allowed = {(row["category"], row["language"]) for row in allowlist} if allowlist is not None else None
         if allowlist is not None and not plan.get("allowlistApplied"):
             raise RuntimeError("Generation planner did not apply the requested pool allowlist")
+        if getattr(args, "ignore_cooldown", False) and not plan.get("ignoreCooldownApplied"):
+            raise RuntimeError("Generation planner did not apply the requested cooldown override")
         for job in jobs:
             slug, lang = pool(job)
             count = job.get("count")

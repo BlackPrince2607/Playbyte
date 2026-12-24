@@ -764,6 +764,7 @@ class GenerationPoolIn(BaseModel):
 class GenerationPlanIn(BaseModel):
     maxCalls: int | None = Field(default=None, ge=0, le=52)
     pools: list[GenerationPoolIn] | None = None
+    ignoreCooldown: bool = False
 
 
 @router.post("/content/generation-plan", dependencies=[Depends(require_admin_manager)])
@@ -776,7 +777,12 @@ async def post_generation_plan(
     from app.modules.content.inventory import claim_generation_plan
 
     pools = [pool.model_dump() for pool in body.pools] if body.pools is not None else None
-    return await claim_generation_plan(session, max_calls=body.maxCalls, pools=pools)
+    return await claim_generation_plan(
+        session,
+        max_calls=body.maxCalls,
+        pools=pools,
+        ignore_cooldown=body.ignoreCooldown,
+    )
 
 
 @router.get("/content/inventory")

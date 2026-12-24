@@ -152,6 +152,17 @@ def test_generation_limit_and_cooldown() -> None:
     )
     assert not cooled.generate
     assert cooled.reason == "cooldown"
+    released = decide(
+        "kpop",
+        "en",
+        8,
+        DemandSignals(category="kpop", new_trends=0, stale_topics=1),
+        unseen=8,
+        last_generated_at=NOW - timedelta(hours=1),
+        inventory_at_last_generation=8,
+        ignore_cooldown=True,
+    )
+    assert released.generate
 
 
 def test_concurrent_generation_is_skipped_while_a_job_is_running() -> None:
@@ -170,6 +181,7 @@ def test_refresh_runs_every_two_hours() -> None:
     assert 'cron: "0 */2 * * *"' not in active
     assert "workflow_dispatch:" in active
     assert "pools:" in active
+    assert "ignore_cooldown:" in active
     assert "sqlalchemy[asyncio]" in workflow
     refresh = (ROOT / "scripts" / "refresh_feed_content.py").read_text(encoding="utf-8")
     assert 'plan_body: dict[str, Any] = {"maxCalls": min(limits)} if limits else {}' in refresh
