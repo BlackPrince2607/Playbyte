@@ -7,6 +7,7 @@ import {
   alignFeedPage,
   appendFeedPage,
   continueFeedRefresh,
+  feedCaughtUp,
   feedKeys,
   inlineFeedSeed,
   insertCaughtUpBreak,
@@ -29,7 +30,7 @@ const ids = (items: FeedItem[]) =>
   items.map((i) => (i.type === "moment" || i.type === "feed_break" ? i.id : i.key));
 
 describe("feed pages", () => {
-  it("sinks answered polls behind unanswered cards and games", () => {
+  it("drops answered polls and keeps the remaining cards and games", () => {
     const next = prioritizeUnansweredFeed([
       moment("played-a", "opt"),
       game("tap"),
@@ -38,11 +39,10 @@ describe("feed pages", () => {
       game("maze"),
       moment("fresh-2"),
     ]);
-    // No trivia on this page, so games lead and polls follow.
-    assert.deepEqual(ids(next), ["tap", "fresh", "maze", "fresh-2", "played-a", "played-b"]);
+    assert.deepEqual(ids(next), ["tap", "fresh", "maze", "fresh-2"]);
   });
 
-  it("re-mixes unanswered head into trivia → game → poll after sinking answers", () => {
+  it("drops answered cards and keeps the remaining trivia, games, and polls", () => {
     const next = prioritizeUnansweredFeed([
       trivia("t1", "opt"),
       game("tap"),
@@ -137,29 +137,35 @@ describe("feed pages", () => {
 
   it("puts the new page immediately after the cached card without remounting it", () => {
     const active = moment("old", "selected");
-    const next = continueFeedRefresh([active, game("tap"), moment("stale")], [trivia("new"), game("maze")], 0);
+    const next = continueFeedRefresh([active, game("tap"), moment("stale")], [trivia("new"), game("maze")], 0, true);
     assert.equal(next[0], active);
     assert.deepEqual(ids(next), ["old", "new", "maze"]);
   });
 
   it("preserves a playing game's position and seed during a refresh", () => {
     const current = [moment("old"), game("tap"), moment("stale")];
-    const next = continueFeedRefresh(current, [moment("old"), trivia("new"), game("maze")], 1);
+    const next = continueFeedRefresh(current, [moment("old"), trivia("new"), game("maze")], 1, true);
     assert.equal(next[1], current[1]);
     assert.equal(feedKeys(next)[1], feedKeys(current)[1]);
     assert.deepEqual(ids(next), ["old", "tap", "new", "maze"]);
   });
 
-  it("keeps the existing feed on empty, duplicate-only, or games-only refreshes", () => {
+  it("keeps the existing feed on empty, duplicate-only, or games-only refreshes while more cards can load", () => {
     const current = [moment("a"), game("tap")];
     for (const page of [[], [moment("a"), game("maze")], [game("maze"), game("tap")]]) {
-      assert.equal(continueFeedRefresh(current, page, 0), current);
+      assert.equal(continueFeedRefresh(current, page, 0, true), current);
     }
+  });
+
+  it("shows the caught-up tick after a games-only refresh when new cards are finished", () => {
+    const current = [moment("a"), game("tap")];
+    const next = continueFeedRefresh(current, [game("maze")], 0, false);
+    assert.deepEqual(ids(next), ["a", "tap", "caught-up"]);
   });
 
   it("brings moments back to a games-only feed after the active game", () => {
     const active = game("tap");
-    const next = continueFeedRefresh([active, game("maze")], [moment("a")], 0);
+    const next = continueFeedRefresh([active, game("maze")], [moment("a")], 0, true);
     assert.equal(next[0], active);
     assert.deepEqual(ids(next), ["tap", "a"]);
   });
@@ -167,11 +173,11 @@ describe("feed pages", () => {
   it("does not shift an active card when the caught-up marker would move", () => {
     const marker = { type: "feed_break", id: "caught-up" } as const;
     const active = { ...moment("active"), feedTier: "backlog" } as const;
-    const next = continueFeedRefresh([moment("old"), marker, active], [moment("new")], 2);
+    const next = continueFeedRefresh([moment("old"), marker, active], [moment("new")], 2, true);
     assert.deepEqual(ids(next), ["old", "caught-up", "active", "new"]);
     assert.equal(next[2], active);
     const withoutMarker = [{ ...moment("fresh"), feedTier: "fresh" } as const, active, moment("older")];
-    assert.equal(updateCaughtUpBreak(withoutMarker, 1), withoutMarker);
+    assert.deepEqual(ids(updateCaughtUpBreak(withoutMarker, 1)), ["fresh", "active", "older", "caught-up"]);
   });
 
   it("puts the caught-up tick after every unplayed card, including backlog", () => {
@@ -190,7 +196,20 @@ describe("feed pages", () => {
       { ...moment("old"), feedTier: "backlog" },
       { ...moment("played", "opt"), feedTier: "played" },
     ]);
-    assert.deepEqual(ids(insertCaughtUpBreak(kept)), ["fresh", "tap", "old", "skipped", "caught-up", "played"]);
+    assert.deepEqual(ids(kept), ["fresh", "tap", "old"]);
+    assert.deepEqual(ids(insertCaughtUpBreak(kept)), ["fresh", "tap", "old", "caught-up"]);
+  });
+
+  it("shows the caught-up tick on a games-only feed once new moments are finished", () => {
+    assert.deepEqual(ids(insertCaughtUpBreak([game("tap"), game("maze")])), ["caught-up", "tap", "maze"]);
+  });
+
+  it("treats a finished moment pool as caught up even while a game cursor remains", () => {
+    assert.equal(feedCaughtUp({ items: [game("tap")], cursor: "games", caughtUp: true }), true);
+    assert.equal(feedCaughtUp({ items: [moment("fresh")], cursor: "more", caughtUp: false }), false);
+    assert.equal(feedCaughtUp({ items: [game("tap")], cursor: "games" }), true);
+    assert.equal(feedCaughtUp({ items: [moment("fresh")], cursor: null }), true);
+    assert.equal(feedCaughtUp({ items: [moment("fresh")], cursor: null, caughtUp: false }), true);
   });
 
   it("does not show the caught-up tick while another page can still load", () => {
@@ -213,7 +232,7 @@ describe("feed pages", () => {
       { ...moment("fresh"), feedTier: "fresh", startsAt: now },
       { ...moment("played", "opt"), feedTier: "played" },
     ]);
-    assert.deepEqual(ids(next), ["old", "tap", "fresh", "skipped", "played"]);
+    assert.deepEqual(ids(next), ["old", "tap", "fresh"]);
   });
 
   it("keeps inline seeds stable for a card until the feed revision bumps", () => {

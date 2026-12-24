@@ -10,7 +10,7 @@
 | PLAY - Get Started (Refined) | `GetStartedScreen` | → language / games | Live Now carousel + invite CTA |
 | Choose Your Language - PLAY | `LanguageScreen` | Locale persist | Language grid |
 | Choose Your Interests - PLAY | `InterestsScreen` | `PUT /v1/me/interests` | 2-col cards. At least one category is required before Continue / Save. Feed moments and question games stay inside the saved picks. |
-| PLAY - Refined Game Feed Layout | `FeedScreen` + `MomentFeedPage` | `GET /v1/feed` | Card shell + action rail. Feed wordmark removed so small screens keep a full unclipped card. Trailer polls keep this shell and add an in-card video. After the fresh current-trend stretch, `CaughtUpFeedPage` marks the caught-up tick before older cards. |
+| PLAY - Refined Game Feed Layout | `FeedScreen` + `MomentFeedPage` | `GET /v1/feed` | Card shell + action rail. Feed wordmark removed so small screens keep a full unclipped card. Trailer polls keep this shell and add an in-card video. When this viewer has no more unseen moments, `CaughtUpFeedPage` shows the caught-up tick, even if games can still continue. |
 | PLAY - Social Poll Results | `MomentFeedPage` answered | respond + result poll | FriendChoiceStrip + % bars |
 | PLAY - Refined Trivia Quiz Feed | `MomentFeedPage` quiz | same | Quiz tags / correct states |
 | PLAY - Speed Puzzle Feed | `GameIntroPage` + inline `GuessFeedPage` | `/v1/games/:key/plays` | Same action rail as moment cards (like, comment, share, challenge) |

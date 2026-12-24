@@ -162,7 +162,7 @@ def fill_priority_page(
     cursor: FeedCursor,
     limit: int,
     skip_ids: set[str] | None = None,
-) -> tuple[list[RankedItem], FeedCursor | None]:
+) -> tuple[list[RankedItem], FeedCursor | None, bool]:
     """Serve priority groups in order, mixing trivia, games, and polls inside each group.
 
     Offsets count positions in the concatenated group streams, so a later page continues
@@ -195,9 +195,11 @@ def fill_priority_page(
         if item.kind == "moment" and item.id in skipped:
             continue
         page.append(item)
+    moments_left = any(item.kind == "moment" and item.id not in skipped for item in sequence[next_offset:])
+    caught_up = not moments_left
     if not page or next_offset >= len(sequence):
-        return page, None
-    return page, FeedCursor(q_seed, next_offset, p_seed, p_offset, g_seed, g_offset, phase, session_start)
+        return page, None, caught_up
+    return page, FeedCursor(q_seed, next_offset, p_seed, p_offset, g_seed, g_offset, phase, session_start), caught_up
 
 
 def diversify(items: list[RankedItem], category_of: Callable[[RankedItem], str], topic_of: Callable[[RankedItem], str]) -> list[RankedItem]:

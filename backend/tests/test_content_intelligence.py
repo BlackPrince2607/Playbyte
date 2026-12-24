@@ -185,7 +185,7 @@ def test_pagination_does_not_repeat_and_priority_groups_stay_ordered() -> None:
     cursor = FeedCursor(1, 0, 1, 0, 1, 0, 0, 10)
     collected: list[str] = []
     for _ in range(6):
-        page, cursor_next = fill_priority_page(
+        page, cursor_next, _caught_up = fill_priority_page(
             groups=[(unseen, [], []), (seen, [], []), (answered, [], [])],
             cursor=cursor,
             limit=2,

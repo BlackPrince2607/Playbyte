@@ -650,12 +650,28 @@ async def test_build_feed_does_not_recycle_played_polls() -> None:
     # Answered polls keep their stored results, and do not return as feed cards.
     assert types.count("moment") == 0
     assert types.count("mini_game") == 5
+    assert page["caughtUp"] is True
+
+
+@pytest.mark.asyncio
+async def test_build_feed_marks_caught_up_after_this_users_new_moments() -> None:
+    moments = [moment(i) for i in range(2)]
+    page = await feed_page(moments, set(), 1, games=catalog_games()[:8], limit=20)
+    assert sorted(moment_ids_of(page)) == sorted(str(m.id) for m in moments)
+    assert page["caughtUp"] is True
+    seen = await feed_page(moments, set(), 1, games=catalog_games()[:4], limit=10, seen={m.id for m in moments})
+    assert moment_ids_of(seen) == []
+    assert seen["caughtUp"] is True
+    more = [moment(i) for i in range(24)]
+    first = await feed_page(more, set(), 1, games=catalog_games()[:3], limit=8)
+    assert first["caughtUp"] is False
+    assert first["cursor"]
 
 
 @pytest.mark.asyncio
 async def test_build_feed_ends_only_when_there_is_nothing_to_show() -> None:
     page = await feed_page([], set(), 1)
-    assert page == {"items": [], "cursor": None}
+    assert page == {"items": [], "cursor": None, "caughtUp": True}
 
 
 @pytest.mark.asyncio

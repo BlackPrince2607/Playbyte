@@ -54,7 +54,7 @@ describe("universal feed eligibility", () => {
       poll("skipped", { feedTier: "seen" }),
       poll("fresh", { feedTier: "fresh" }),
     ]);
-    assert.deepEqual(ids(next), ["fresh", "skipped", "played"]);
+    assert.deepEqual(ids(next), ["fresh"]);
   });
 
   it("uses stable identity for different delivery formats", () => {

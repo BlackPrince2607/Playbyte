@@ -69,6 +69,7 @@ export function FeedScreen({
     feedError,
     refreshFeed,
     loadMoreFeed,
+    markFeedMomentSeen,
     isFeedTabActive,
     feedRevision,
   } = useApp();
@@ -98,6 +99,8 @@ export function FeedScreen({
   const handledTopNonce = useRef(0);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const markSeenRef = useRef(markFeedMomentSeen);
+  markSeenRef.current = markFeedMomentSeen;
   const viewedIds = useRef(new Set<string>());
   /** Feed page the swipe tip appeared on; moving off it counts as having learned the gesture. */
   const [swipeHintFrom, setSwipeHintFrom] = useState<number | null>(null);
@@ -235,10 +238,12 @@ export function FeedScreen({
         !previous.myOptionId &&
         previous.feedTier !== "played"
       ) {
-        void api("/v1/feed/seen", {
-          method: "POST",
-          body: JSON.stringify({ momentIds: [previous.id], status: "SKIPPED" }),
-        }).catch(() => {});
+        markSeenRef.current(previous.id);
+        const skipBody = JSON.stringify({ momentIds: [previous.id], status: "SKIPPED" });
+        const postSkip = () => api("/v1/feed/seen", { method: "POST", body: skipBody });
+        void postSkip().catch(() => {
+          setTimeout(() => { void postSkip().catch(() => {}); }, 1200);
+        });
       }
     }
     shownIndex.current = index;
@@ -260,7 +265,12 @@ export function FeedScreen({
           position: index,
         });
         if (item.type === "moment") {
-          void api("/v1/feed/seen", { method: "POST", body: JSON.stringify({ momentIds: [item.id] }) }).catch(() => {});
+          markSeenRef.current(item.id);
+          const seenBody = JSON.stringify({ momentIds: [item.id] });
+          const postSeen = () => api("/v1/feed/seen", { method: "POST", body: seenBody });
+          void postSeen().catch(() => {
+            setTimeout(() => { void postSeen().catch(() => {}); }, 1200);
+          });
         }
       }
     }

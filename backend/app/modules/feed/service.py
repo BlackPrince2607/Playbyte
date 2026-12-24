@@ -832,7 +832,7 @@ async def build_feed(
             for g in rotated
         ]
 
-    ordered, next_cursor = fill_priority_page(
+    ordered, next_cursor, caught_up = fill_priority_page(
         groups=[
             (
                 rank_group(position.quiz_seed, "quiz", "unseen"),
@@ -886,7 +886,11 @@ async def build_feed(
         sum(1 for item in items if item.get("feedTier") in {"fresh", "backlog"}),
         bool(next_cursor),
     )
-    return {"items": items, "cursor": next_cursor.encode() if next_cursor else None}
+    return {
+        "items": items,
+        "cursor": next_cursor.encode() if next_cursor else None,
+        "caughtUp": caught_up,
+    }
 
 
 def serialize_game(g: MiniGame, *, eligible: bool = True) -> dict[str, Any]:

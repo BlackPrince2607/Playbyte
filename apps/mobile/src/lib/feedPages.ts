@@ -27,6 +27,20 @@ function isPlayedMoment(item: FeedItem): boolean {
   return item.type === "moment" && Boolean(item.myOptionId || item.feedTier === "played");
 }
 
+/** Cards this viewer already saw, skipped, or answered must not come back as new feed cards. */
+export function isConsumedMoment(item: FeedItem): boolean {
+  return item.type === "moment" && Boolean(item.myOptionId || item.feedTier === "played" || item.feedTier === "seen");
+}
+
+const CAUGHT_UP_BREAK: FeedItem = { type: "feed_break", id: "caught-up" };
+
+/** True when this viewer has no more unseen moments, even if game pages can still load. */
+export function feedCaughtUp(page: { items: FeedItem[]; cursor: string | null; caughtUp?: boolean }): boolean {
+  if (!page.cursor) return true;
+  if (typeof page.caughtUp === "boolean") return page.caughtUp;
+  return !page.items.some((item) => item.type === "moment");
+}
+
 /** Unplayed card from the current live-trend window. */
 export function isCurrentUnplayed(item: FeedItem, now = Date.now()): boolean {
   if (item.type !== "moment" || isPlayedMoment(item)) return false;
@@ -93,8 +107,8 @@ export function remixFeedCadence(
 }
 
 /**
- * Lead with current live cards the viewer has not seen, then ones they saw but skipped.
- * Older unplayed cards follow, and already-played cards stay last.
+ * Keep only cards the viewer has not already seen, skipped, or answered.
+ * Current-session cards stay on screen until the feed is replaced.
  */
 export function prioritizeUnansweredFeed(
   items: FeedItem[],
@@ -102,8 +116,6 @@ export function prioritizeUnansweredFeed(
 ): FeedItem[] {
   void startSlot;
   const unseen: FeedItem[] = [];
-  const seen: FeedItem[] = [];
-  const answered: FeedItem[] = [];
   const seenIds = new Set<string>();
   const seenGames = new Set<string>();
   for (const item of items) {
@@ -116,41 +128,32 @@ export function prioritizeUnansweredFeed(
       unseen.push(item);
       continue;
     }
-    if (item.type !== "moment" || seenIds.has(item.id)) continue;
+    if (item.type !== "moment" || seenIds.has(item.id) || isConsumedMoment(item)) continue;
     seenIds.add(item.id);
-    if (isPlayedMoment(item)) {
-      if (!isQuizMoment(item)) answered.push(item);
-      continue;
-    }
-    if (item.feedTier === "seen") seen.push(item);
-    else unseen.push(item);
+    unseen.push(item);
   }
-  return [...unseen, ...seen, ...answered];
+  return unseen;
 }
 
 /**
- * Place the caught-up tick after every unplayed moment, including older backlog
- * and skipped cards, and before cards the viewer already played.
- * `hasMore` means another page can still load, so the feed is not exhausted.
+ * Show the caught-up tick once this viewer's new moments are finished.
+ * `hasMore` means another page of new moments can still load.
  */
 export function insertCaughtUpBreak(items: FeedItem[], hasMore = false): FeedItem[] {
   const cleaned = items.filter((item) => item.type !== "feed_break");
   if (hasMore) return cleaned;
   let lastUnplayed = -1;
-  let sawMoment = false;
   cleaned.forEach((item, index) => {
-    if (item.type !== "moment") return;
-    sawMoment = true;
-    if (!isPlayedMoment(item)) lastUnplayed = index;
+    if (item.type === "moment" && !isPlayedMoment(item) && item.feedTier !== "seen") lastUnplayed = index;
   });
-  if (!sawMoment) return cleaned;
-  if (lastUnplayed === cleaned.length - 1) return cleaned;
-  const at = lastUnplayed + 1;
-  // Keep games that directly follow the last unplayed moment ahead of the marker.
-  let end = at;
-  while (end < cleaned.length && cleaned[end]?.type === "mini_game") end += 1;
-  if (end >= cleaned.length) return cleaned;
-  return [...cleaned.slice(0, end), { type: "feed_break", id: "caught-up" }, ...cleaned.slice(end)];
+  if (lastUnplayed >= 0) {
+    // Keep games that directly follow the last new moment ahead of the marker.
+    let end = lastUnplayed + 1;
+    while (end < cleaned.length && cleaned[end]?.type === "mini_game") end += 1;
+    return [...cleaned.slice(0, end), CAUGHT_UP_BREAK, ...cleaned.slice(end)];
+  }
+  if (!cleaned.some((item) => item.type === "moment")) return [CAUGHT_UP_BREAK, ...cleaned];
+  return [...cleaned, CAUGHT_UP_BREAK];
 }
 
 /**
@@ -173,7 +176,7 @@ export function appendFeedPage(current: FeedItem[], page: FeedItem[]): FeedItem[
   let last = current[current.length - 1];
   for (const item of page) {
     if (!isFeedItemEligible(item) || isLocallyExhaustedGame(item)) continue;
-    if (item.type === "moment" && seenMoments.has(item.id)) continue;
+    if (item.type === "moment" && (seenMoments.has(item.id) || isConsumedMoment(item))) continue;
     if (item.type === "mini_game" && dedupeMiniGame(item) && seenGames.has(feedContentId(item))) continue;
     if (item.type === "mini_game" && !dedupeMiniGame(item) && last?.type === "mini_game" && last.key === item.key) continue;
     if (item.type === "moment") seenMoments.add(item.id);
@@ -189,21 +192,28 @@ export function updateCaughtUpBreak(items: FeedItem[], viewerIndex: number, hasM
   const marker = items.findIndex((item) => item.type === "feed_break");
   if (marker >= 0 && marker <= viewerIndex) return items;
   const updated = insertCaughtUpBreak(items, hasMore);
-  // Inserting a marker into the visited prefix would change the visible card's index.
-  return updated.findIndex((item) => item.type === "feed_break") <= viewerIndex ? items : updated;
+  // Inserting a marker before the visible card would change its index.
+  return updated.findIndex((item) => item.type === "feed_break") < viewerIndex ? items : updated;
 }
 
 /**
  * Keep the visible card and the history behind it, including mounted game keys.
  * Put newly arrived cards after it; leave a usable tail in place if nothing new arrived.
  */
-export function continueFeedRefresh(current: FeedItem[], page: FeedItem[], viewerIndex: number): FeedItem[] {
-  if (!current.length) return insertCaughtUpBreak(page);
+export function continueFeedRefresh(
+  current: FeedItem[],
+  page: FeedItem[],
+  viewerIndex: number,
+  hasMore = false,
+): FeedItem[] {
+  if (!current.length) return insertCaughtUpBreak(page, hasMore);
   const end = Math.min(current.length, Math.max(0, viewerIndex) + 1);
   const prefix = current.slice(0, end);
   const next = appendFeedPage(prefix, page);
-  if (!next.slice(end).some((item) => item.type === "moment")) return current;
-  return updateCaughtUpBreak(next, end - 1);
+  if (!next.slice(end).some((item) => item.type === "moment")) {
+    return hasMore ? current : updateCaughtUpBreak(current, viewerIndex, false);
+  }
+  return updateCaughtUpBreak(next, end - 1, hasMore);
 }
 
 /** List keys that stay stable as pages are appended, even though games repeat across pages. */

@@ -33,6 +33,7 @@ export type FeedSnapshot = {
   lang: string;
   items: FeedItem[];
   cursor: string | null;
+  caughtUp?: boolean;
   savedAt: number;
 };
 
@@ -66,9 +67,17 @@ export function parseFeedSnapshot(value: unknown, ownerId: string, lang: string,
   const items = parsed.items
     .filter(isUsableFeedCard)
     .filter((item) => isLiveMoment(item, now))
+    .filter((item) => item.type !== "moment" || !(item.myOptionId || item.feedTier === "played" || item.feedTier === "seen"))
     .slice(0, MAX_ITEMS);
   if (!hasMoments(items)) return null;
-  return { ownerId, lang, items, cursor: typeof parsed.cursor === "string" ? parsed.cursor : null, savedAt };
+  return {
+    ownerId,
+    lang,
+    items,
+    cursor: typeof parsed.cursor === "string" ? parsed.cursor : null,
+    caughtUp: parsed.caughtUp === true,
+    savedAt,
+  };
 }
 
 export async function readFeedSnapshot(ownerId: string, lang: string): Promise<FeedSnapshot | null> {
@@ -88,10 +97,12 @@ export async function writeFeedSnapshot(snap: Omit<FeedSnapshot, "savedAt">): Pr
     const payload: FeedSnapshot = {
       ownerId: snap.ownerId,
       lang: snap.lang,
-      items,
+      items: items.filter((item) => item.type !== "moment" || !(item.myOptionId || item.feedTier === "played" || item.feedTier === "seen")),
       cursor: snap.cursor,
+      caughtUp: snap.caughtUp === true,
       savedAt: Date.now(),
     };
+    if (!hasMoments(payload.items)) return;
     await AsyncStorage.setItem(KEY, JSON.stringify(payload));
   } catch {
     /* disk full / private mode — feed still works from network */

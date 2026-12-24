@@ -28,7 +28,7 @@ describe("feed cache freshness", () => {
   const snapshot = { ownerId: "player-a", lang: "en", items: [poll], cursor: "abc", savedAt: now - 1000 };
 
   it("hydrates a valid image-option poll only for the same player and language", () => {
-    assert.deepEqual(parseFeedSnapshot(snapshot, "player-a", "en", now), snapshot);
+    assert.deepEqual(parseFeedSnapshot(snapshot, "player-a", "en", now), { ...snapshot, caughtUp: false });
     assert.equal(parseFeedSnapshot(snapshot, "player-b", "en", now), null);
     assert.equal(parseFeedSnapshot(snapshot, "player-a", "hi", now), null);
     assert.equal(parseFeedSnapshot({ ...snapshot, ownerId: undefined }, "player-a", "en", now), null);
@@ -44,5 +44,13 @@ describe("feed cache freshness", () => {
     assert.equal(isUsableFeedCard({ ...poll, options: [poll.options[0], null] }), false);
     assert.equal(isUsableFeedCard({ ...poll, options: [poll.options[0], poll.options[0]] }), false);
     assert.equal(isUsableFeedCard({ ...poll, scoringMode: "correct_option" }), false);
+  });
+
+  it("drops played and seen cards from a cached snapshot", () => {
+    const seen = { ...poll, id: "seen", feedTier: "seen" };
+    const played = { ...poll, id: "played", myOptionId: "a", feedTier: "played" };
+    const parsed = parseFeedSnapshot({ ...snapshot, items: [seen, played, poll], caughtUp: true }, "player-a", "en", now);
+    assert.deepEqual(parsed?.items, [poll]);
+    assert.equal(parsed?.caughtUp, true);
   });
 });

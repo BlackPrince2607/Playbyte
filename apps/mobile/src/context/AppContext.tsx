@@ -30,10 +30,12 @@ import {
   continueFeedRefresh,
   FEED_PREFETCH_AHEAD,
   alignFeedPage,
+  feedCaughtUp,
   insertCaughtUpBreak,
   prioritizeUnansweredFeed,
   updateCaughtUpBreak,
 } from "../lib/feedPages";
+import { getSeenMomentIds, rememberSeenMoment, withoutRepeatedMoments } from "../lib/feedSeen";
 import { isUsableFeedCard, readFeedSnapshot, writeFeedSnapshot } from "../lib/feedCache";
 import { dropExhaustedAhead, ensureFeedExhaustion, onFeedExhaustionChange, refreshFeedExhaustion } from "../game/platform/feedExhaustion";
 import { filterFeedByAvailability } from "../lib/categoryAvailability";
@@ -103,6 +105,7 @@ type AppState = {
   /** Refreshes after the visible card by default. Replace only after a deliberate scope change. */
   refreshFeed: (force?: boolean, opts?: { replace?: boolean; interestsChanged?: boolean }) => Promise<void>;
   loadMoreFeed: (viewerIndex?: number) => Promise<void>;
+  markFeedMomentSeen: (momentId: string) => void;
   retryBoot: () => Promise<void>;
   completeOnboarding: () => Promise<void>;
   /** Re-open profile/interests (or signup) when setup is incomplete or sign-in is required. */
@@ -171,7 +174,7 @@ const MAX_PAGES_PER_LOAD = 4;
 const MAX_FEED_RETRIES = 4;
 const FEED_RETRY_MS = 1000;
 
-type FeedPage = { items: FeedItem[]; cursor: string | null };
+type FeedPage = { items: FeedItem[]; cursor: string | null; caughtUp?: boolean };
 
 const isShowable = (i: FeedItem) => i.type !== "mini_game" || isPlayable(i);
 
@@ -540,11 +543,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const applyFeedPage = useCallback((page: FeedItem[], cursor: string | null, localAnswers: Record<string, string>, replace: boolean) => {
+  const applyFeedPage = useCallback((page: FeedItem[], cursor: string | null, localAnswers: Record<string, string>, replace: boolean, caughtUp: boolean) => {
     const hydrated = prioritizeUnansweredFeed(withLocalAnswers(page, localAnswers));
+    const hasMoreNew = !caughtUp;
     const next = replace
-      ? insertCaughtUpBreak(hydrated, Boolean(cursor))
-      : continueFeedRefresh(itemsRef.current, hydrated, feedIndexRef.current);
+      ? insertCaughtUpBreak(hydrated, hasMoreNew)
+      : continueFeedRefresh(itemsRef.current, hydrated, feedIndexRef.current, hasMoreNew);
     feedGeneration.current += 1;
     feedCursor.current = cursor;
     if (replace) {
@@ -590,20 +594,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const owner = ownerRef.current;
     if (!owner) return false;
     const requestId = feedRequestId.current;
-    const [snap, localAnswers] = await Promise.all([
+    const [snap, localAnswers, seenIds] = await Promise.all([
       readFeedSnapshot(owner, lang),
       getLocalResponses(owner),
+      getSeenMomentIds(owner),
       ensureCategoryAvailability(),
       refreshInterestSlugs(requestId),
     ]);
     if (requestId !== feedRequestId.current || ownerRef.current !== owner || languageRef.current !== lang) return false;
     if (!snap?.items.length) return false;
-    const page = scopedFeedItems(snap.items);
+    const page = withoutRepeatedMoments(scopedFeedItems(snap.items), seenIds, localAnswers);
     // Ignore games-only cache (readFeedSnapshot already drops these; keep the guard local too).
     if (!page.length || !page.some((i) => i.type === "moment")) return false;
     await ensureFeedExhaustion(page);
     if (requestId !== feedRequestId.current || ownerRef.current !== owner || languageRef.current !== lang) return false;
-    applyFeedPage(page, snap.cursor, localAnswers, true);
+    applyFeedPage(page, snap.cursor, localAnswers, true, Boolean(snap.caughtUp) || !snap.cursor);
     lastFeedFetchedAt.current = snap.savedAt;
     setFeedLoading(false);
     return true;
@@ -636,27 +641,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setFeedError("");
 
       try {
-        const [feed, localAnswers] = await Promise.all([
+        const [feed, localAnswers, seenIds] = await Promise.all([
           api<FeedPage>(feedPath(requestedLang)),
           getLocalResponses(owner),
+          getSeenMomentIds(owner),
           refreshInterestSlugs(requestId),
           ensureCategoryAvailability(),
         ]);
         if (!isCurrent()) return;
         if (!Array.isArray(feed?.items)) throw new Error(tRef.current("couldNotLoadFeed"));
-        const page = scopedFeedItems(feed.items);
-        if (feed.items.length && !page.length) throw new Error(tRef.current("couldNotLoadFeed"));
-        // A temporary empty pool should not overwrite a working feed or extend its disk lifetime.
-        if (hadCards && (!page.length ||
-            (!replace && itemsRef.current.some((item) => item.type === "moment") && !page.some((item) => item.type === "moment")))) return;
         const cursor = typeof feed.cursor === "string" ? feed.cursor : null;
+        const caughtUp = feedCaughtUp({ items: feed.items, cursor, caughtUp: feed.caughtUp });
+        const page = withoutRepeatedMoments(scopedFeedItems(feed.items), seenIds, localAnswers);
+        if (feed.items.length && !page.length && !caughtUp) throw new Error(tRef.current("couldNotLoadFeed"));
+        // A games-only refresh means this viewer's new cards are finished. Keep the current
+        // session cards and show the caught-up tick instead of treating the pool as a failure.
+        if (hadCards && (!page.length ||
+            (!replace && itemsRef.current.some((item) => item.type === "moment") && !page.some((item) => item.type === "moment")))) {
+          if (caughtUp) {
+            const list = updateCaughtUpBreak(itemsRef.current, feedIndexRef.current, false);
+            if (list !== itemsRef.current) {
+              itemsRef.current = list;
+              setItems(list);
+            }
+          }
+          return;
+        }
         await ensureFeedExhaustion(page);
         if (!isCurrent()) return;
-        applyFeedPage(page, cursor, localAnswers, replace || !hadCards);
+        applyFeedPage(page, cursor, localAnswers, replace || !hadCards, caughtUp);
         lastFeedFetchedAt.current = Date.now();
         syncLocalAnswers(page, localAnswers);
         // Persist the fresh first page with its own cursor, not the viewer's stitched list.
-        void writeFeedSnapshot({ ownerId: owner, lang: requestedLang, items: page, cursor });
+        void writeFeedSnapshot({ ownerId: owner, lang: requestedLang, items: page, cursor, caughtUp });
       } catch (e) {
         if (!isCurrent()) return;
         const message = isApiError(e) ? e.userMessage : e instanceof Error ? e.message : tRef.current("couldNotLoadFeed");
@@ -676,6 +693,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (feedInflight.current?.run === run) feedInflight.current = null;
     }
   }, [applyFeedPage, refreshInterestSlugs, scopedFeedItems, syncLocalAnswers]);
+
+  const markFeedMomentSeen = useCallback((momentId: string) => {
+    const owner = ownerRef.current;
+    if (!owner || !momentId) return;
+    void rememberSeenMoment(owner, momentId).catch(() => {});
+  }, []);
 
   const refreshFeed = useCallback(
     async (force = false, opts?: { replace?: boolean; interestsChanged?: boolean }) => {
@@ -725,19 +748,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       while (feedCursor.current && pages < MAX_PAGES_PER_LOAD && shortOfCards()) {
         try {
           const previousCursor = feedCursor.current;
-          const [feed, localAnswers] = await Promise.all([
+          const [feed, localAnswers, seenIds] = await Promise.all([
             api<FeedPage>(feedPath(lang, previousCursor)),
             getLocalResponses(owner),
+            getSeenMomentIds(owner),
           ]);
           if (!isCurrent()) return;
           if (!Array.isArray(feed?.items)) throw new Error(tRef.current("couldNotLoadFeed"));
           pages += 1;
           failures = 0;
           feedCursor.current = typeof feed.cursor === "string" && feed.cursor !== previousCursor ? feed.cursor : null;
+          const caughtUp = feedCaughtUp({ items: feed.items, cursor: feedCursor.current, caughtUp: feed.caughtUp });
           const current = itemsRef.current;
-          const page = alignFeedPage(current, withLocalAnswers(scopedFeedItems(feed.items), localAnswers));
+          const page = alignFeedPage(
+            current,
+            withoutRepeatedMoments(withLocalAnswers(scopedFeedItems(feed.items), localAnswers), seenIds, localAnswers),
+          );
           const appended = appendFeedPage(current, page);
-          const list = updateCaughtUpBreak(appended, feedIndexRef.current, Boolean(feedCursor.current));
+          const list = updateCaughtUpBreak(appended, feedIndexRef.current, !caughtUp);
           if (list !== current) {
             itemsRef.current = list;
             setItems(list);
@@ -932,6 +960,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (ownerRef.current !== owner) return { ok: false, message: tRef.current("couldNotSubmit") };
         if (typeof res?.optionId !== "string" || !res.optionId) throw new Error(tRef.current("couldNotSubmit"));
         void saveLocalResponse(owner, momentId, res.optionId).catch(() => {});
+        void rememberSeenMoment(owner, momentId).catch(() => {});
         setPromptSave(Boolean(res.promptAccountCreation));
         noteEarn(res.balance, res.coinsEarned ?? 0, "moment", {
           itemId: momentId,
@@ -1022,6 +1051,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       promptSave,
       refreshFeed,
       loadMoreFeed,
+      markFeedMomentSeen,
       retryBoot,
       completeOnboarding,
       resumeOnboarding,
@@ -1071,6 +1101,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       promptSave,
       refreshFeed,
       loadMoreFeed,
+      markFeedMomentSeen,
       retryBoot,
       completeOnboarding,
       resumeOnboarding,
