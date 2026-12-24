@@ -719,6 +719,41 @@ async def post_rejection(
     return {"ok": True}
 
 
+@router.get("/content/rejections")
+async def list_rejections(
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+    category: str | None = None,
+    language: str | None = None,
+    limit: int = Query(default=400, ge=1, le=1000),
+) -> dict:
+    """Recent generation rejections for prompt memory. Does not expose stored payloads."""
+    from app.infrastructure.postgres.models import GenerationRejection
+
+    stmt = select(GenerationRejection).order_by(GenerationRejection.created_at.desc()).limit(limit)
+    if category:
+        stmt = stmt.where(GenerationRejection.category == category)
+    if language:
+        stmt = stmt.where(GenerationRejection.language == language)
+    rows = list((await session.scalars(stmt)).all())
+    return {
+        "rejections": [
+            {
+                "id": str(row.id),
+                "category": row.category,
+                "language": row.language,
+                "prompt": row.prompt,
+                "stage": row.stage,
+                "reason": row.reason,
+                "reviewStatus": row.review_status,
+                "createdAt": row.created_at.isoformat() if row.created_at else None,
+            }
+            for row in rows
+        ],
+        "count": len(rows),
+    }
+
+
 class GenerationPlanIn(BaseModel):
     maxCalls: int | None = Field(default=None, ge=0, le=52)
 

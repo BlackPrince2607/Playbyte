@@ -522,11 +522,13 @@ def plan_agent_batch(
     insights: dict[str, Any] | None = None,
     jobs: list[dict[str, Any]] | None = None,
     errors: dict[tuple[str, str], str] | None = None,
+    rejections: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Fresh EN + HI agent cards per category. Separate pools — never localize EN into HI."""
     from app.modules.content.duplicates import duplicate_reason
     from scripts.content_gen.agent import agent_candidates, agent_candidates_hi
     from scripts.content_gen.catalog import ONBOARDING_SLUGS, event_cards
+    from scripts.content_gen.generation_memory import memory_from_prompts, superficial_variation
     from scripts.content_gen.taxonomy import QUIZ_ONLY_SLUGS
 
     requested = jobs if jobs is not None else [
@@ -543,12 +545,12 @@ def plan_agent_batch(
         slug, lang = pool(job)
         need = int(job["count"])
         cat_insights = by_category.get(slug) or {}
-        # Bound prompting/name blacklisting to recent prompts in this pool;
-        # the publication preflight still checks full history across categories.
-        avoid = [
+        pool_prompts = [
             str(row["prompt"]) for row in previous
             if row.get("prompt") and pool(row) == (slug, lang)
-        ][:40]
+        ]
+        memory = memory_from_prompts(slug, lang, pool_prompts, rejections)
+        avoid = list(memory["avoidPrompts"])
         generate = agent_candidates_hi if lang == "hi" else agent_candidates
         pure = _hi_pure if lang == "hi" else _en_pure
         print(f"AGENT {lang}/{slug}: requesting {need} cards…", flush=True)
@@ -559,6 +561,7 @@ def plan_agent_batch(
                 avoid_prompts=avoid,
                 insights=cat_insights,
                 freshness_hours=freshness_hours,
+                memory=memory,
             )
             if lang == "en":
                 proposed = [*proposed, *event_cards(slug, now=now)]
@@ -570,9 +573,14 @@ def plan_agent_batch(
             continue
         added = 0
         for card in proposed:
-            if card.category_slug != slug or not pure(card):
+            if card.category_slug != slug:
+                print(f"SKIP category-mismatch {lang}/{slug}: {card.prompt[:60]}", flush=True)
+                continue
+            if not pure(card):
+                print(f"SKIP language-purity {lang}/{slug}: {card.prompt[:60]}", flush=True)
                 continue
             if slug in QUIZ_ONLY_SLUGS and card.scoring_mode != "correct_option":
+                print(f"SKIP quiz-only {lang}/{slug}: {card.prompt[:60]}", flush=True)
                 continue
             row = _card_row(card, content_lang=lang, window_ends=window_ends)
             reason = duplicate_reason(
@@ -582,6 +590,9 @@ def plan_agent_batch(
             if reason:
                 print(f"SKIP {reason} {lang}/{slug}: {row['prompt'][:60]}", flush=True)
                 continue
+            if slug in QUIZ_ONLY_SLUGS and superficial_variation(row["prompt"], pool_prompts):
+                print(f"SKIP superficial-variation {lang}/{slug}: {row['prompt'][:60]}", flush=True)
+                continue
             planned.append(row)
             history.append(published_prompt(row))
             added += 1
@@ -589,6 +600,23 @@ def plan_agent_batch(
                 break
         print(f"AGENT {lang}/{slug}: kept {added}/{need}", flush=True)
     return planned
+
+
+def fetch_rejection_history(*, api_url: str, headers: dict[str, str]) -> list[dict[str, Any]]:
+    """Load prior generation rejections when the admin API exposes them."""
+    try:
+        payload = req("GET", f"{api_url}/v1/admin/content/rejections?limit=800", headers=headers)
+    except RuntimeError as exc:
+        detail = str(exc)
+        if " -> 404:" in detail or " -> 405:" in detail:
+            print("WARN rejection history unavailable; using publication history only", flush=True)
+            return []
+        raise
+    rows = payload.get("rejections")
+    if not isinstance(rows, list):
+        print("WARN rejection history was invalid; using publication history only", flush=True)
+        return []
+    return [row for row in rows if isinstance(row, dict)]
 
 
 def claim_cms_requests(*, api_url: str, headers: dict[str, str]) -> list[dict[str, Any]]:
@@ -833,6 +861,7 @@ def refresh(
         return
     if not os.environ.get("OPENAI_API_KEY", "").strip():
         raise RuntimeError("OPENAI_API_KEY is not set")
+    rejections = fetch_rejection_history(api_url=api_url, headers=headers)
     agent_batch = plan_agent_batch(
         history,
         per_category=args.per_category,
@@ -841,6 +870,7 @@ def refresh(
         insights=insights,
         jobs=None if args.dry_run else outcome.jobs,
         errors=outcome.generation_errors,
+        rejections=rejections,
     )
 
     from app.modules.content.duplicates import duplicate_reason, shared_concept
@@ -875,6 +905,20 @@ def refresh(
         if reason:
             print(f"SKIP {reason} {key[1]}/{key[0]}: {raw['prompt'][:60]}", flush=True)
             continue
+        if key[0] in {"word-puzzles", "math-puzzles", "maths"}:
+            from scripts.content_gen.generation_memory import superficial_variation
+
+            pool_history = [
+                str(row.get("prompt") or "")
+                for row in history
+                if pool(row) == key and row.get("prompt")
+            ]
+            if superficial_variation(str(raw.get("prompt") or ""), pool_history):
+                print(
+                    f"SKIP superficial-variation {key[1]}/{key[0]}: {str(raw.get('prompt') or '')[:60]}",
+                    flush=True,
+                )
+                continue
         ends_at = parse_timestamp(raw.get("endsAt"))
         if raw.get("endsAt") and (ends_at is None or ends_at <= datetime.now(UTC)):
             outcome.rejected[key] += 1

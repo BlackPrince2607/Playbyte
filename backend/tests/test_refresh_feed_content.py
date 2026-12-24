@@ -65,6 +65,8 @@ class API:
             return {"categories": [{"slug": slug, "id": slug} for slug in refresh.LIVE_CATEGORIES]}
         if method == "GET" and path in {"/v1/admin/moments", "/v1/admin/moments/history"}:
             return {"moments": self.history}
+        if method == "GET" and path.endswith("/content/rejections"):
+            return {"rejections": [], "count": 0}
         if path.endswith("/moments/insights"):
             return {}
         if path.endswith("/requests/claim"):

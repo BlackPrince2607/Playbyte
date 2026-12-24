@@ -319,7 +319,8 @@ def _category_rules(slug: str) -> list[str]:
             "QUIZ ONLY — never polls or 'which do you prefer' opinions. One correct answer every time.",
             "Ship solvable puzzles: anagrams to unscramble, riddles to solve, missing letters, synonyms.",
             "BAD: meta definitions like 'A short question that hides the answer in wordplay is a…'.",
-            "GOOD: 'Unscramble PLEAP' / 'I have keys but no locks — what am I?' / 'Fill in C_FF__'.",
+            "GOOD: a new anagram, riddle, or missing-letter puzzle whose answer is not a previously published classic.",
+            "Do not reuse PLEAP, C_FF__, T_G_R, keyboard, or map riddles, or the same puzzle with different letters.",
         ],
         "maths": [
             "QUIZ ONLY — never polls. Everyday arithmetic, percentages, ratios with one correct answer.",
@@ -527,7 +528,9 @@ def build_interaction_rules() -> list[str]:
 def build_uniqueness_rules() -> list[str]:
     return [
         "Write brand-new prompts. Never reuse or lightly rephrase anything in avoidPrompts.",
+        "Publication history includes retired cards. avoidPrompts is a sample of that history, not the whole archive.",
         "UNIQUENESS (critical): each candidate must cover a DIFFERENT topic/angle — not the same question with new wording.",
+        "Do not create superficial variations by changing only numbers, currency amounts, letter blanks, or a synonym.",
         "NAME DIVERSITY (critical): do not reuse the same player/celebrity/team/franchise focus across multiple cards in one batch.",
         "Treat avoidNames as a strong exclusion signal for opinion/debate focus.",
         "Knowledge trivia is encouraged: rules, formats, history, records, definitions — not only celebrity preference polls.",
@@ -558,7 +561,7 @@ def build_event_fact_rules(today: str) -> list[str]:
         "OK freeform quiz: stable rules/definitions for THIS category (e.g. 'What does OTT stand for?' for movies/tech).",
         "Time-sensitive politics/news facts belong in briefs/verifiedTrends — or write an opinion/debate poll instead of a quiz.",
         "A prediction prompt must contain the word Prediction, set briefId, and the brief must allow it.",
-        "Bank quizzes (evergreen types not in trendQuizTypes) must copy prompt and options from the evergreen bank.",
+        "evergreenBank is a topic reference only. Invent original cards; never copy bank prompts or options.",
         "Event/brief copy may use only names and numbers that appear in that brief / verified trend facts.",
         "Do NOT say trending/viral/everyone's talking unless the topic matches a verifiedTrends entry.",
     ]
@@ -604,6 +607,19 @@ def build_output_contract(need: int) -> list[str]:
     ]
 
 
+def _resolved_memory(
+    slug: str,
+    language: str,
+    avoid_prompts: list[str] | None,
+    memory: dict[str, Any] | None,
+) -> tuple[dict[str, Any], list[str]]:
+    from scripts.content_gen.generation_memory import memory_from_prompts
+
+    resolved = memory or memory_from_prompts(slug, language, list(avoid_prompts or []))
+    avoid = list(resolved.get("avoidPrompts") or avoid_prompts or [])[:120]
+    return resolved, avoid
+
+
 def _messages(
     slug: str,
     need: int,
@@ -613,6 +629,7 @@ def _messages(
     *,
     manual_trends: list[dict[str, Any]] | None = None,
     now: datetime | None = None,
+    memory: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     now = now or datetime.now(UTC)
     today_date = now.date()
@@ -625,6 +642,10 @@ def _messages(
     tax = taxonomy_payload(slug)
     # LLM text formats only in preferFormats (FTD via pack).
     text_formats = [f for f in tax["allowedFormats"] if f in TEXT_FORMATS]
+    from scripts.content_gen.generation_memory import memory_rules, style_examples
+
+    resolved_memory, avoid = _resolved_memory(slug, "en", avoid_prompts, memory)
+    styled = style_examples(slug, "en")
     payload = {
         "category": slug,
         "categoryLabel": tax["categoryLabel"],
@@ -668,28 +689,24 @@ def _messages(
         "triviaQuestionTypes": sorted(question_types(slug, FORMAT_TRIVIA)),
         "thisOrThatTypes": sorted(question_types(slug, FORMAT_THIS_OR_THAT)),
         "trendQuizTypes": [] if quiz_only else sorted(TREND_QUIZ_TYPES),
-        "evergreenBank": bank_text(slug),
+        "evergreenBank": (
+            "Topic reference only. Do NOT copy these prompts or options.\n" + bank_text(slug)
+        ),
         "verifiedTrends": [
             {k: v for k, v in t.items() if k != "brief"} for t in trends
         ],
         "briefs": briefs,
-        "avoidPrompts": list(avoid_prompts or [])[:120],
+        "avoidPrompts": avoid,
         "avoidNames": sorted(
-            {n for prompt in (avoid_prompts or []) for n in proper_names(str(prompt))}
+            {n for prompt in avoid for n in proper_names(str(prompt))}
         )[:40],
         "engagementInsights": insights or {},
+        "generationMemory": resolved_memory,
         "categoryProfile": __import__("scripts.content_gen.category_profiles", fromlist=["profile_for"]).profile_for(slug, "en"),
         "voiceExamples": {
             "englishGood": (
-                [
-                    "Unscramble these letters to make a fruit: PLEAP",
-                    "I have keys but no locks, space but no room. What am I?",
-                    "What comes next: 2, 4, 8, 16, …?",
-                    "Fill in the blanks: C_FF__",
-                    "Which number does not belong: 3, 5, 7, 9, 11?",
-                    "Half of 100 is…",
-                ]
-                if quiz_only
+                styled
+                if styled
                 else [
                     "Who would you pick for the last over: Bumrah or Shami?",
                     "Was Karna's loyalty his greatest strength or weakness?",
@@ -726,6 +743,7 @@ def _messages(
             *build_shared_system_rules(today, quiz_target, poll_target, format_targets=format_targets),
             *([] if quiz_only else build_interaction_rules()),
             *build_uniqueness_rules(),
+            *memory_rules(resolved_memory),
             *([] if quiz_only else build_event_fact_rules(today)),
             *build_english_purity_rules(),
             *build_output_contract(need),
@@ -747,6 +765,7 @@ def _messages_hi(
     *,
     manual_trends: list[dict[str, Any]] | None = None,
     now: datetime | None = None,
+    memory: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """User/system messages for the Hindi Content Generation Agent (original HI cards)."""
     now = now or datetime.now(UTC)
@@ -758,6 +777,10 @@ def _messages_hi(
     trends = merge_verified_trends(slug, briefs, manual_rows=manual_trends, now=now)
     tax = taxonomy_payload(slug)
     text_formats = [f for f in tax["allowedFormats"] if f in TEXT_FORMATS]
+    from scripts.content_gen.generation_memory import memory_rules, style_examples
+
+    resolved_memory, avoid = _resolved_memory(slug, "hi", avoid_prompts, memory)
+    styled = style_examples(slug, "hi")
     shared = [
         r
         for r in build_shared_system_rules(
@@ -838,22 +861,16 @@ def _messages_hi(
         ),
         "verifiedTrends": [{k: v for k, v in t.items() if k != "brief"} for t in trends],
         "briefs": briefs,
-        "avoidPrompts": list(avoid_prompts or [])[:120],
+        "avoidPrompts": avoid,
         "avoidNames": sorted(
-            {n for prompt in (avoid_prompts or []) for n in proper_names(str(prompt))}
+            {n for prompt in avoid for n in proper_names(str(prompt))}
         )[:40],
         "engagementInsights": insights or {},
+        "generationMemory": resolved_memory,
         "voiceExamples": {
             "hindiGood": (
-                [
-                    "अक्षर जोड़कर फल बनाओ: PLEAP",
-                    "चाबी है ताला नहीं, जगह है कमरा नहीं — क्या हूँ?",
-                    "आगे क्या: 2, 4, 8, 16, …?",
-                    "खाली जगह भरो: C_FF__",
-                    "कौन-सा नंबर फिट नहीं: 3, 5, 7, 9, 11?",
-                    "100 का आधा कितना?",
-                ]
-                if quiz_only
+                styled
+                if styled
                 else [
                     "लास्ट ओवर किसे दोगे — बुमराह या शमी?",
                     "कर्ण की वफ़ादारी ताकत थी या कमज़ोरी?",
@@ -881,6 +898,7 @@ def _messages_hi(
             *shared,
             *([] if quiz_only else build_interaction_rules()),
             *build_uniqueness_rules(),
+            *memory_rules(resolved_memory),
             *([] if quiz_only else build_event_fact_rules(today)),
             *build_hindi_purity_rules(),
             *hi_output,
@@ -955,7 +973,7 @@ def _ends_at(
 
 
 def _prompt_tokens(text: str) -> set[str]:
-    cleaned = re.sub(r"[^a-z0-9\s]", " ", (text or "").lower())
+    cleaned = re.sub(r"[^a-z0-9\u0900-\u097f\s]", " ", (text or "").lower())
     return {tok for tok in cleaned.split() if tok not in _STOP_TOKENS and len(tok) > 2}
 
 
@@ -1939,6 +1957,7 @@ def agent_candidates(
     avoid_prompts: list[str] | None = None,
     insights: dict[str, Any] | None = None,
     freshness_hours: int = DEFAULT_FRESHNESS_HOURS,
+    memory: dict[str, Any] | None = None,
 ) -> list[Card]:
     """Ask OpenAI for English cards for one category. Raises MissingOpenAIKey when the key is absent.
 
@@ -1953,6 +1972,7 @@ def agent_candidates(
         avoid_prompts=avoid_prompts,
         insights=insights,
         freshness_hours=freshness_hours,
+        memory=memory,
     )
 
 
@@ -1964,6 +1984,7 @@ def agent_candidates_hi(
     avoid_prompts: list[str] | None = None,
     insights: dict[str, Any] | None = None,
     freshness_hours: int = DEFAULT_FRESHNESS_HOURS,
+    memory: dict[str, Any] | None = None,
 ) -> list[Card]:
     """Ask OpenAI for original Hindi cards for one category.
 
@@ -1978,6 +1999,7 @@ def agent_candidates_hi(
         avoid_prompts=avoid_prompts,
         insights=insights,
         freshness_hours=freshness_hours,
+        memory=memory,
     )
 
 
@@ -1990,18 +2012,25 @@ def _agent_candidates_for_lang(
     avoid_prompts: list[str] | None = None,
     insights: dict[str, Any] | None = None,
     freshness_hours: int = DEFAULT_FRESHNESS_HOURS,
+    memory: dict[str, Any] | None = None,
 ) -> list[Card]:
     rows = briefs_for(slug, briefs, now=datetime.now(UTC))
     request = max(need, int(need * 2.0))
-    avoid = list(avoid_prompts or [])
     lang = "hi" if content_lang == "hi" else "en"
+    resolved_memory, avoid = _resolved_memory(slug, lang, avoid_prompts, memory)
     verified = merge_verified_trends(slug, rows)
 
     def _one_pass(extra_avoid: list[str], count: int) -> tuple[list[Card], list[str]]:
+        pass_memory = dict(resolved_memory)
+        pass_memory["avoidPrompts"] = extra_avoid[:120]
         messages = (
-            _messages_hi(slug, count, rows, avoid_prompts=extra_avoid, insights=insights)
+            _messages_hi(
+                slug, count, rows, avoid_prompts=extra_avoid, insights=insights, memory=pass_memory
+            )
             if lang == "hi"
-            else _messages(slug, count, rows, avoid_prompts=extra_avoid, insights=insights)
+            else _messages(
+                slug, count, rows, avoid_prompts=extra_avoid, insights=insights, memory=pass_memory
+            )
         )
         raw = call_openai(messages)
         if not isinstance(raw, dict) or not isinstance(raw.get("candidates"), list):
@@ -2039,6 +2068,10 @@ def _agent_candidates_for_lang(
             have.add(card.prompt)
             if len(cards) >= need:
                 break
+    if dropped:
+        summary = ", ".join(dropped[:12])
+        extra = f" (+{len(dropped) - 12} more)" if len(dropped) > 12 else ""
+        print(f"DROP {lang}/{slug}: {len(dropped)} candidate(s): {summary}{extra}", flush=True)
     return rank_and_diversify(cards, need, insights=insights, slug=slug)
 
 
