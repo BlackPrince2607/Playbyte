@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 CATEGORIES = (
     "bollywood",
@@ -231,6 +232,54 @@ def plan_generation(
         )
     )
     return wanted[: max(0, max_calls)]
+
+
+def normalize_pool_allowlist(pools: Any) -> frozenset[tuple[str, str]] | None:
+    """Return a category/language allowlist, or None when every eligible pool may be claimed."""
+    if pools is None:
+        return None
+    if isinstance(pools, str):
+        items: list[Any] = [part.strip() for part in pools.split(",") if part.strip()]
+    elif isinstance(pools, list):
+        items = pools
+    else:
+        raise ValueError("pools must be a list of category/language pairs")
+    if not items:
+        raise ValueError("pools allowlist cannot be empty")
+    allowlist: set[tuple[str, str]] = set()
+    for item in items:
+        if isinstance(item, str):
+            raw = item.replace("/", ":")
+            if raw.count(":") != 1:
+                raise ValueError(f"Invalid generation pool: {item}")
+            category, language = raw.split(":", 1)
+        elif isinstance(item, dict):
+            category = str(item.get("category") or "")
+            language = str(item.get("language") or "")
+        else:
+            raise ValueError(f"Invalid generation pool: {item}")
+        category = category.strip()
+        language = language.strip().lower()
+        if category not in CATEGORIES or language not in LANGUAGES:
+            raise ValueError(f"Unknown generation pool: {category}/{language}")
+        allowlist.add((category, language))
+    return frozenset(allowlist)
+
+
+def validate_generation_count(*, available: int, count: int, policy: InventoryPolicy) -> None:
+    """Reject a claimed count that inventory policy cannot accept."""
+    if type(count) is not int or count < 1:
+        raise ValueError("Generation count must be a positive integer")
+    if count > MAX_BATCH_PER_CALL:
+        raise ValueError(f"Generation count cannot exceed {MAX_BATCH_PER_CALL}")
+    if available < 0:
+        raise ValueError("Available inventory cannot be negative")
+    if available >= policy.max_inventory:
+        raise ValueError("Pool is already at maximum inventory")
+    if available + count > policy.max_inventory:
+        raise ValueError("Requested count would exceed maximum inventory")
+    if available >= policy.target_inventory and count > policy.generation_batch_size:
+        raise ValueError("Requested count exceeds the policy batch for a pool already at target")
 
 
 def category_has_baseline(decisions: list[GenerationDecision], snapshots: list[InventorySnapshot], minimums: dict[str, int]) -> bool:

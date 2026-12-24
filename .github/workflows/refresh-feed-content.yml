@@ -1,10 +1,19 @@
 name: Refresh feed content
 
 on:
-  schedule:
-    # Every 2 hours — top up category/language inventory before it runs low, without replacing the live set
-    - cron: "0 */2 * * *"
+  # Scheduled refresh is paused until explicit approval.
+  # Restore later with:
+  #   schedule:
+  #     - cron: "0 */2 * * *"
   workflow_dispatch:
+    inputs:
+      pools:
+        description: >-
+          Optional comma-separated category:language allowlist, for example
+          mythology:en,kpop:hi. Leave empty to claim every currently eligible pool.
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: refresh-feed-content
@@ -29,13 +38,19 @@ jobs:
           MAJA_ADMIN_KEY: ${{ secrets.MAJA_ADMIN_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_MODEL: gpt-4o-mini
+          REFRESH_POOLS: ${{ inputs.pools }}
         run: |
           if [ -z "$MAJA_API_URL" ] || [ -z "$MAJA_ADMIN_KEY" ] || [ -z "$OPENAI_API_KEY" ]; then
             echo "Missing MAJA_API_URL, MAJA_ADMIN_KEY, or OPENAI_API_KEY secrets."
             exit 1
           fi
+          extra=()
+          if [ -n "$REFRESH_POOLS" ]; then
+            extra+=(--pools "$REFRESH_POOLS")
+          fi
           python -u scripts/refresh_feed_content.py \
             --api-url "$MAJA_API_URL" \
             --admin-key "$MAJA_ADMIN_KEY" \
             --window-hours 4 \
-            --include-images
+            --include-images \
+            "${extra[@]}"

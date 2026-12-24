@@ -38,6 +38,16 @@ def _onboarding_slugs() -> tuple[str, ...]:
 
 
 LIVE_CATEGORIES = set(_onboarding_slugs())
+UNDERFILLED_POOLS = (
+    ("mythology", "en"),
+    ("kpop", "hi"),
+    ("math-puzzles", "en"),
+    ("math-puzzles", "hi"),
+    ("word-puzzles", "en"),
+    ("word-puzzles", "hi"),
+    ("maths", "en"),
+    ("maths", "hi"),
+)
 
 
 def req(method: str, url: str, *, headers: dict[str, str], body: dict | None = None) -> dict:
@@ -602,6 +612,61 @@ def plan_agent_batch(
     return planned
 
 
+def parse_pool_allowlist(raw: str | None) -> list[dict[str, str]] | None:
+    """Parse a comma-separated category:language allowlist for targeted dispatch."""
+    if raw is None or not str(raw).strip():
+        return None
+    from app.modules.content.demand import normalize_pool_allowlist
+
+    try:
+        allowlist = normalize_pool_allowlist(raw)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
+    assert allowlist is not None
+    return [{"category": category, "language": language} for category, language in sorted(allowlist)]
+
+
+def api_supports_pool_allowlist(*, api_url: str) -> bool:
+    """True when the deployed generation-plan contract accepts an explicit pool allowlist."""
+    try:
+        spec = req("GET", f"{api_url}/openapi.json", headers={"Accept": "application/json"})
+    except RuntimeError:
+        return False
+    schemas = ((spec.get("components") or {}).get("schemas") or {}) if isinstance(spec, dict) else {}
+    plan = schemas.get("GenerationPlanIn") or {}
+    properties = plan.get("properties") or {}
+    return "pools" in properties
+
+
+def validate_planned_job_counts(jobs: list[dict[str, Any]], inventory: dict[str, Any]) -> None:
+    """Check claimed counts against live inventory and the existing min/target/max policies."""
+    from app.modules.content.demand import InventoryPolicy, validate_generation_count
+
+    rows = {
+        (str(row.get("category") or ""), str(row.get("language") or "")): row
+        for row in inventory.get("categories") or []
+        if isinstance(row, dict)
+    }
+    for job in jobs:
+        key = (str(job.get("category") or ""), str(job.get("language") or ""))
+        row = rows.get(key)
+        if row is None:
+            raise RuntimeError(f"Inventory report missing claimed pool {key[1]}/{key[0]}")
+        policy = InventoryPolicy(
+            min_inventory=int(row.get("minimumInventory") or 6),
+            target_inventory=int(row.get("targetInventory") or 12),
+            max_inventory=int(row.get("maximumInventory") or 24),
+        )
+        try:
+            validate_generation_count(
+                available=int(row.get("inventory") or 0),
+                count=int(job.get("count") or 0),
+                policy=policy,
+            )
+        except ValueError as exc:
+            raise RuntimeError(f"Invalid generation count for {key[1]}/{key[0]}: {exc}") from exc
+
+
 def fetch_rejection_history(*, api_url: str, headers: dict[str, str]) -> list[dict[str, Any]]:
     """Load prior generation rejections when the admin API exposes them."""
     try:
@@ -727,9 +792,16 @@ def main() -> int:
     parser.add_argument("--no-images", dest="include_images", action="store_false")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--skip-retire", action="store_true")
+    parser.add_argument(
+        "--pools",
+        default="",
+        help="Comma-separated category:language allowlist. Empty claims every eligible pool.",
+    )
     args = parser.parse_args()
     if args.per_category < 1:
         parser.error("--per-category must be positive")
+    if args.pools:
+        parse_pool_allowlist(args.pools)
 
     api_url = args.api_url.rstrip("/")
     headers = {
@@ -742,10 +814,13 @@ def main() -> int:
         refresh(args, api_url=api_url, headers=headers, outcome=outcome)
     except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 — finalize already-claimed jobs
         outcome.errors.append(f"{type(exc).__name__}: {exc}")
-    try:
-        refresh_games(args, api_url=api_url, headers=headers, outcome=outcome)
-    except Exception as exc:  # noqa: BLE001 — game replenishment must not hide feed results
-        outcome.errors.append(f"Game replenishment: {exc}")
+    if args.pools:
+        print("Targeted pool refresh; skipping mini-game replenishment.", flush=True)
+    else:
+        try:
+            refresh_games(args, api_url=api_url, headers=headers, outcome=outcome)
+        except Exception as exc:  # noqa: BLE001 — game replenishment must not hide feed results
+            outcome.errors.append(f"Game replenishment: {exc}")
 
     published = Counter(pool(row) for row in outcome.published)
     for key, target in outcome.targets.items():
@@ -830,15 +905,25 @@ def refresh(
             if request.get("kind") in {"plan", "refresh"}
             and (request.get("details") or {}).get("maxCalls") is not None
         ]
+        plan_body: dict[str, Any] = {"maxCalls": min(limits)} if limits else {}
+        allowlist = parse_pool_allowlist(getattr(args, "pools", None))
+        if allowlist is not None:
+            if not api_supports_pool_allowlist(api_url=api_url):
+                raise RuntimeError("Deployed API cannot target an explicit pool allowlist")
+            plan_body["pools"] = allowlist
+            plan_body["maxCalls"] = len(allowlist)
         plan = req(
             "POST",
             f"{api_url}/v1/admin/content/generation-plan",
             headers=headers,
-            body={"maxCalls": min(limits)} if limits else {},
+            body=plan_body,
         )
         jobs = plan.get("jobs")
         if not isinstance(jobs, list):
             raise RuntimeError("Generation planner did not return jobs")
+        allowed = {(row["category"], row["language"]) for row in allowlist} if allowlist is not None else None
+        if allowlist is not None and not plan.get("allowlistApplied"):
+            raise RuntimeError("Generation planner did not apply the requested pool allowlist")
         for job in jobs:
             slug, lang = pool(job)
             count = job.get("count")
@@ -848,7 +933,12 @@ def refresh(
             outcome.jobs.append(job)
             if slug not in LIVE_CATEGORIES or job.get("language") not in {"en", "hi"} or (slug, lang) in outcome.targets:
                 raise RuntimeError(f"Invalid or duplicate generation pool: {job}")
+            if allowed is not None and (slug, lang) not in allowed:
+                raise RuntimeError(f"Planner claimed unselected pool {lang}/{slug}")
             outcome.targets[(slug, lang)] = count
+        if allowlist is not None and jobs:
+            inventory = req("GET", f"{api_url}/v1/admin/content/inventory", headers=headers)
+            validate_planned_job_counts(jobs, inventory)
         print(
             f"Demand plan: {len(jobs)} category/language jobs, "
             f"estimated cost ${plan.get('estimatedCostUsd', 0)}",

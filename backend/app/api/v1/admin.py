@@ -754,8 +754,14 @@ async def list_rejections(
     }
 
 
+class GenerationPoolIn(BaseModel):
+    category: str
+    language: Literal["en", "hi"]
+
+
 class GenerationPlanIn(BaseModel):
     maxCalls: int | None = Field(default=None, ge=0, le=52)
+    pools: list[GenerationPoolIn] | None = None
 
 
 @router.post("/content/generation-plan", dependencies=[Depends(require_admin_manager)])
@@ -767,7 +773,8 @@ async def post_generation_plan(
     """Claim the category and language jobs whose shared inventory needs generation."""
     from app.modules.content.inventory import claim_generation_plan
 
-    return await claim_generation_plan(session, max_calls=body.maxCalls)
+    pools = [pool.model_dump() for pool in body.pools] if body.pools is not None else None
+    return await claim_generation_plan(session, max_calls=body.maxCalls, pools=pools)
 
 
 @router.get("/content/inventory")

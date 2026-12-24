@@ -387,7 +387,9 @@ def test_inventory_ignores_cards_the_feed_hides() -> None:
 
 def test_scheduled_workflow_and_publication_share_verification() -> None:
     workflow = (ROOT / ".github/workflows/refresh-feed-content.yml").read_text(encoding="utf-8")
-    assert 'cron: "0 */2 * * *"' in workflow
+    active = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
+    assert "schedule:" not in active
+    assert "workflow_dispatch:" in active
     assert "python -u scripts/refresh_feed_content.py" in workflow
     refresh = (ROOT / "scripts/refresh_feed_content.py").read_text(encoding="utf-8")
     assert "/v1/admin/content/generation-plan" in refresh

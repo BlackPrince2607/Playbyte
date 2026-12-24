@@ -11,7 +11,9 @@ from app.modules.content.demand import (
     available_inventory,
     category_has_baseline,
     decide_generation,
+    normalize_pool_allowlist,
     plan_generation,
+    validate_generation_count,
 )
 from app.modules.feed.game_interests import game_matches_interests
 
@@ -162,5 +164,38 @@ def test_concurrent_generation_is_skipped_while_a_job_is_running() -> None:
 
 def test_refresh_runs_every_two_hours() -> None:
     workflow = (ROOT / ".github" / "workflows" / "refresh-feed-content.yml").read_text(encoding="utf-8")
-    assert 'cron: "0 */2 * * *"' in workflow
+    active = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
+    assert "schedule:" not in active
+    assert 'cron: "0 */2 * * *"' not in active
+    assert "workflow_dispatch:" in active
+    assert "pools:" in active
     assert "sqlalchemy[asyncio]" in workflow
+    refresh = (ROOT / "scripts" / "refresh_feed_content.py").read_text(encoding="utf-8")
+    assert 'plan_body: dict[str, Any] = {"maxCalls": min(limits)} if limits else {}' in refresh
+    assert "allowlistApplied" in refresh
+
+
+def test_pool_allowlist_and_count_policy() -> None:
+    allowlist = normalize_pool_allowlist("maths:en,kpop:hi")
+    assert allowlist == frozenset({("maths", "en"), ("kpop", "hi")})
+    eight = normalize_pool_allowlist(
+        "mythology:en,kpop:hi,math-puzzles:en,math-puzzles:hi,"
+        "word-puzzles:en,word-puzzles:hi,maths:en,maths:hi"
+    )
+    assert eight is not None and len(eight) == 8
+    try:
+        normalize_pool_allowlist("cricket:en,not-a-category:en")
+        raise AssertionError("unknown pool accepted")
+    except ValueError:
+        pass
+    validate_generation_count(available=0, count=8, policy=InventoryPolicy())
+    try:
+        validate_generation_count(available=0, count=9, policy=InventoryPolicy())
+        raise AssertionError("oversized batch accepted")
+    except ValueError:
+        pass
+    try:
+        validate_generation_count(available=20, count=8, policy=InventoryPolicy())
+        raise AssertionError("count above max inventory accepted")
+    except ValueError:
+        pass

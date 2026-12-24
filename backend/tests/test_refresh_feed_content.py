@@ -71,10 +71,36 @@ class API:
             return {}
         if path.endswith("/requests/claim"):
             return {"requests": self.requests, "available": True}
+        if path == "/openapi.json":
+            return {
+                "components": {
+                    "schemas": {"GenerationPlanIn": {"properties": {"maxCalls": {}, "pools": {}}}}
+                }
+            }
+        if method == "GET" and path.endswith("/content/inventory"):
+            return {
+                "categories": [
+                    {
+                        "category": job["category"],
+                        "language": job["language"],
+                        "inventory": 0,
+                        "minimumInventory": 6,
+                        "targetInventory": 12,
+                        "maximumInventory": 24,
+                    }
+                    for job in self.jobs
+                ]
+            }
         if path.endswith("/generation-plan"):
             if self.fail_plan:
                 raise RuntimeError("planner temporarily unavailable")
-            return {"jobs": self.jobs}
+            requested = (body or {}).get("pools")
+            jobs = self.jobs
+            if requested:
+                allowed = {(row["category"], row["language"]) for row in requested}
+                jobs = [row for row in self.jobs if (row["category"], row["language"]) in allowed]
+                return {"jobs": jobs, "allowlistApplied": True, "requestedPools": requested}
+            return {"jobs": jobs}
         if path.endswith("/finish"):
             assert body
             if self.fail_finish and "/generation-runs/" in path:
@@ -140,6 +166,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> API:
 def test_full_success_uses_claimed_job_id_and_retires_only_expired(api: API) -> None:
     assert refresh.main() == 0
     assert api.payload("/generation-plan") == {"maxCalls": 3}
+    assert "pools" not in api.payload("/generation-plan")
     assert api.created[0]["generationBatchId"] == "job-en"
     assert api.payload("/job-en/finish")["status"] == "published"
     assert api.payload("/request/finish")["status"] == "completed"
@@ -508,6 +535,104 @@ def test_same_run_retry_after_failed_post(api: API, monkeypatch: pytest.MonkeyPa
     refresh.main()
     assert api.create_attempts == 2
     assert len(api.created) == 1
+
+
+def test_targeted_dispatch_claims_only_allowlisted_pools(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.jobs = [
+        {"category": "maths", "language": "en", "count": 8, "runId": "job-maths"},
+        {"category": "cricket", "language": "en", "count": 1, "runId": "job-cricket"},
+        {"category": "kpop", "language": "hi", "count": 7, "runId": "job-kpop"},
+    ]
+    seen: list[tuple[str, str]] = []
+
+    def capture(history, **kwargs):
+        seen.extend((job["category"], job["language"]) for job in kwargs.get("jobs") or [])
+        return []
+
+    monkeypatch.setattr(refresh, "plan_agent_batch", capture)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [str(SCRIPT), "--api-url", "https://local-test.invalid", "--pools", "maths:en,kpop:hi"],
+    )
+    refresh.main()
+    payload = api.payload("/generation-plan")
+    assert payload["pools"] == [
+        {"category": "kpop", "language": "hi"},
+        {"category": "maths", "language": "en"},
+    ]
+    assert payload["maxCalls"] == 2
+    assert seen == [("maths", "en"), ("kpop", "hi")]
+    assert not any(path.endswith("/content/game-replenishment-plan") for _, path, _ in api.calls)
+    assert ("cricket", "en") not in seen
+
+
+def test_targeted_dispatch_rejects_unselected_planner_jobs(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.jobs = [
+        {"category": "maths", "language": "en", "count": 8, "runId": "job-maths"},
+        {"category": "cricket", "language": "en", "count": 1, "runId": "job-cricket"},
+    ]
+
+    def leak(method: str, url: str, *, headers: dict, body: dict | None = None) -> dict:
+        path = urlsplit(url).path
+        if path.endswith("/generation-plan"):
+            api.calls.append((method, path, body))
+            return {"jobs": api.jobs, "allowlistApplied": True}
+        return api(method, url, headers=headers, body=body)
+
+    monkeypatch.setattr(refresh, "req", leak)
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: pytest.fail("Model called"))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [str(SCRIPT), "--api-url", "https://local-test.invalid", "--pools", "maths:en"],
+    )
+    assert refresh.main() == 1
+    assert api.created == []
+
+
+def test_targeted_dispatch_rejects_counts_above_policy(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.jobs = [{"category": "maths", "language": "en", "count": 9, "runId": "job-maths"}]
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: pytest.fail("Model called"))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [str(SCRIPT), "--api-url", "https://local-test.invalid", "--pools", "maths:en"],
+    )
+    assert refresh.main() == 1
+    assert api.created == []
+
+
+def test_targeted_dispatch_requires_allowlist_capable_api(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def old_api(method: str, url: str, *, headers: dict, body: dict | None = None) -> dict:
+        path = urlsplit(url).path
+        if path == "/openapi.json":
+            return {"components": {"schemas": {"GenerationPlanIn": {"properties": {"maxCalls": {}}}}}}
+        if path.endswith("/generation-plan"):
+            pytest.fail("Planner claimed jobs before allowlist support was confirmed")
+        return api(method, url, headers=headers, body=body)
+
+    monkeypatch.setattr(refresh, "req", old_api)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [str(SCRIPT), "--api-url", "https://local-test.invalid", "--pools", "maths:en"],
+    )
+    assert refresh.main() == 1
+    assert not any(path.endswith("/generation-plan") for _, path, _ in api.calls)
+
+
+def test_unfiltered_dispatch_still_claims_planner_jobs_without_an_allowlist(api: API) -> None:
+    assert refresh.main() == 0
+    assert api.payload("/generation-plan") == {"maxCalls": 3}
 
 
 def test_bad_trailer_host_or_id_is_not_playable() -> None:

@@ -10,6 +10,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.common.errors import AppError
 from app.infrastructure.postgres.models import (
     Category,
     ContentCategoryPolicy,
@@ -36,6 +37,8 @@ from app.modules.content.demand import (
     InventorySnapshot,
     available_inventory,
     decide_generation,
+    normalize_pool_allowlist,
+    validate_generation_count,
 )
 from app.modules.content.topics import PUBLICATION_LOCK_KEY
 
@@ -349,11 +352,22 @@ def build_decisions(data: dict) -> list[GenerationDecision]:
     return decisions
 
 
-async def claim_generation_plan(session: AsyncSession, *, max_calls: int | None = None) -> dict:
+async def claim_generation_plan(
+    session: AsyncSession,
+    *,
+    max_calls: int | None = None,
+    pools: list[dict[str, str]] | list[str] | str | None = None,
+) -> dict:
     """Choose category/language jobs and record them as running so concurrent refreshes skip them."""
+    try:
+        allowlist = normalize_pool_allowlist(pools)
+    except ValueError as exc:
+        raise AppError("invalid_generation_pools", str(exc), 400) from exc
     await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": PUBLICATION_LOCK_KEY + 1})
     data = await collect_inventory(session)
     decisions = build_decisions(data)
+    if allowlist is not None:
+        decisions = [decision for decision in decisions if (decision.category, decision.language) in allowlist]
     limit = max_calls if max_calls is not None else None
 
     def last_attempt(decision: GenerationDecision) -> float:
@@ -373,6 +387,18 @@ async def claim_generation_plan(session: AsyncSession, *, max_calls: int | None 
         planned = [decision for decision in ordered if decision.generate][:MAX_MODEL_CALLS_PER_RUN]
     else:
         planned = [decision for decision in ordered if decision.generate][:limit]
+    for decision in planned:
+        policy = data["policies"][decision.category]
+        try:
+            validate_generation_count(
+                available=int(decision.inventory.get("available", 0) or 0),
+                count=decision.count,
+                policy=policy,
+            )
+        except ValueError as exc:
+            raise AppError("invalid_generation_count", str(exc), 400) from exc
+        if allowlist is not None and (decision.category, decision.language) not in allowlist:
+            raise AppError("invalid_generation_pools", "Planner selected a pool outside the allowlist", 400)
     jobs = []
     for decision in planned:
         run = GenerationRun(
@@ -405,6 +431,11 @@ async def claim_generation_plan(session: AsyncSession, *, max_calls: int | None 
         "decisions": [decision_payload(decision) for decision in decisions],
         "estimatedCostUsd": round(sum(job["estimatedCostUsd"] for job in jobs), 4),
         "modelCalls": len(jobs),
+        "allowlistApplied": allowlist is not None,
+        "requestedPools": [
+            {"category": category, "language": language}
+            for category, language in sorted(allowlist or ())
+        ],
     }
 
 
