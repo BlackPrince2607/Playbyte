@@ -6,7 +6,7 @@ MAJA uses **Firebase Cloud Messaging HTTP v1** directly — not Expo Push.
 
 | Asset | Where |
 |-------|--------|
-| Firebase project | `maja-b8d59` |
+| Firebase project | `maja-9cf82` |
 | Android package | `app.maja.mobile` |
 | Client config | `apps/mobile/google-services.json` |
 | Server key | `FCM_SERVICE_ACCOUNT_JSON` (path or raw JSON). Never commit `*-firebase-adminsdk-*.json`. |
@@ -34,8 +34,8 @@ Daily cap: 3 remote pushes per user (UTC day). Deduped by `notification_deliveri
 Set these on **both** the API service and the Worker service:
 
 ```text
-FCM_PROJECT_ID=maja-b8d59
-FCM_SERVICE_ACCOUNT_JSON={"type":"service_account","project_id":"maja-b8d59",...}
+FCM_PROJECT_ID=maja-9cf82
+FCM_SERVICE_ACCOUNT_JSON={"type":"service_account","project_id":"maja-9cf82",...}
 ```
 
 Notes:
@@ -48,7 +48,7 @@ Notes:
 ## Backend (local)
 
 ```bash
-FCM_PROJECT_ID=maja-b8d59
+FCM_PROJECT_ID=maja-9cf82
 FCM_SERVICE_ACCOUNT_JSON=/absolute/path/to/serviceAccount.json
 # or paste the raw JSON string
 ```

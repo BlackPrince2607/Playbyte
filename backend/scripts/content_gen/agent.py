@@ -998,7 +998,11 @@ def _ends_at(
 
 def _prompt_tokens(text: str) -> set[str]:
     cleaned = re.sub(r"[^a-z0-9\u0900-\u097f\s]", " ", (text or "").lower())
-    return {tok for tok in cleaned.split() if tok not in _STOP_TOKENS and len(tok) > 2}
+    return {
+        tok
+        for tok in cleaned.split()
+        if tok not in _STOP_TOKENS and (len(tok) > 2 or tok.isdigit())
+    }
 
 
 _NAME_STOP = frozenset(
@@ -1508,6 +1512,25 @@ def validate_candidates(
         )
         cleaned["questionType"] = _candidate_content_type(cleaned)
         cleaned["category"] = normalize_slug(str(cleaned.get("category") or slug))
+        brief_raw = cleaned.get("briefId")
+        if brief_raw is not None and str(brief_raw).strip().lower() in {
+            "",
+            "none",
+            "null",
+            "n/a",
+            "na",
+            "undefined",
+            "-",
+        }:
+            cleaned["briefId"] = None
+        elif (
+            cleaned.get("briefId")
+            and str(cleaned.get("briefId")) not in by_id
+            and is_quiz_only_category(slug)
+            and cleaned.get("questionType") != "prediction"
+        ):
+            # Quiz-only pools have no event briefs. A stray id must not reject an evergreen puzzle.
+            cleaned["briefId"] = None
         reason = _reject(cleaned, slug, by_id, allowed_bank, today=today, content_lang=lang)
         if reason:
             dropped.append(f"{index}:{reason}")
@@ -1544,10 +1567,24 @@ def validate_candidates(
         ):
             dropped.append(f"{index}:unverified-trend")
             continue
-        if any(near_duplicate_prompt(prompt, prev) for prev in kept_prompts):
+        if slug in {"maths", "math-puzzles"}:
+            from app.modules.content.duplicates import token_similarity
+            from app.modules.content.math_duplicates import math_repeat_reason
+
+            if any(token_similarity(prompt, prev) >= 0.55 for prev in kept_prompts):
+                dropped.append(f"{index}:near-duplicate")
+                continue
+            if any(token_similarity(prompt, prev) >= 0.55 for prev in local_avoid):
+                dropped.append(f"{index}:avoid-near-duplicate")
+                continue
+            math_reason = math_repeat_reason(prompt, [*kept_prompts, *local_avoid])
+            if math_reason:
+                dropped.append(f"{index}:{math_reason}")
+                continue
+        elif any(near_duplicate_prompt(prompt, prev) for prev in kept_prompts):
             dropped.append(f"{index}:near-duplicate")
             continue
-        if any(near_duplicate_prompt(prompt, prev) for prev in local_avoid):
+        elif any(near_duplicate_prompt(prompt, prev) for prev in local_avoid):
             dropped.append(f"{index}:avoid-near-duplicate")
             continue
         if copied_style_example(prompt, slug, lang):
@@ -2172,15 +2209,24 @@ def _agent_candidates_for_lang(
                 index_text, reason = entry.split(":", 1)
                 index = int(index_text)
                 if 0 <= index < len(candidates) and isinstance(candidates[index], dict):
-                    prompt = str(candidates[index].get("prompt") or candidates[index].get("question") or "")
+                    candidate = candidates[index]
+                    prompt = str(candidate.get("prompt") or candidate.get("question") or "")
+                    payload = dict(candidate)
+                else:
+                    payload = {"prompt": prompt, "reason": reason}
             elif ":" in entry:
                 prompt = entry.rsplit(":", 1)[-1]
+                payload = {"prompt": prompt, "reason": reason}
+            else:
+                payload = {"prompt": prompt, "reason": reason}
             drop_sink.append(
                 {
                     "category": slug,
                     "language": lang,
                     "prompt": prompt,
                     "reason": reason,
+                    "briefId": payload.get("briefId"),
+                    "payload": payload,
                 }
             )
 

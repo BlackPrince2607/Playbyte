@@ -17,6 +17,8 @@ import {
 import { fetchDailySummary, peekDailySummary } from "../../lib/dailySummaryCache";
 import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
+import { visibleCategories } from "../../lib/categoryAvailability";
+import { useCategoryAvailability } from "../../lib/categoryAvailabilityStore";
 import { DAILY_CATEGORIES, type BattleCategory } from "../battle/categories";
 import { dailyDayKey, remainingUntilReset } from "./countdown";
 
@@ -62,8 +64,10 @@ export function DailyCategoriesScreen({
   const { t, fonts: ui } = useLanguage();
   const viewerId = useAuth().user?.id ?? "";
   const reduced = prefersReducedMotion();
+  const availabilityTick = useCategoryAvailability();
+  const dailyCategories = useMemo(() => visibleCategories(DAILY_CATEGORIES), [availabilityTick]);
   const [dayKey, setDayKey] = useState(dailyDayKey());
-  const todayKeys = useMemo(() => dailyKeysForCategories(DAILY_CATEGORIES, dayKey), [dayKey]);
+  const todayKeys = useMemo(() => dailyKeysForCategories(dailyCategories, dayKey), [dailyCategories, dayKey]);
   const [summary, setSummary] = useState<DailyLeaderboardSummary | null>(() => peekDailySummary(viewerId, todayKeys));
   const [statusReady, setStatusReady] = useState(() => summary != null);
   const fadeSettledStatus = useRef(summary == null);
@@ -150,7 +154,7 @@ export function DailyCategoriesScreen({
     }
   };
 
-  const availableCount = DAILY_CATEGORIES.length;
+  const availableCount = dailyCategories.length;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -204,7 +208,7 @@ export function DailyCategoriesScreen({
           </Text>
         </View>
         <View style={styles.list}>
-          {DAILY_CATEGORIES.map((cat, index) => {
+          {dailyCategories.map((cat, index) => {
             const gameKey = pickDailyGameKeyForCategory(cat, dayKey);
             const st = gameKey ? summary?.games?.[gameKey] : undefined;
             const played = Boolean(st?.played || st?.locked);

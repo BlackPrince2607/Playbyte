@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.infrastructure.postgres.db import get_session
 from app.infrastructure.postgres.models import CrowdSnapshot, Moment
 from app.modules.economy.rules import parse_local_date
+from app.modules.feed.availability import assert_moment_available
 from app.modules.feed.service import (
     friends_on_moment,
     my_response,
@@ -57,6 +58,7 @@ async def get_moment(
     actor: Actor = Depends(get_actor),
     lang: str | None = Query(default=None, max_length=16),
 ) -> dict:
+    await assert_moment_available(session, moment_id)
     m = await session.get(Moment, moment_id, options=[selectinload(Moment.options), selectinload(Moment.category)])
     if m is None:
         raise AppError("not_found", "Moment not found.", 404)
@@ -83,6 +85,7 @@ async def get_result(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_moment_available(session, moment_id)
     snap = await session.get(CrowdSnapshot, moment_id)
     if snap is None:
         raise AppError("not_found", "No result yet.", 404)
@@ -104,6 +107,7 @@ async def get_friends(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_moment_available(session, moment_id)
     if not actor.user_id:
         return {"friends": []}
     return {"friends": await friends_on_moment(session, actor.user_id, moment_id)}
@@ -127,6 +131,7 @@ async def post_response(
         window_seconds=60,
     ):
         raise AppError("rate_limited", "Too many responses. Slow down.", 429)
+    await assert_moment_available(session, moment_id)
     return await submit_response(
         session,
         actor,
@@ -143,6 +148,7 @@ async def post_share_card(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_moment_available(session, moment_id)
     return await moment_share_card(session, actor, moment_id)
 
 
@@ -152,6 +158,7 @@ async def put_like(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_moment_available(session, moment_id)
     _limit_social(actor, "like", get_settings().rate_limit_social_per_minute)
     return await set_like(session, actor, moment_id, liked=True)
 
@@ -162,6 +169,7 @@ async def delete_like(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_moment_available(session, moment_id)
     _limit_social(actor, "like", get_settings().rate_limit_social_per_minute)
     return await set_like(session, actor, moment_id, liked=False)
 
@@ -173,6 +181,7 @@ async def post_share(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_moment_available(session, moment_id)
     _limit_social(actor, "share", get_settings().rate_limit_social_per_minute)
     return await record_share(session, actor, moment_id, body.channel if body else None)
 
@@ -185,6 +194,7 @@ async def get_comments(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_moment_available(session, moment_id)
     return await list_comments(session, actor, moment_id, cursor=cursor, limit=limit)
 
 
@@ -195,6 +205,7 @@ async def post_comment(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_moment_available(session, moment_id)
     _limit_social(actor, "comment", get_settings().rate_limit_comments_per_minute)
     return await add_comment(session, actor, moment_id, body.body)
 
@@ -206,4 +217,5 @@ async def remove_comment(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_moment_available(session, moment_id)
     return await delete_comment(session, actor, moment_id, comment_id)

@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from app.modules.content.duplicates import token_similarity
+from app.modules.content.puzzle_meta import puzzle_difficulty, puzzle_letters
 from scripts.content_gen.catalog import Card
 
 PUZZLE_FORMATS = (
@@ -284,7 +285,7 @@ _MARKS = re.compile(r"[\u0900-\u0903\u093a-\u094f\u0951-\u0957\u093c]")
 
 
 def _letters(text: str) -> str:
-    return "".join(ch for ch in text if ch.isalnum() or "\u0900" <= ch <= "\u097f")
+    return puzzle_letters(text)
 
 
 def _clusters(text: str) -> list[str]:
@@ -311,12 +312,7 @@ def _scramble(answer: str, rng: random.Random) -> str:
 
 
 def _difficulty(answer: str) -> str:
-    size = len(_letters(answer))
-    if size <= 4:
-        return "easy"
-    if size <= 7:
-        return "medium"
-    return "hard"
+    return puzzle_difficulty(answer)
 
 
 def _hide(answer: str) -> str:
@@ -522,8 +518,10 @@ def category_word_puzzles(
 
 def puzzle_metadata(card: Card, language: str) -> dict[str, Any]:
     answer = next((str(opt.get("label") or "") for opt in card.options if opt.get("isCorrect")), "")
-    difficulty = next((tag.split(":", 1)[1] for tag in card.tags if tag.startswith("difficulty:")), "medium")
-    theme = next((tag.split(":", 1)[1] for tag in card.tags if tag.startswith("theme:")), card.category_slug)
+    difficulty = puzzle_difficulty(answer)
+    from app.modules.content.puzzle_meta import puzzle_theme
+
+    theme = puzzle_theme(card.category_slug, card.concept_key)
     return {
         "category": card.category_slug,
         "theme": theme,

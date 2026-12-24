@@ -308,7 +308,7 @@ def publish_moment(
         "restrictedTopic": "none",
         "startsAt": starts.isoformat().replace("+00:00", "Z"),
         "scoringMode": moment.get("scoringMode") or "none",
-        "tags": list(moment.get("tags") or ["poll"]),
+        "tags": publishable_tags(moment),
     }
     prompt_hi = moment.get("promptHi") or moment.get("prompt_hi")
     if prompt_hi:
@@ -364,6 +364,19 @@ def publish_moment(
         return False
 
 
+KNOWN_CONTENT_TAGS = frozenset({"game", "poll", "quiz", "trivia"})
+
+
+def publishable_tags(moment: dict[str, Any]) -> list[str]:
+    """Keep only tags the publication API accepts. Puzzle metadata stays on the card."""
+    tags = [str(tag) for tag in (moment.get("tags") or []) if str(tag) in KNOWN_CONTENT_TAGS]
+    if tags:
+        return tags
+    if moment.get("scoringMode") == "correct_option":
+        return ["quiz"]
+    return ["poll"]
+
+
 def moment_create_body(moment: dict[str, Any], *, category_id: str, starts: datetime) -> dict[str, Any]:
     prompt = str(moment["prompt"]).strip()
     body: dict[str, Any] = {
@@ -374,7 +387,7 @@ def moment_create_body(moment: dict[str, Any], *, category_id: str, starts: date
         "restrictedTopic": "none",
         "startsAt": starts.isoformat().replace("+00:00", "Z"),
         "scoringMode": moment.get("scoringMode") or "none",
-        "tags": list(moment.get("tags") or ["poll"]),
+        "tags": publishable_tags(moment),
         "categorySlug": moment.get("categorySlug"),
     }
     prompt_hi = moment.get("promptHi") or moment.get("prompt_hi")
@@ -539,6 +552,96 @@ def recoverable_staged_rows(
             found.append(row)
             counts[key] += 1
     return found
+
+
+def recovered_draft_issue(
+    moment: dict[str, Any],
+    history: list[dict[str, Any]],
+    *,
+    moment_id: str,
+) -> str | None:
+    """Re-check a recovered draft against current schema, quality, and duplicate rules."""
+    from app.modules.content.duplicates import duplicate_reason
+    from app.modules.content.lifecycle import policy_for
+    from app.modules.content.quality import Candidate, evaluate_candidate
+    from scripts.content_gen.catalog import has_devanagari
+
+    prompt = str(moment.get("prompt") or "").strip()
+    if len(prompt) < 8:
+        return "schema"
+    labels = _option_labels(moment)
+    if len(labels) < 2 or len(labels) > 4:
+        return "schema"
+    scoring = str(moment.get("scoringMode") or "none")
+    if scoring == "correct_option":
+        correct = 0
+        for opt in moment.get("options") or []:
+            if isinstance(opt, dict) and opt.get("isCorrect"):
+                correct += 1
+        if correct != 1:
+            return "schema"
+    language = pool(moment)[1]
+    if language == "hi" and not has_devanagari(prompt):
+        return "schema"
+    if language == "en" and has_devanagari(prompt):
+        return "schema"
+    others = [
+        published_prompt(row)
+        for row in history
+        if row.get("prompt") and str(row.get("id") or "") != moment_id
+    ]
+    reason = duplicate_reason(
+        prompt=prompt,
+        language=language,
+        concept=moment.get("contentConceptId"),
+        topic_id=moment.get("topicId"),
+        history=others,
+    )
+    if reason:
+        return reason
+    if pool(moment)[0] in {"maths", "math-puzzles"}:
+        from app.modules.content.math_duplicates import math_repeat_reason
+
+        math_reason = math_repeat_reason(
+            prompt,
+            [
+                str(row.get("prompt") or "")
+                for row in history
+                if row.get("prompt") and str(row.get("id") or "") != moment_id and pool(row) == pool(moment)
+            ],
+        )
+        if math_reason:
+            return math_reason
+    option_rows = [
+        opt if isinstance(opt, dict) else {"label": str(opt), "isCorrect": False}
+        for opt in (moment.get("options") or [])
+    ]
+    evaluation = evaluate_candidate(
+        Candidate(
+            prompt=prompt,
+            options=option_rows,
+            category=pool(moment)[0],
+            language=language,
+            content_format=moment.get("contentFormat"),
+            content_type=moment.get("contentType"),
+            scoring_mode=scoring,
+            tags=list(moment.get("tags") or []),
+            content_class=moment.get("contentClass"),
+            source_reference=moment.get("sourceReference"),
+            brief_id=moment.get("briefId"),
+            concept_id=moment.get("contentConceptId"),
+            concept_key=moment.get("conceptKey"),
+            explanation=moment.get("explanation"),
+            verification_status=moment.get("verificationStatus"),
+            history=others,
+        )
+    )
+    if evaluation.outcome != "approved":
+        return "quality"
+    minimum = policy_for(pool(moment)[0]).min_quality
+    if evaluation.overall_score / 100 < minimum:
+        return "quality"
+    return None
 
 
 def staged_match(row: dict[str, Any], moment: dict[str, Any]) -> bool:
@@ -805,6 +908,13 @@ def plan_agent_batch(
             if reason:
                 print(f"SKIP {reason} {lang}/{slug}: {row['prompt'][:60]}", flush=True)
                 continue
+            if slug in {"maths", "math-puzzles"}:
+                from app.modules.content.math_duplicates import math_repeat_reason
+
+                math_reason = math_repeat_reason(row["prompt"], pool_prompts)
+                if math_reason:
+                    print(f"SKIP {math_reason} {lang}/{slug}: {row['prompt'][:60]}", flush=True)
+                    continue
             if (slug in QUIZ_ONLY_SLUGS or "word-puzzle" in set(row.get("tags") or [])) and superficial_variation(
                 row["prompt"], pool_prompts
             ):
@@ -944,6 +1054,9 @@ def record_feed_rejection(
     reason: str,
     run_id: str | None = None,
     dry_run: bool = False,
+    payload: dict[str, Any] | None = None,
+    details: dict[str, Any] | None = None,
+    quality_score: float | None = None,
 ) -> None:
     """Persist a generation or publication drop so the next run can avoid it."""
     if dry_run or not str(prompt or "").strip():
@@ -954,7 +1067,12 @@ def record_feed_rejection(
         "prompt": str(prompt)[:300],
         "stage": stage,
         "reason": str(reason)[:500],
+        "payload": payload if payload is not None else {"prompt": prompt},
     }
+    if details is not None:
+        body["details"] = details
+    if quality_score is not None:
+        body["qualityScore"] = quality_score
     if run_id:
         body["generationBatchId"] = run_id
     try:
@@ -1274,6 +1392,11 @@ def refresh(
                 reason=str(drop.get("reason") or "dropped"),
                 run_id=job_ids.get((str(drop.get("category") or ""), str(drop.get("language") or ""))),
                 dry_run=args.dry_run,
+                payload=drop.get("payload") if isinstance(drop.get("payload"), dict) else {
+                    "prompt": drop.get("prompt"),
+                    "briefId": drop.get("briefId"),
+                    "reason": drop.get("reason"),
+                },
             )
 
     from app.modules.content.duplicates import duplicate_reason, shared_concept
@@ -1296,23 +1419,43 @@ def refresh(
     submitted: set[tuple[str, str]] = set()
     claimed_stage_ids: set[str] = set()
     recoverable = recoverable_staged_rows(history, outcome.targets)
+    moment_details: dict[str, dict[str, Any]] = {}
+    if recoverable:
+        detail_payload = req("GET", f"{api_url}/v1/admin/moments", headers=headers)
+        detail_rows = detail_payload.get("moments")
+        if not isinstance(detail_rows, list):
+            raise RuntimeError("Invalid moment detail response")
+        moment_details = {
+            str(item.get("id")): item
+            for item in detail_rows
+            if isinstance(item, dict) and item.get("id")
+        }
     for row in recoverable:
         key = pool(row)
         if published[key] >= outcome.targets.get(key, 0):
             continue
+        staged_id = str(row.get("id") or "")
+        if not staged_id:
+            continue
+        detail = {**row, **moment_details.get(staged_id, {})}
+        issue = recovered_draft_issue(detail, history, moment_id=staged_id)
+        claimed_stage_ids.add(staged_id)
+        if issue:
+            print(
+                f"SKIP recover {issue} {key[1]}/{key[0]}: {str(row.get('prompt') or '')[:60]}",
+                flush=True,
+            )
+            continue
         staged_row = {
-            **row,
-            "prompt": row.get("prompt"),
+            **detail,
+            "prompt": detail.get("prompt") or row.get("prompt"),
             "categorySlug": key[0],
             "contentLang": key[1],
-            "_stagedId": str(row.get("id") or ""),
-            "_stagedStatus": str(row.get("status") or "draft"),
+            "_stagedId": staged_id,
+            "_stagedStatus": str(row.get("status") or detail.get("status") or "draft"),
         }
-        if not staged_row["_stagedId"]:
-            continue
-        claimed_stage_ids.add(staged_row["_stagedId"])
         published[key] += 1
-        submitted.add((key[1], str(row.get("prompt") or "").strip().lower()))
+        submitted.add((key[1], str(staged_row.get("prompt") or "").strip().lower()))
         outcome.staged.append(staged_row)
         print(f"RECOVER staged {key[1]}/{key[0]}: {str(row.get('prompt') or '')[:60]}", flush=True)
     # Allow fresh media inside the requested count, rather than counting a
@@ -1344,10 +1487,19 @@ def refresh(
             None,
         )
         if reuse:
-            claimed_stage_ids.add(str(reuse["id"]))
+            reuse_id = str(reuse["id"])
+            detail = {**reuse, **moment_details.get(reuse_id, {}), **raw}
+            issue = recovered_draft_issue(detail, history, moment_id=reuse_id)
+            claimed_stage_ids.add(reuse_id)
+            if issue:
+                print(
+                    f"SKIP recover {issue} {key[1]}/{key[0]}: {str(raw.get('prompt') or '')[:60]}",
+                    flush=True,
+                )
+                continue
             staged_row = {
                 **raw,
-                "_stagedId": str(reuse["id"]),
+                "_stagedId": reuse_id,
                 "_stagedStatus": str(reuse.get("status") or "draft"),
             }
             published[key] += 1
@@ -1371,8 +1523,33 @@ def refresh(
                 reason=reason,
                 run_id=job_ids.get(key),
                 dry_run=args.dry_run,
+                payload=raw,
             )
             continue
+        if key[0] in {"maths", "math-puzzles"}:
+            from app.modules.content.math_duplicates import math_repeat_reason
+
+            pool_history = [
+                str(row.get("prompt") or "")
+                for row in history
+                if pool(row) == key and row.get("prompt")
+            ]
+            math_reason = math_repeat_reason(str(raw.get("prompt") or ""), pool_history)
+            if math_reason:
+                print(f"SKIP {math_reason} {key[1]}/{key[0]}: {str(raw.get('prompt') or '')[:60]}", flush=True)
+                record_feed_rejection(
+                    api_url=api_url,
+                    headers=headers,
+                    category=key[0],
+                    language=key[1],
+                    prompt=str(raw.get("prompt") or ""),
+                    stage="duplicate",
+                    reason=math_reason,
+                    run_id=job_ids.get(key),
+                    dry_run=args.dry_run,
+                    payload=raw,
+                )
+                continue
         if key[0] in {"word-puzzles", "math-puzzles", "maths"}:
             from scripts.content_gen.generation_memory import superficial_variation
 
@@ -1467,11 +1644,39 @@ def refresh(
                 f"{', '.join(evaluation.rejection_reasons) or 'review'}): "
                 f"{str(moment.get('prompt') or '')[:60]}"
             )
+            record_feed_rejection(
+                api_url=api_url,
+                headers=headers,
+                category=key[0],
+                language=key[1],
+                prompt=str(moment.get("prompt") or ""),
+                stage="quality",
+                reason=(evaluation.rejection_reasons[0] if evaluation.rejection_reasons else "quality-below-threshold"),
+                run_id=job_ids.get(key),
+                dry_run=args.dry_run,
+                payload=moment,
+                details=evaluation.to_dict(),
+                quality_score=evaluation.overall_score / 100,
+            )
             continue
         minimum = policy_for(str(moment.get("categorySlug") or "")).min_quality
         if evaluation.overall_score / 100 < minimum:
             outcome.rejected[key] += 1
             print(f"SKIP low quality ({evaluation.overall_score}): {str(moment.get('prompt') or '')[:60]}")
+            record_feed_rejection(
+                api_url=api_url,
+                headers=headers,
+                category=key[0],
+                language=key[1],
+                prompt=str(moment.get("prompt") or ""),
+                stage="quality",
+                reason="quality-below-minimum",
+                run_id=job_ids.get(key),
+                dry_run=args.dry_run,
+                payload=moment,
+                details=evaluation.to_dict(),
+                quality_score=evaluation.overall_score / 100,
+            )
             continue
 
         submit_key = (key[1], str(moment.get("prompt") or "").strip().lower())

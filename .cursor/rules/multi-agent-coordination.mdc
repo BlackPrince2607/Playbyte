@@ -1,0 +1,47 @@
+---
+description: Keep parallel agents in this shared checkout from overwriting each other
+alwaysApply: true
+---
+
+# Multiple agents share this working tree
+
+Several agents edit `D:\Play` at the same time, on `main`, with a large set of uncommitted changes. Treat every uncommitted change as another agent's work.
+
+## Before editing
+
+1. Read `.cursor/agent-coordination.md` and stay inside the lane that matches your task.
+2. Re-read each target file from disk immediately before changing it. Do not write from a copy loaded earlier in the conversation.
+3. If a file changed since you last read it, merge your change into the current contents.
+
+## While editing
+
+1. Make small, targeted replacements. Do not rewrite or reformat a whole file that other lanes also use.
+2. Preserve unrelated changes already in the file, including changes from other tasks.
+3. Shared files have one owner at a time. Other lanes add only the lines their task requires:
+   - `apps/mobile/src/MainShell.tsx`
+   - `apps/mobile/src/i18n/strings.ts`
+   - `apps/mobile/src/i18n/chrome.ts`
+   - `apps/mobile/src/screens/feed/GuessFeedPage.tsx`
+   - `apps/mobile/src/screens/feed/FeedScreen.tsx`
+   - `apps/mobile/src/game/ui/GameHost.tsx`
+   - `apps/mobile/src/game/ui/kit.tsx`
+   - `apps/mobile/src/theme/colors.ts`
+   - `apps/mobile/src/theme/typography.ts`
+   - `apps/mobile/src/context/AppContext.tsx`
+   - `apps/mobile/package.json`
+   - `pnpm-lock.yaml`
+   - `backend/app/infrastructure/postgres/models.py`
+   - `backend/app/api/v1/__init__.py`
+4. After writing, read the file again and confirm your change and the earlier changes are both present.
+
+## Leave alone
+
+- Do not run `git checkout`, `git restore`, `git reset`, `git stash`, `git clean`, or `git commit` unless the user asks in your own conversation.
+- Do not delete or move `tmp-*` screenshots, videos, logs, APKs, or AABs. Other agents use them as references.
+- Do not start a release APK/AAB build, stop the local API on port 8000, or stop the CMS on port 3100 unless your task is that build or server.
+- Do not apply database migrations to a shared database unless your task requires it.
+- Do not change coin amounts, typography tokens, or feed colors outside the lane that owns them.
+
+## Finishing
+
+Report the files you changed. If you noticed that another change disappeared from a file you touched, say which file and which change.

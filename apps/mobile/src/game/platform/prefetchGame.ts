@@ -1,4 +1,5 @@
 import type { FeedGame } from "../../api";
+import { gameKeyAvailable } from "../../lib/categoryAvailability";
 import { resolveGame } from "../core/resolve";
 import { engineRegistry } from "../engines";
 import { registerEngines } from "../engines/manifest";
@@ -36,6 +37,7 @@ export function isGameWarm(card: FeedGame): boolean {
  * Safe to call repeatedly; work is deduped per engine/variation.
  */
 export function prefetchGame(card: FeedGame): void {
+  if (!gameKeyAvailable(card.key)) return;
   registerEngines();
   const resolved = resolveGame(card, {
     hasEngine: (id) => engineRegistry.has(id),

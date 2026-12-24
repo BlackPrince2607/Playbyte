@@ -267,7 +267,9 @@ async def daily_board(
     seed: bool = True,
 ) -> dict:
     game = await session.get(MiniGame, game_key)
-    if game is None or game.status != "enabled":
+    from app.modules.feed.availability import game_available
+
+    if game is None or game.status != "enabled" or not game_available(game_key, getattr(game, "engine", None)):
         raise AppError("not_found", "Game not available.", 404)
 
     limit = max(1, min(limit, MAX_LIMIT))
@@ -330,9 +332,11 @@ async def daily_board(
 
 async def daily_summary(session: AsyncSession, game_keys: list[str], viewer: UUID | None) -> dict:
     """Compact per-game status for the Daily home list."""
-    keys = [k for k in game_keys if k][:80]
+    from app.modules.feed.availability import game_available
+
+    keys = [k for k in game_keys if k and game_available(k)][:80]
     if not keys:
-        keys = daily_game_keys()[:40]
+        keys = [k for k in daily_game_keys() if game_available(k)][:40]
 
     day_start = daily_day_start()
     resets_at = daily_day_end()

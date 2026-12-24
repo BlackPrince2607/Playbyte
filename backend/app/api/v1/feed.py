@@ -1,7 +1,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,12 +14,14 @@ router = APIRouter(tags=["feed"])
 
 @router.get("/feed")
 async def get_feed(
+    response: Response,
     limit: int = Query(default=10, ge=1, le=20),
     cursor: str | None = Query(default=None, max_length=128),
     lang: str | None = Query(default=None, max_length=16),
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    response.headers["Cache-Control"] = "no-store"
     return await build_feed(
         session, user_id=actor.user_id, guest_id=actor.guest_id, limit=limit, cursor=cursor, lang=lang
     )

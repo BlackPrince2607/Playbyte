@@ -1,7 +1,7 @@
 import type { FeedGame, FeedItem } from "../api";
 
 /** Keep in sync with backend/app/modules/feed/game_interests.py */
-const GAME_INTERESTS: Record<string, readonly string[]> = {
+export const GAME_INTERESTS: Record<string, readonly string[]> = {
   guess_flag: ["general-knowledge"],
   guess_indian_state: ["general-knowledge"],
   guess_food: ["indian-foods"],

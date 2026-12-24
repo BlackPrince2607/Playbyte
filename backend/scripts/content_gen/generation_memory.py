@@ -134,7 +134,8 @@ STYLE_EXAMPLES: dict[str, dict[str, list[str]]] = {
 
 def puzzle_template(prompt: str) -> str:
     """Normalize a prompt so number-only or currency-only rewrites share a skeleton."""
-    text = _CURRENCY_RE.sub("¤", (prompt or "").strip().lower())
+    text = (prompt or "").translate(str.maketrans("०१२३४५६७८९", "0123456789"))
+    text = _CURRENCY_RE.sub("¤", text.strip().lower())
     text = _NUMBER_RE.sub("#", text)
     return _SPACE_RE.sub(" ", text).strip()
 

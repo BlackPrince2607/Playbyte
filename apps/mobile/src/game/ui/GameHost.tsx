@@ -14,6 +14,8 @@ import { useLanguage } from "../../context/LanguageContext";
 import { localizeGame } from "../../i18n/games";
 import { fill } from "../../i18n/strings";
 import { capture } from "../../lib/analytics";
+import { gameKeyAvailable } from "../../lib/categoryAvailability";
+import { ensureCategoryAvailability } from "../../lib/categoryAvailabilityStore";
 import { hintCoinCost } from "../../lib/economy";
 import { hasSeenEngineHowTo, markEngineHowToSeen } from "../../lib/howtoStorage";
 import { spendHint } from "../../lib/walletApi";
@@ -186,6 +188,8 @@ function SdkSession({ gameKey, title, definition, restore, seed, sharedSeed, due
     let cancelled = false;
     setBoot({ phase: "loading" });
     (async () => {
+      await ensureCategoryAvailability();
+      if (!gameKeyAvailable(gameKey)) throw new Error("content_unavailable");
       // Finish any intro-card warm so Play rarely hits a cold pack/engine load.
       await awaitEnginePrefetch(definition.engine, definition.variation);
       const mod = await engineRegistry.load(definition.engine);

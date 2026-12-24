@@ -42,6 +42,7 @@ from app.modules.feed.eligibility import (
     select_eligible_games,
 )
 from app.modules.feed.exposure import concept_history, exposed_moments
+from app.modules.feed.availability import game_available, moment_available
 from app.modules.feed.game_interests import game_matches_interests
 from app.modules.feed.ranking import (
     FeedCursor,
@@ -520,6 +521,7 @@ async def build_feed(
     interests = await interest_ids(session, user_id, guest_id)
     windows = await active_window_ids(session, at=session_start)
     loaded = await load_live_moments(session, lang=lang)
+    loaded = [moment for moment in loaded if moment_available(moment)]
     if cursor:
         loaded = [
             m for m in loaded
@@ -794,7 +796,8 @@ async def build_feed(
     games = [
         game
         for game in games
-        if game_matches_interests(str(game.key), getattr(game, "engine", None), interest_slugs_for_games)
+        if game_available(str(game.key), getattr(game, "engine", None))
+        and game_matches_interests(str(game.key), getattr(game, "engine", None), interest_slugs_for_games)
     ]
     # Mini-game cards use the same per-user history check as moment cards. Interactions
     # from before this scroll decide eligibility, so later pages keep their positions.

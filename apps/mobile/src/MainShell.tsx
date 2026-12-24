@@ -43,6 +43,7 @@ import {
 } from "./screens/daily/DailyCompeteFlow";
 import { DailyGameBoardScreen } from "./screens/daily/DailyGameBoardScreen";
 import { pickDailyGameKeyForCategory, resolveDailyEntry } from "./lib/dailyCategoryPick";
+import { visibleCategories } from "./lib/categoryAvailability";
 import { BATTLE_CATEGORIES, DAILY_CATEGORIES } from "./screens/battle/categories";
 import { InterestsScreen } from "./screens/onboarding/InterestsScreen";
 import { LanguageScreen } from "./screens/onboarding/LanguageScreen";
@@ -1092,11 +1093,13 @@ export function MainShell() {
 
   if (gameResult?.play.daily) {
     const dailyTitle = localizeGame(gameResult.game, language).title;
+    const dailyCategories = visibleCategories(DAILY_CATEGORIES);
     const dailyCategory =
-      DAILY_CATEGORIES.find((c) => c.gameKeys.includes(gameResult.game.key)) ??
-      BATTLE_CATEGORIES.find(
+      dailyCategories.find((c) => c.gameKeys.includes(gameResult.game.key)) ??
+      visibleCategories(BATTLE_CATEGORIES).find(
         (c) => c.id !== "mixed" && c.gameKeys.includes(gameResult.game.key),
       ) ??
+      dailyCategories[0] ??
       DAILY_CATEGORIES[0]!;
     const dismissDailyResult = (focus: DailyFocusRequest) => {
       setGameResult(null);
@@ -1105,9 +1108,9 @@ export function MainShell() {
       void refreshWallet();
       void maybeDay0Appointment();
     };
-    const dailyIndex = DAILY_CATEGORIES.findIndex((c) => c.id === dailyCategory.id);
+    const dailyIndex = dailyCategories.findIndex((c) => c.id === dailyCategory.id);
     const nextDailyCategory =
-      DAILY_CATEGORIES[(Math.max(dailyIndex, 0) + 1) % DAILY_CATEGORIES.length]!;
+      dailyCategories[(Math.max(dailyIndex, 0) + 1) % Math.max(dailyCategories.length, 1)] ?? dailyCategory;
     return (
       <View style={{ flex: 1 }}>
         <DailyGameBoardScreen

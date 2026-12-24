@@ -261,9 +261,10 @@ def test_rejection_history_api_is_additive_and_keeps_the_write_contract() -> Non
             "stage": "quality",
             "reason": "near-duplicate",
             "review_status": None,
+            "quality_score": None,
             "created_at": datetime(2026, 12, 24, tzinfo=UTC),
-            "payload": {"secret": True},
-            "details": {"trace": "hidden"},
+            "payload": None,
+            "details": None,
         },
     )()
 
@@ -282,7 +283,8 @@ def test_rejection_history_api_is_additive_and_keeps_the_write_contract() -> Non
     try:
         client = TestClient(app)
         listed = client.get("/v1/admin/content/rejections?category=maths&language=en")
-        with patch("app.modules.content.topics.record_rejection", AsyncMock()):
+        recorder = AsyncMock()
+        with patch("app.modules.content.topics.record_rejection", recorder):
             posted = client.post(
                 "/v1/admin/content/rejections",
                 json={
@@ -291,6 +293,13 @@ def test_rejection_history_api_is_additive_and_keeps_the_write_contract() -> Non
                     "prompt": "What is 25% of ₹1,200?",
                     "stage": "quality",
                     "reason": "near-duplicate",
+                    "qualityScore": 0.61,
+                    "details": {"verificationStatus": "rejected"},
+                    "payload": {
+                        "prompt": "What is 25% of ₹1,200?",
+                        "briefId": "math-percent-1200",
+                        "conceptKey": "maths:percent:1200",
+                    },
                 },
             )
         history = client.get("/v1/admin/moments/history")
@@ -302,11 +311,18 @@ def test_rejection_history_api_is_additive_and_keeps_the_write_contract() -> Non
     assert payload["count"] == 1
     item = payload["rejections"][0]
     assert item["prompt"] == "What is 25% of ₹1,200?"
+    assert item["stage"] == "quality"
     assert item["reason"] == "near-duplicate"
-    assert "payload" not in item
-    assert "details" not in item
+    assert item["qualityScore"] is None
+    assert item["details"] is None
+    assert item["payload"] is None
     assert posted.status_code == 200
     assert posted.json() == {"ok": True}
+    recorded = recorder.await_args.kwargs
+    assert recorded["stage"] == "quality"
+    assert recorded["quality_score"] == 0.61
+    assert recorded["details"]["verificationStatus"] == "rejected"
+    assert recorded["payload"]["briefId"] == "math-percent-1200"
     assert history.status_code == 200
 
 

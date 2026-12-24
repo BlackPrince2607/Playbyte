@@ -63,7 +63,7 @@ SUPABASE_JWT_AUDIENCE=authenticated
 SUPABASE_STORAGE_BUCKET_SHARES=share-cards
 ADMIN_API_KEY=<long-random>
 # Firebase Cloud Messaging (required for remote push — set on API and Worker)
-FCM_PROJECT_ID=maja-b8d59
+FCM_PROJECT_ID=maja-9cf82
 FCM_SERVICE_ACCOUNT_JSON={"type":"service_account",...full JSON...}
 ```
 

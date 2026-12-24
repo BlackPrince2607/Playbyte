@@ -123,6 +123,10 @@ async def submit_play(
     game = await session.get(MiniGame, game_key)
     if game is None or game.status != "enabled":
         raise AppError("not_found", "Game not available.", 404)
+    from app.modules.feed.availability import game_available
+
+    if not game_available(game_key, getattr(game, "engine", None)):
+        raise AppError("not_found", "Game not available.", 404)
     max_score = int((game.config or {}).get("maxScore") or 1000000)
     score = clamp_score(score, max_score)
     duration_ms = max(0, min(duration_ms, 7_200_000))  # 2h safety max

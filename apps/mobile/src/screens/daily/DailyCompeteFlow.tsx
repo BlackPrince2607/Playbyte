@@ -5,6 +5,7 @@ import {
   pickDailyGameKeyForCategory,
   resolveDailyEntry,
 } from "../../lib/dailyCategoryPick";
+import { visibleCategories } from "../../lib/categoryAvailability";
 import { DAILY_CATEGORIES, BATTLE_CATEGORIES, type BattleCategory } from "../battle/categories";
 import { DailyCategoriesScreen } from "./DailyCategoriesScreen";
 import { DailyCompeteScreen } from "./DailyCompeteScreen";
@@ -42,15 +43,17 @@ type Props = {
 };
 
 function categoryForGame(gameKey: string, categoryId?: string): BattleCategory {
+  const daily = visibleCategories(DAILY_CATEGORIES);
+  const battle = visibleCategories(BATTLE_CATEGORIES);
   if (categoryId) {
-    const byId = DAILY_CATEGORIES.find((c) => c.id === categoryId) ??
-      BATTLE_CATEGORIES.find((c) => c.id === categoryId);
+    const byId = daily.find((c) => c.id === categoryId) ??
+      battle.find((c) => c.id === categoryId);
     if (byId) return byId;
   }
   const hit =
-    DAILY_CATEGORIES.find((c) => c.gameKeys.includes(gameKey)) ??
-    BATTLE_CATEGORIES.find((c) => c.id !== "mixed" && c.gameKeys.includes(gameKey));
-  return hit ?? DAILY_CATEGORIES[0]!;
+    daily.find((c) => c.gameKeys.includes(gameKey)) ??
+    battle.find((c) => c.id !== "mixed" && c.gameKeys.includes(gameKey));
+  return hit ?? daily[0] ?? DAILY_CATEGORIES[0]!;
 }
 
 function dailyScreenName(step: Step): string {
@@ -200,15 +203,15 @@ export function DailyCompeteFlow({
           });
           onPlayDaily(game);
         }}
-        nextChallengeTitle={
-          DAILY_CATEGORIES[
-            (Math.max(DAILY_CATEGORIES.findIndex((c) => c.id === step.category.id), 0) + 1) %
-              DAILY_CATEGORIES.length
-          ]!.label
-        }
+        nextChallengeTitle={(() => {
+          const daily = visibleCategories(DAILY_CATEGORIES);
+          const idx = daily.findIndex((c) => c.id === step.category.id);
+          return daily[(Math.max(idx, 0) + 1) % Math.max(daily.length, 1)]?.label ?? step.category.label;
+        })()}
         onPlayNext={(signal) => {
-          const idx = DAILY_CATEGORIES.findIndex((c) => c.id === step.category.id);
-          const next = DAILY_CATEGORIES[(Math.max(idx, 0) + 1) % DAILY_CATEGORIES.length]!;
+          const daily = visibleCategories(DAILY_CATEGORIES);
+          const idx = daily.findIndex((c) => c.id === step.category.id);
+          const next = daily[(Math.max(idx, 0) + 1) % Math.max(daily.length, 1)] ?? step.category;
           return selectCategory(next, step.from, signal);
         }}
         refreshNonce={refreshNonce}

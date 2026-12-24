@@ -1,7 +1,7 @@
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Response as HttpResponse, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,6 +34,7 @@ from app.modules.avatars.service import (
     store_avatar,
 )
 from app.modules.challenges.service import list_challenges, serialize_challenge
+from app.modules.feed.availability import category_available, category_row_available, moment_available, visible_interest_ids
 from app.modules.feed.stock import ensure_category_stock
 from app.modules.matchmaking import service as matchmaking
 from app.modules.privacy.service import export_download_url
@@ -187,9 +188,11 @@ async def patch_privacy(
 
 @router.get("/interests")
 async def get_interests(
+    response: HttpResponse,
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    response.headers["Cache-Control"] = "no-store"
     cats = {c.id: c for c in await session.scalars(select(Category))}
     if actor.user_id:
         ids = list(await session.scalars(select(UserInterest.category_id).where(UserInterest.user_id == actor.user_id)))
@@ -199,7 +202,13 @@ async def get_interests(
                 select(GuestInterest.category_id).where(GuestInterest.guest_session_id == actor.guest_id)
             )
         )
-    return {"categories": [{"id": str(i), "slug": cats[i].slug, "name": cats[i].name} for i in ids if i in cats]}
+    return {
+        "categories": [
+            {"id": str(i), "slug": cats[i].slug, "name": cats[i].name}
+            for i in ids
+            if i in cats and category_row_available(cats[i])
+        ]
+    }
 
 
 @router.put("/interests")
@@ -208,15 +217,26 @@ async def put_interests(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    cats = {c.id: c for c in await session.scalars(select(Category))}
+    if actor.user_id:
+        existing = list(await session.scalars(select(UserInterest.category_id).where(UserInterest.user_id == actor.user_id)))
+    else:
+        existing = list(
+            await session.scalars(
+                select(GuestInterest.category_id).where(GuestInterest.guest_session_id == actor.guest_id)
+            )
+        )
+    chosen = visible_interest_ids(list(body.categoryIds), existing, cats)
     if actor.user_id:
         await session.execute(delete(UserInterest).where(UserInterest.user_id == actor.user_id))
-        for cid in body.categoryIds:
+        for cid in chosen:
             session.add(UserInterest(user_id=actor.user_id, category_id=cid))
     else:
         await session.execute(delete(GuestInterest).where(GuestInterest.guest_session_id == actor.guest_id))
-        for cid in body.categoryIds:
+        for cid in chosen:
             session.add(GuestInterest(guest_session_id=actor.guest_id, category_id=cid))
-    await ensure_category_stock(session, body.categoryIds, actor.user_id)
+    stock_ids = [cid for cid in chosen if cid in cats and category_row_available(cats[cid])]
+    await ensure_category_stock(session, stock_ids, actor.user_id)
     return {"ok": True}
 
 
@@ -276,7 +296,7 @@ async def content_stats(
     )
     plays = await session.scalar(select(func.count()).select_from(GamePlay).where(play_owner))
 
-    live = await load_live_moments(session)
+    live = [moment for moment in await load_live_moments(session) if moment_available(moment)]
     seen_ids = set(await session.scalars(select(MomentView.moment_id).where(view_owner)))
     answered_ids = set(await session.scalars(select(Response.moment_id).where(response_owner)))
     unseen = [moment for moment in live if moment.id not in seen_ids and moment.id not in answered_ids]
@@ -299,6 +319,7 @@ async def content_stats(
                 else None,
             }
             for slug, values in sorted(categories.items())
+            if category_available(slug)
         ],
         "hasNewContent": bool(unseen),
         "unseenValidCount": len(unseen),
@@ -501,8 +522,15 @@ async def convert_guest(
 
 
 @router.get("/categories")
-async def list_categories(session: AsyncSession = Depends(get_session)) -> dict:
+async def list_categories(response: HttpResponse, session: AsyncSession = Depends(get_session)) -> dict:
+    response.headers["Cache-Control"] = "no-store"
     rows = await session.scalars(
         select(Category).where(Category.active.is_(True)).order_by(Category.sort_order)
     )
-    return {"categories": [{"id": str(c.id), "slug": c.slug, "name": c.name} for c in rows]}
+    return {
+        "categories": [
+            {"id": str(c.id), "slug": c.slug, "name": c.name}
+            for c in rows
+            if category_available(c.slug)
+        ]
+    }

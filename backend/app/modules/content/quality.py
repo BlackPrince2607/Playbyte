@@ -137,6 +137,7 @@ class Candidate:
     category: str = ""
     language: str = "en"
     content_format: str | None = None
+    content_type: str | None = None
     scoring_mode: str = "none"
     tags: list[str] = field(default_factory=list)
     content_class: str | None = None
@@ -468,6 +469,7 @@ def evaluate_candidate(
                 candidate.options,
                 scoring_mode=candidate.scoring_mode,
                 content_format=fmt,
+                content_type=candidate.content_type,
                 tags=list(candidate.tags or []),
             )
             if puzzle_decision.status == REJECTED and puzzle_decision.method == "deterministic-puzzle":

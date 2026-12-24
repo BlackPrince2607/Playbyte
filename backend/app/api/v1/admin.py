@@ -249,6 +249,10 @@ def _serialize_admin_moment(moment: Moment, tags: list[Any]) -> dict[str, Any]:
         "contentConceptId": moment.content_concept_id,
         "topicId": str(moment.topic_id) if moment.topic_id else None,
         "contentClass": moment.content_class,
+        "contentFormat": getattr(moment, "content_format", None),
+        "contentType": getattr(moment, "content_type", None),
+        "qualityScore": getattr(moment, "quality_score", None),
+        "qualityDetails": getattr(moment, "quality_details", None),
         "generationBatchId": str(moment.generation_batch_id) if moment.generation_batch_id else None,
         "createdAt": moment.created_at.isoformat() if moment.created_at else None,
         "options": [
@@ -556,6 +560,10 @@ class RejectionIn(BaseModel):
     prompt: str | None = None
     stage: str
     reason: str
+    qualityScore: float | None = None
+    details: dict | None = None
+    payload: dict | None = None
+    reviewStatus: str | None = None
 
 
 def _topic_payload(topic: Any) -> dict:
@@ -717,6 +725,10 @@ async def post_rejection(
         prompt=body.prompt,
         stage=body.stage,
         reason=body.reason,
+        quality_score=body.qualityScore,
+        details=body.details,
+        payload=body.payload,
+        review_status=body.reviewStatus,
     )
     return {"ok": True}
 
@@ -729,7 +741,7 @@ async def list_rejections(
     language: str | None = None,
     limit: int = Query(default=400, ge=1, le=1000),
 ) -> dict:
-    """Recent generation rejections for prompt memory. Does not expose stored payloads."""
+    """Recent generation rejections, including stored candidate payloads when present."""
     from app.infrastructure.postgres.models import GenerationRejection
 
     stmt = select(GenerationRejection).order_by(GenerationRejection.created_at.desc()).limit(limit)
@@ -747,6 +759,9 @@ async def list_rejections(
                 "prompt": row.prompt,
                 "stage": row.stage,
                 "reason": row.reason,
+                "qualityScore": row.quality_score,
+                "details": row.details,
+                "payload": row.payload,
                 "reviewStatus": row.review_status,
                 "createdAt": row.created_at.isoformat() if row.created_at else None,
             }

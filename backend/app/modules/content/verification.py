@@ -878,6 +878,7 @@ def verify_moment(
     *,
     scoring_mode: str | None = None,
     content_format: str | None = None,
+    content_type: str | None = None,
     tags: list[str] | None = None,
     evidence: list[Any] | None = None,
     explanation: str | None = None,
@@ -956,7 +957,7 @@ def verify_moment(
             if len(fitting) == 1 and marked_answers(options) == fitting:
                 return _result(VERIFIED, "deterministic-puzzle", "word-puzzle", "", [Evidence("deterministic:blank", "The marked answer fits the letter pattern and no other option does.", marked)])
 
-    invented = invented_word_puzzle(prompt, options, content_type=None, tags=tags)
+    invented = invented_word_puzzle(prompt, options, content_type=content_type, tags=tags)
     if invented:
         return invented
 

@@ -48,7 +48,8 @@ def test_category_puzzles_carry_required_metadata(category: str, language: str) 
             card.options,
             scoring_mode="correct_option",
             content_format="quiz",
-            tags=card.tags,
+            content_type=card.question_type,
+            tags=["quiz"],
         )
         assert decision.status == VERIFIED, (card.prompt, decision)
         quality = evaluate_candidate(
@@ -58,8 +59,9 @@ def test_category_puzzles_carry_required_metadata(category: str, language: str) 
                 category=card.category_slug,
                 language=language,
                 content_format="quiz",
+                content_type=card.question_type,
                 scoring_mode="correct_option",
-                tags=card.tags,
+                tags=["quiz"],
             )
         )
         assert quality.outcome == "approved", (card.prompt, quality.outcome, quality.rejection_reasons)
@@ -190,3 +192,45 @@ async def test_guest_and_user_feeds_share_word_puzzle_interest_rules() -> None:
 
     assert await run(uuid4(), None) == [str(cricket.id)]
     assert await run(None, uuid4()) == [str(cricket.id)]
+
+
+def test_hindi_and_english_puzzle_difficulty_ignore_publish_tags() -> None:
+    from app.modules.content.puzzle_meta import puzzle_difficulty, puzzle_letters, puzzle_theme
+
+    hindi = "कुरुक्षेत्र"
+    english = "Kurukshetra"
+    assert len(puzzle_letters(hindi)) > sum(1 for ch in hindi if ch.isalnum())
+    assert puzzle_difficulty(hindi) == "hard"
+    assert puzzle_difficulty(english) == "hard"
+    assert puzzle_difficulty(hindi) == puzzle_difficulty(english)
+    cards = category_word_puzzles("mythology", "hi", 24, seed=7)
+    matching = [
+        card
+        for card in cards
+        if any(option.get("isCorrect") and option.get("label") == hindi for option in card.options)
+    ]
+    if not matching:
+        cards = category_word_puzzles("word-puzzles", "hi", 48, seed=11)
+        matching = [
+            card
+            for card in cards
+            if any(option.get("isCorrect") and option.get("label") == hindi for option in card.options)
+        ]
+    assert matching, "expected a Hindi puzzle whose answer is कुरुक्षेत्र"
+    card = matching[0]
+    stripped = Card(
+        type=card.type,
+        category_slug=card.category_slug,
+        format=card.format,
+        question_type=card.question_type,
+        prompt=card.prompt,
+        options=card.options,
+        scoring_mode=card.scoring_mode,
+        tags=["quiz"],
+        concept_key=card.concept_key,
+    )
+    meta = puzzle_metadata(stripped, "hi")
+    assert meta["difficulty"] == "hard"
+    assert meta["theme"] == puzzle_theme(stripped.category_slug, stripped.concept_key)
+    assert "difficulty:hard" not in stripped.tags
+    assert not any(tag.startswith("theme:") for tag in stripped.tags)

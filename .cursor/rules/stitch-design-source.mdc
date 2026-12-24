@@ -1,0 +1,27 @@
+---
+description: Always use Stitch as the UI design source of truth (especially Daily Compete)
+alwaysApply: true
+---
+
+# Stitch is the design source of truth
+
+For **all** mobile UI work — layout, colors, typography, components, states, copy hierarchy — pull from Stitch before inventing or freestyling.
+
+## Project
+
+- **Stitch project:** `PLAY Social Play Platform` → `projects/14973883405125719991`
+- **Local exports:** `docs/design/stitch/` (`DESIGN.md`, `SCREEN_MAP.md`, `html/`, `screenshots/`)
+- **Tokens:** Match `docs/design/stitch/DESIGN.md` and `apps/mobile/src/theme/` (ink / card / pink `#FF4D8D` / lime / paper / lilac)
+
+## Required workflow
+
+1. **Before UI changes:** Use Stitch MCP (`get_project` / `list_screens` / `get_screen` / `download_file`) or the local exports. Do not design from memory or generic patterns.
+2. **Map screens:** Keep `docs/design/stitch/SCREEN_MAP.md` updated when wiring a new Stitch screen to RN.
+3. **Daily Compete (priority):** Prefer these Stitch screens over ad-hoc layouts:
+   - `Maja - Daily Arena Game Selection` → `DailyCategoriesScreen`
+   - `Maja - Daily Challenge Leaderboard` → `DailyGameBoardScreen` (result / board)
+   - `Maja - Daily Arena (Redesigned)` / `Maja - Daily Arena` → home / entry chrome
+   - `Maja - Daily Challenge Play (Pair It)` → in-challenge play chrome when applicable
+   - `Maja - Game Result Screen (Redesigned)` → post-play result when daily-specific
+4. **Fidelity:** Match structure (headers, CTAs, scorecard, leaderboard rows, completed vs play states). Deviate only for API honesty / existing product constraints already noted in `SCREEN_MAP.md`.
+5. **Never** restyle Daily Compete or other product surfaces from a one-off mock without checking Stitch first.

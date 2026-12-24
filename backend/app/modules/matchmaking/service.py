@@ -23,6 +23,7 @@ from app.infrastructure.postgres.models import (
     User,
 )
 from app.infrastructure.queue.outbox import enqueue
+from app.modules.feed.availability import game_available
 from app.modules.matchmaking import bots as bot_ops
 from app.modules.matchmaking.categories import is_known_category, pool_for
 
@@ -244,7 +245,7 @@ async def _enabled_game_keys(session: AsyncSession, keys: list[str] | None = Non
             return []
         stmt = stmt.where(MiniGame.key.in_(keys))
     stmt = stmt.order_by(MiniGame.sort_order)
-    return list(await session.scalars(stmt))
+    return [key for key in await session.scalars(stmt) if game_available(str(key))]
 
 
 def _queue_bucket(ticket: MatchmakingTicket) -> str:
@@ -291,7 +292,7 @@ async def enqueue_ticket(
                 raise AppError("unsupported_game", "That category has no playable games right now.", 422)
     elif game_key:
         game = await session.get(MiniGame, game_key)
-        if game is None or game.status != "enabled":
+        if game is None or game.status != "enabled" or not game_available(game_key, getattr(game, "engine", None)):
             raise AppError("unsupported_game", "That game can't be matched right now.", 422)
 
     open_ticket = await session.scalar(
@@ -471,7 +472,7 @@ async def _resolve_game_key(
 ) -> str | None:
     """Pick the concrete mini_game for a match. Category tickets rotate across their pool."""
     if ticket.game_key:
-        return ticket.game_key
+        return ticket.game_key if game_available(ticket.game_key) else None
     pool = pool_for(ticket.category)
     if pool:
         enabled = await _enabled_game_keys(session, list(pool))

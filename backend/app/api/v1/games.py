@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.infrastructure.postgres.db import get_session
 from app.infrastructure.postgres.models import MiniGame
 from app.modules.economy.rules import parse_local_date
+from app.modules.feed.availability import assert_game_available, game_available
 from app.modules.games.service import catalog_entry, game_stats, submit_play
 from app.modules.sharing.service import play_share_card
 from app.modules.social.service import (
@@ -75,7 +76,8 @@ class PlayIn(BaseModel):
 
 
 async def _enabled_games(session: AsyncSession) -> list[MiniGame]:
-    return list(await session.scalars(select(MiniGame).where(MiniGame.status == "enabled").order_by(MiniGame.sort_order)))
+    games = list(await session.scalars(select(MiniGame).where(MiniGame.status == "enabled").order_by(MiniGame.sort_order)))
+    return [game for game in games if game_available(game.key, getattr(game, "engine", None))]
 
 
 @router.get("")
@@ -98,6 +100,7 @@ async def get_stats(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_game_available(session, game_key)
     return await game_stats(session, game_key)
 
 
@@ -112,6 +115,7 @@ async def post_play(
 ) -> dict:
     if body.challengeId is not None and body.matchId is not None:
         raise AppError("invalid", "Use challengeId or matchId, not both.", 422)
+    await assert_game_available(session, game_key)
     return await submit_play(
         session,
         actor,
@@ -139,6 +143,7 @@ async def post_play_share_card(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_game_available(session, game_key)
     return await play_share_card(session, actor, game_key, play_id)
 
 
@@ -148,6 +153,7 @@ async def put_game_like(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_game_available(session, game_key)
     _limit_social(actor, "like", get_settings().rate_limit_social_per_minute)
     return await set_game_like(session, actor, game_key, liked=True)
 
@@ -158,6 +164,7 @@ async def delete_game_like(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_game_available(session, game_key)
     _limit_social(actor, "like", get_settings().rate_limit_social_per_minute)
     return await set_game_like(session, actor, game_key, liked=False)
 
@@ -169,6 +176,7 @@ async def post_game_share(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_game_available(session, game_key)
     _limit_social(actor, "share", get_settings().rate_limit_social_per_minute)
     return await record_game_share(session, actor, game_key, body.channel if body else None)
 
@@ -181,6 +189,7 @@ async def get_game_comments(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_game_available(session, game_key)
     return await list_game_comments(session, actor, game_key, cursor=cursor, limit=limit)
 
 
@@ -191,6 +200,7 @@ async def post_game_comment(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_game_available(session, game_key)
     _limit_social(actor, "comment", get_settings().rate_limit_comments_per_minute)
     return await add_game_comment(session, actor, game_key, body.body)
 
@@ -202,4 +212,5 @@ async def remove_game_comment(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(get_actor),
 ) -> dict:
+    await assert_game_available(session, game_key)
     return await delete_game_comment(session, actor, game_key, comment_id)

@@ -20,6 +20,8 @@ import { colors, feedSpec, radius, spacing, surface } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
 import { dailyKeysForCategories, pickDailyGameKeyForCategory } from "../../lib/dailyCategoryPick";
 import { fetchDailySummary } from "../../lib/dailySummaryCache";
+import { visibleCategories } from "../../lib/categoryAvailability";
+import { useCategoryAvailability } from "../../lib/categoryAvailabilityStore";
 import { DAILY_CATEGORIES, type BattleCategory } from "../battle/categories";
 import { dailyDayKey, formatCountdown, remainingUntilReset } from "./countdown";
 
@@ -86,9 +88,11 @@ export function DailyCompeteScreen({
   const [refreshRequest, setRefreshRequest] = useState(0);
   const [dayKey, setDayKey] = useState(dailyDayKey());
   const [remainMs, setRemainMs] = useState(() => remainingUntilReset());
+  const availabilityTick = useCategoryAvailability();
+  const dailyCategories = useMemo(() => visibleCategories(DAILY_CATEGORIES), [availabilityTick]);
 
-  const allKeys = useMemo(() => dailyKeysForCategories(DAILY_CATEGORIES, dayKey), [dayKey]);
-  const featuredKey = pickDailyGameKeyForCategory(DAILY_CATEGORIES[0]!, dayKey) ?? "fact_fake";
+  const allKeys = useMemo(() => dailyKeysForCategories(dailyCategories, dayKey), [dailyCategories, dayKey]);
+  const featuredKey = pickDailyGameKeyForCategory(dailyCategories[0] ?? DAILY_CATEGORIES[0]!, dayKey) ?? "fact_fake";
   const hot = useMemo(() => {
     const games = summary?.games ?? {};
     let bestKey = featuredKey;
@@ -101,11 +105,11 @@ export function DailyCompeteScreen({
       }
     }
     const label =
-      DAILY_CATEGORIES.find((c) => pickDailyGameKeyForCategory(c, dayKey) === bestKey)?.label ??
-      DAILY_CATEGORIES.find((c) => c.gameKeys.includes(bestKey))?.label ??
+      dailyCategories.find((c) => pickDailyGameKeyForCategory(c, dayKey) === bestKey)?.label ??
+      dailyCategories.find((c) => c.gameKeys.includes(bestKey))?.label ??
       "Trivia";
     return { key: bestKey, players: bestPlayers, label };
-  }, [summary, featuredKey, dayKey]);
+  }, [summary, featuredKey, dayKey, dailyCategories]);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -222,7 +226,7 @@ export function DailyCompeteScreen({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.catRow}
         >
-          {DAILY_CATEGORIES.map((cat, index) => (
+          {dailyCategories.map((cat, index) => (
             <Animated.View
               key={cat.id}
               entering={reduced ? undefined : FadeInDown.delay(120 + index * 40).duration(240)}

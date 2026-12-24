@@ -38,6 +38,8 @@ import type { Hint } from "../../game/core/types";
 import { localizeChrome } from "../../i18n/chrome";
 import { localizeGame } from "../../i18n/games";
 import { fill } from "../../i18n/strings";
+import { gameKeyAvailable } from "../../lib/categoryAvailability";
+import { ensureCategoryAvailability } from "../../lib/categoryAvailabilityStore";
 import { capture, gamePlayProps } from "../../lib/analytics";
 import { gameCategoryIcon } from "../../lib/categoryIcons";
 import { hintCoinCost } from "../../lib/economy";
@@ -206,6 +208,8 @@ export function GuessFeedPage({
     setBoot({ phase: "loading" });
     (async () => {
       registerEngines();
+      await ensureCategoryAvailability();
+      if (!gameKeyAvailable(raw.key)) throw new Error("unavailable");
       const resolved = resolveGame(raw, {
         hasEngine: (id) => engineRegistry.has(id),
         replacements: LEGACY_REPLACEMENTS,

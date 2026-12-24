@@ -144,7 +144,9 @@ async def create_challenge(
 
     await _require_friends(session, challenger_id, opponent_id)
     game = await session.get(MiniGame, game_key)
-    if game is None or game.status != "enabled":
+    from app.modules.feed.availability import game_available
+
+    if game is None or game.status != "enabled" or not game_available(game_key, getattr(game, "engine", None)):
         raise AppError("unsupported_game", "That game can't be challenged right now.", 422)
 
     resolved_seed = (seed or _new_seed())[:80]

@@ -720,6 +720,24 @@ def test_failed_promotion_rolls_back_and_retry_republishes_closed_cards(
     assert api.transitioned("expired") == ["closed", "retired"]
 
 
+def test_recovered_drafts_must_pass_current_validation(api: API, monkeypatch: pytest.MonkeyPatch) -> None:
+    api.jobs = [job(count=1)]
+    api.history.append({
+        "id": "bad-draft",
+        "status": "draft",
+        "generationBatchId": "job-en",
+        **poll(EN),
+        "options": ["Only one"],
+    })
+    replacement = "Which topping belongs on a midnight dosa plate?"
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [poll(replacement)])
+    assert refresh.main() == 0
+    assert api.transitioned("bad-draft") == []
+    assert [row["prompt"] for row in api.created] == [replacement]
+    assert api.transitioned("new-1") == ["ready", "live"]
+    assert api.transitioned("working") == []
+
+
 def test_cms_drafts_without_a_generation_batch_are_not_promoted(
     api: API, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -742,6 +760,28 @@ def test_quality_review_hold_tries_the_next_candidate(
     assert api.payload("/job-en/finish")["status"] == "published"
     assert api.payload("/job-en/finish")["rejected"] == 0
     assert api.transitioned("working") == []
+
+
+def test_puzzle_cards_publish_only_registered_tags() -> None:
+    body = refresh.moment_create_body(
+        {
+            "type": "single_select",
+            "prompt": "Unscramble TAC",
+            "options": [{"label": "CAT", "isCorrect": True}, {"label": "ACT", "isCorrect": False}],
+            "scoringMode": "correct_option",
+            "tags": ["quiz", "word-puzzle", "difficulty:easy", "theme:football"],
+            "contentLang": "en",
+            "contentFormat": "quiz",
+            "contentType": "anagrams",
+            "categorySlug": "word-puzzles",
+            "conceptKey": "word-puzzle:word-puzzles:en:anagrams:football:cat",
+        },
+        category_id="cat-1",
+        starts=datetime.now(UTC),
+    )
+    assert body["tags"] == ["quiz"]
+    assert body["contentType"] == "anagrams"
+    assert body["conceptKey"] == "word-puzzle:word-puzzles:en:anagrams:football:cat"
 
 
 def test_bad_trailer_host_or_id_is_not_playable() -> None:

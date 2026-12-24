@@ -47,6 +47,8 @@ async function gameExhausted(game: FeedGame): Promise<boolean> {
     replacements: LEGACY_REPLACEMENTS,
   });
   if (resolved.kind !== "sdk") return false;
+  const { gameKeyAvailable } = await import("../../lib/categoryAvailability");
+  if (!gameKeyAvailable(game.key)) return true;
   const definition = resolved.definition;
   const mod = await engineRegistry.load(definition.engine);
   const checked = mod.engine.checkDefinition(definition);

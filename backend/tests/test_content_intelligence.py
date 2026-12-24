@@ -26,6 +26,47 @@ _spec.loader.exec_module(_refresh)
 retirement_candidates = _refresh.retirement_candidates
 
 
+def test_short_numbers_keep_distinct_math_prompts_apart() -> None:
+    history = [
+        PublishedPrompt("What is 9 × 6?", "en", status="retired"),
+        PublishedPrompt("Calculate: 35 + 68 - 23 = ?", "en", status="retired"),
+        PublishedPrompt("What is 9 multiplied by 8?", "en", status="retired"),
+    ]
+    assert (
+        duplicate_reason(
+            prompt="What is 72 ÷ 8?",
+            language="en",
+            concept=None,
+            topic_id=None,
+            history=history,
+        )
+        is None
+    )
+    assert (
+        duplicate_reason(
+            prompt="Calculate 18 × 7.",
+            language="en",
+            concept=None,
+            topic_id=None,
+            history=history,
+        )
+        is None
+    )
+    assert (
+        duplicate_reason(
+            prompt="What is 9 × 6?",
+            language="en",
+            concept=None,
+            topic_id=None,
+            history=history,
+        )
+        == "exact-duplicate"
+    )
+    from app.modules.content.duplicates import token_similarity
+
+    assert token_similarity("What is 72 ÷ 8?", "What is 9 × 6?") < 0.55
+
+
 def test_exact_and_near_duplicates_include_closed_history() -> None:
     history = [
         PublishedPrompt("Which city is known as the Pink City?", "en", status="retired"),
@@ -186,3 +227,33 @@ def test_cursor_keeps_session_start() -> None:
     decoded = FeedCursor.decode(cursor.encode())
     assert decoded == cursor
     assert len(cursor.encode()) <= 128
+
+
+def test_math_duplicates_catch_reordered_equivalent_and_superficial_calculations() -> None:
+    from app.modules.content.duplicates import token_similarity
+    from app.modules.content.math_duplicates import math_repeat_reason
+
+    history = ["What is 9 × 6?", "Calculate: 35 + 68 - 23 = ?", "What is 25% of 80?"]
+    assert math_repeat_reason("What is 9 × 6?", history) == "math-equivalent"
+    assert math_repeat_reason("What is 6 × 9?", history) == "math-equivalent"
+    assert math_repeat_reason("What is 9 multiplied by 6?", history) == "math-equivalent"
+    assert math_repeat_reason("Calculate 68 + 35 - 23.", history) == "math-equivalent"
+    assert math_repeat_reason("८० का २५ प्रतिशत कितना है?", history) == "math-equivalent"
+    assert math_repeat_reason("What is 8 × 7?", history) == "superficial-variation"
+    assert math_repeat_reason("What is 72 ÷ 8?", history) is None
+    assert math_repeat_reason("Calculate 18 × 7.", history) is None
+    assert token_similarity("What is 72 ÷ 8?", "What is 9 × 6?") < 0.55
+    assert (
+        duplicate_reason(
+            prompt="Which city is known as the Pink City?",
+            language="en",
+            concept=None,
+            topic_id=None,
+            history=[PublishedPrompt("Which city is called the Pink City?", "en")],
+        )
+        == "near-duplicate"
+    )
+    assert math_repeat_reason(
+        "Which city is known as the Pink City?",
+        ["Which city is called the Pink City?"],
+    ) is None

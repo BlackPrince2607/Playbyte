@@ -1,12 +1,14 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CloseButton } from "../../components/CloseButton";
 import { colors, feedSpec, radius, spacing, surface } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
+import { visibleCategories } from "../../lib/categoryAvailability";
+import { useCategoryAvailability } from "../../lib/categoryAvailabilityStore";
 import { BATTLE_CATEGORIES, type BattleCategory, type BattleCategoryId } from "./categories";
 
 type Props = {
@@ -20,7 +22,9 @@ type Props = {
 export function ChooseGameScreen({ onClose, onContinue, onProfile, subtitle, error }: Props) {
   const insets = useSafeAreaInsets();
   const [selected, setSelected] = useState<BattleCategoryId>("mixed");
-  const active = BATTLE_CATEGORIES.find((c) => c.id === selected) ?? BATTLE_CATEGORIES[0];
+  const availabilityTick = useCategoryAvailability();
+  const battleCategories = useMemo(() => visibleCategories(BATTLE_CATEGORIES), [availabilityTick]);
+  const active = battleCategories.find((c) => c.id === selected) ?? battleCategories[0] ?? BATTLE_CATEGORIES[0]!;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -45,7 +49,7 @@ export function ChooseGameScreen({ onClose, onContinue, onProfile, subtitle, err
           </Text>
         ) : null}
         <View style={styles.grid}>
-          {BATTLE_CATEGORIES.map((cat, index) => {
+          {battleCategories.map((cat, index) => {
             const on = cat.id === selected;
             return (
               <Animated.View

@@ -1,0 +1,28 @@
+---
+description: Keep in-feed quiz/poll/game card typography on the locked feedCard scale
+globs: apps/mobile/src/screens/feed/**/*.tsx,apps/mobile/src/components/AnswerButton.tsx,apps/mobile/src/game/engines/**/ui/*.tsx,apps/mobile/src/lib/promptSize.ts,apps/mobile/src/theme/typography.ts
+alwaysApply: false
+---
+
+# Feed card typography (locked)
+
+In-feed blue cards (quiz, poll, inline games) keep questions larger than option labels. Do not reintroduce full-screen `type.gameQuestion` (30px) on those cards.
+
+## Source of truth
+
+- Tokens: `feedCard` in `apps/mobile/src/theme/typography.ts`
+- Dynamic question sizing: `promptTextStyle()` in `apps/mobile/src/lib/promptSize.ts` (reads only from `feedCard`)
+
+## Rules
+
+1. **Never** use `type.gameQuestion` (30px) on feed / inline-engine card prompts. Use `feedCard.prompt` + `promptTextStyle(...)`.
+2. **Never** hardcode `fontSize` for feed prompts, options, lede/status, vote %, or editorial titles. Import `feedCard`.
+3. **Never** pass ad-hoc `max` into `promptTextStyle`. Only `{ crowded?, compact? }`.
+4. **Always** set `fontFamily` from `useLanguage().fonts` (display for prompts, bodyBold for options). Do not bake Space Grotesk / Inter into Hindi cards.
+5. Use `promptMinFontScale(compact)` with `adjustsFontSizeToFit` so long copy can reach the floor.
+6. To change sizes, edit `feedCard` once — then run `apps/mobile/src/lib/promptSize.test.ts` (covers empty/Hindi/emoji/long).
+7. Full-screen / non-feed surfaces may still use `type.gameQuestion`.
+
+## Hierarchy
+
+Questions stay larger than options at max, compact max, and floor (`feedCard.promptMax` / `promptFloor` / `promptCompactMax` vs `feedCard.option.fontSize`). Tests enforce this.

@@ -1050,6 +1050,45 @@ def test_past_outcome_issue_blocks_closed_season_predictions() -> None:
     assert past_outcome_issue("Prediction: who wins the next match tonight?", today) is None
 
 
+def test_near_duplicate_prompt_keeps_distinct_short_calculations() -> None:
+    assert not near_duplicate_prompt("What is 72 ÷ 8?", "What is 9 × 6?")
+    assert not near_duplicate_prompt("Calculate 18 × 7.", "Calculate: 35 + 68 - 23 = ?")
+    assert near_duplicate_prompt("What is 72 ÷ 8?", "What is 72 ÷ 8?")
+
+
+def test_hindi_math_card_is_not_dropped_for_a_stray_brief_id() -> None:
+    from scripts.content_gen.agent import validate_candidates
+
+    raw = {
+        "candidates": [
+            {
+                "format": "quiz",
+                "category": "math-puzzles",
+                "questionType": "number_puzzles",
+                "type": "pulse",
+                "prompt": "इस अनुक्रम में अगली संख्या क्या है: ३, ६, ९, १२, ...?",
+                "options": [
+                    {"label": "१५", "isCorrect": True},
+                    {"label": "१४", "isCorrect": False},
+                    {"label": "१६", "isCorrect": False},
+                    {"label": "१८", "isCorrect": False},
+                ],
+                "briefId": "not-a-math-brief",
+            }
+        ]
+    }
+    cards, dropped = validate_candidates(
+        raw,
+        "math-puzzles",
+        [],
+        now=datetime(2026, 12, 24, tzinfo=UTC),
+        content_lang="hi",
+    )
+    assert dropped == []
+    assert len(cards) == 1
+    assert cards[0].brief_id is None
+
+
 def test_near_duplicate_prompt_catches_rephrases() -> None:
     assert near_duplicate_prompt(
         "Kohli or Rohit for captain?",

@@ -103,6 +103,7 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
             prompt=body.prompt,
             stage="topic",
             reason=f"topic-{topic.topic_status.lower()}",
+            payload=body.model_dump(mode="json"),
         )
         raise AppError("topic_inactive", "Expired or invalidated topics cannot create new cards.", 422)
 
@@ -136,6 +137,7 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
                 category=category or "",
                 language=body.contentLang or "en",
                 content_format=body.contentFormat,
+                content_type=body.contentType,
                 scoring_mode=body.scoringMode,
                 tags=list(body.tags or []),
                 content_class=content_class,
@@ -158,6 +160,7 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
             option_rows,
             scoring_mode=body.scoringMode,
             content_format=body.contentFormat,
+            content_type=body.contentType,
             tags=list(body.tags or []),
             evidence=getattr(body, "evidence", None),
             explanation=body.explanation,
@@ -177,6 +180,7 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
             reason=f"quality-below-{minimum}",
             quality_score=quality,
             details=quality_details,
+            payload=body.model_dump(mode="json"),
         )
         raise AppError("rejected_candidate", f"Candidate rejected: quality-below-{minimum}.", 422)
 
@@ -190,6 +194,7 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
             category=category or "",
             language=body.contentLang or "en",
             content_format=body.contentFormat,
+            content_type=body.contentType,
             scoring_mode=body.scoringMode,
             tags=list(body.tags or []),
             content_class=content_class,
@@ -253,6 +258,7 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
         option_rows,
         scoring_mode=body.scoringMode,
         content_format=body.contentFormat,
+        content_type=body.contentType,
         tags=list(body.tags or []),
         evidence=getattr(body, "evidence", None),
         explanation=body.explanation,
@@ -260,16 +266,27 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
     )
     quality_details["verification"] = verification.to_dict()
     quality_details["verificationStatus"] = verification.status
-    if verification.content_type == "word-puzzle" or "word-puzzle" in set(body.tags or []):
+    puzzle_formats = {
+        "anagrams",
+        "missing_letters",
+        "word_completion",
+        "clues",
+        "associations",
+        "odd_one_out",
+        "hidden_words",
+        "riddles",
+        "synonyms",
+    }
+    if (
+        verification.content_type == "word-puzzle"
+        or "word-puzzle" in set(body.tags or [])
+        or str(body.contentType or "") in puzzle_formats
+    ):
+        from app.modules.content.puzzle_meta import puzzle_difficulty, puzzle_theme
+
         answer = next((str(opt.get("label") or "") for opt in option_rows if opt.get("isCorrect")), "")
-        difficulty = next(
-            (tag.split(":", 1)[1] for tag in (body.tags or []) if str(tag).startswith("difficulty:")),
-            "medium",
-        )
-        theme = next(
-            (tag.split(":", 1)[1] for tag in (body.tags or []) if str(tag).startswith("theme:")),
-            category or "",
-        )
+        difficulty = puzzle_difficulty(answer)
+        theme = puzzle_theme(category, body.conceptKey)
         quality_details["puzzle"] = {
             "category": category or "",
             "theme": theme,
@@ -316,6 +333,15 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
             game_prompts=game_prompts,
         )
         stage = "duplicate"
+    if reason is None and category in {"maths", "math-puzzles"}:
+        from app.modules.content.math_duplicates import math_repeat_reason
+
+        reason = math_repeat_reason(
+            body.prompt,
+            [row.prompt for row in history if row.language == (body.contentLang or "en") and row.prompt],
+        )
+        if reason:
+            stage = "duplicate"
     if reason:
         await record_rejection(
             session,
@@ -327,6 +353,7 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
             reason=reason,
             quality_score=evaluation.overall_score / 100,
             details=quality_details,
+            payload=body.model_dump(mode="json"),
         )
         raise AppError("rejected_candidate", f"Candidate rejected: {reason}.", 422)
     return {

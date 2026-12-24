@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     # Kill switch for online Quick Match / live sync (M11–M12).
     online_matchmaking_enabled: bool = True
 
+    # Temporary public hide list. Empty string reactivates every category. No APK change.
+    disabled_categories: str = "maths,math-puzzles,word-puzzles"
+
     # Firebase Cloud Messaging HTTP v1 (native FCM; not Expo Push).
     fcm_project_id: str = ""
     # Raw service-account JSON string, or absolute path to the JSON file.

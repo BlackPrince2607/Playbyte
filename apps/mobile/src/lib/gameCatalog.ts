@@ -2,6 +2,7 @@ import { api, type FeedGame } from "../api";
 import { isPlayable } from "../game/discovery";
 import { LEGACY_REPLACEMENTS } from "../game/engines/replacements";
 import { prefetchGame } from "../game/platform/prefetchGame";
+import { gameKeyAvailable } from "./categoryAvailability";
 
 type CatalogGame = {
   key: string;
@@ -99,7 +100,7 @@ function hasLaunchMeta(g: FeedGame | CatalogGame | GameLaunchHint | undefined | 
 
 /** True when this card can actually boot in GameHost. */
 export function canLaunchGame(card: FeedGame): boolean {
-  return isPlayable(card);
+  return gameKeyAvailable(card.key) && isPlayable(card);
 }
 
 /**
@@ -182,6 +183,7 @@ export async function pickCategoryGame(
   if (keys.length === 0 && opts.feed?.length) {
     keys = opts.feed.map((g) => g.key);
   }
+  keys = keys.filter((key) => gameKeyAvailable(key));
   if (keys.length === 0) {
     throw new Error("no_playable_games");
   }

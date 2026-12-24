@@ -11,6 +11,7 @@ export type PlatformAppConfig = {
 export type AppConfig = {
   android: PlatformAppConfig;
   ios: PlatformAppConfig;
+  disabledCategories?: string[];
 };
 
 export type ForceUpdateDecision = {

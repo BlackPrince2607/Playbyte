@@ -36,6 +36,8 @@ import {
 } from "../lib/feedPages";
 import { isUsableFeedCard, readFeedSnapshot, writeFeedSnapshot } from "../lib/feedCache";
 import { dropExhaustedAhead, ensureFeedExhaustion, onFeedExhaustionChange, refreshFeedExhaustion } from "../game/platform/feedExhaustion";
+import { filterFeedByAvailability } from "../lib/categoryAvailability";
+import { ensureCategoryAvailability } from "../lib/categoryAvailabilityStore";
 import { filterFeedByInterests } from "../lib/feedInterests";
 import type { CoinCredit, CoinCreditReason, WalletSnapshot } from "../lib/economy";
 import {
@@ -578,7 +580,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const scopedFeedItems = useCallback((items: FeedItem[]) => {
-    return filterFeedByInterests(items.filter(isUsableFeedCard).filter(isShowable), interestSlugsRef.current);
+    return filterFeedByAvailability(
+      filterFeedByInterests(items.filter(isUsableFeedCard).filter(isShowable), interestSlugsRef.current),
+    );
   }, []);
 
   const hydrateFeedFromCache = useCallback(async (): Promise<boolean> => {
@@ -589,6 +593,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const [snap, localAnswers] = await Promise.all([
       readFeedSnapshot(owner, lang),
       getLocalResponses(owner),
+      ensureCategoryAvailability(),
+      refreshInterestSlugs(requestId),
     ]);
     if (requestId !== feedRequestId.current || ownerRef.current !== owner || languageRef.current !== lang) return false;
     if (!snap?.items.length) return false;
@@ -634,6 +640,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           api<FeedPage>(feedPath(requestedLang)),
           getLocalResponses(owner),
           refreshInterestSlugs(requestId),
+          ensureCategoryAvailability(),
         ]);
         if (!isCurrent()) return;
         if (!Array.isArray(feed?.items)) throw new Error(tRef.current("couldNotLoadFeed"));

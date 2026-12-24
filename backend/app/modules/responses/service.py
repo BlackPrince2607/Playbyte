@@ -22,6 +22,7 @@ from app.infrastructure.queue.outbox import enqueue
 from app.modules.content.lifecycle import topic_is_active
 from app.modules.crowd.volume import volume_state
 from app.modules.economy.service import grant_moment, lookup_moment_reward
+from app.modules.feed.availability import moment_available
 from app.modules.feed.service import my_response, serialize_snapshot
 
 
@@ -33,8 +34,10 @@ async def submit_response(
     idempotency_key: str | None,
     local_day=None,
 ) -> dict:
-    moment = await session.get(Moment, moment_id, options=[selectinload(Moment.options)])
+    moment = await session.get(Moment, moment_id, options=[selectinload(Moment.options), selectinload(Moment.category)])
     if moment is None:
+        raise AppError("not_found", "Moment not found.", 404)
+    if not moment_available(moment):
         raise AppError("not_found", "Moment not found.", 404)
     existing = await my_response(session, moment_id, actor.user_id, actor.guest_id)
     if existing:

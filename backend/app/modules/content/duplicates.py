@@ -7,7 +7,8 @@ from dataclasses import dataclass
 
 from app.modules.content.lifecycle import concept_id, normalize_text, normalized_hash
 
-_TOKEN_RE = re.compile(r"[a-z0-9\u0900-\u097f]{3,}")
+# Keep every number. One- and two-digit values are the difference between math cards.
+_TOKEN_RE = re.compile(r"[0-9]+|[\u0966-\u096f]+|[a-z\u0900-\u097f]{3,}")
 
 
 def tokens(text: str) -> set[str]:

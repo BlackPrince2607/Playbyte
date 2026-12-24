@@ -1,5 +1,6 @@
 import { AppState } from "react-native";
 import { Directory, File, Paths } from "expo-file-system";
+import { packAllowed } from "../../lib/categoryAvailability";
 import { getApiBaseUrl } from "../../lib/env";
 import type { GameDefinition } from "../core/definition";
 import { CachedPack, PackCache, PackResponse, createContentRepository } from "../content/repository";
@@ -25,6 +26,7 @@ function packDir(): Directory {
 
 const fileCache: PackCache = {
   async read(packId) {
+    if (!packAllowed(packId)) return null;
     const f = new File(packDir(), cacheName(packId));
     if (!f.exists) return null;
     return JSON.parse(await f.text()) as CachedPack;
@@ -36,6 +38,7 @@ const fileCache: PackCache = {
 };
 
 async function requestPack(packId: string, etag: string | undefined, locale?: string): Promise<PackResponse> {
+  if (!packAllowed(packId)) throw new Error(`pack ${packId}: unavailable`);
   const query = locale ? `?locale=${encodeURIComponent(locale)}` : "";
   const res = await fetch(`${getApiBaseUrl()}/v1/content/packs/${encodeURIComponent(packId)}${query}`, {
     headers: etag ? { "If-None-Match": etag } : {},
@@ -64,6 +67,7 @@ async function fetchPack(packId: string, etag?: string): Promise<PackResponse> {
 }
 
 function fallbackPack(packId: string): Promise<unknown | null> {
+  if (!packAllowed(packId)) return Promise.resolve(null);
   if (getContentLocale() === "hi-IN") {
     const hi = FALLBACK_PACKS_HI[packId];
     if (hi) return hi();

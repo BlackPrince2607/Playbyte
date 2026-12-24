@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.config import get_settings
+from app.modules.feed.availability import disabled_category_slugs
 
 router = APIRouter(tags=["app-config"])
 
@@ -35,4 +36,5 @@ async def get_app_config() -> dict:
             "storeUrl": s.ios_store_url or None,
             "message": s.ios_force_update_message or None,
         },
+        "disabledCategories": sorted(disabled_category_slugs()),
     }

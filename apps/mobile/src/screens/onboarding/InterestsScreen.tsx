@@ -9,6 +9,8 @@ import { useLanguage } from "../../context/LanguageContext";
 import { categoryName } from "../../i18n/categories";
 import { fill } from "../../i18n/strings";
 import { capture } from "../../lib/analytics";
+import { visibleInterestCategories } from "../../lib/categoryAvailability";
+import { ensureCategoryAvailability } from "../../lib/categoryAvailabilityStore";
 import { lineHeightFor } from "../../lib/promptSize";
 import { colors, spacing, surface } from "../../theme/colors";
 import { type } from "../../theme/typography";
@@ -30,22 +32,6 @@ type Props = {
   /** Block leaving until at least one category is saved (legacy accounts with no picks). */
   required?: boolean;
 };
-
-const FALLBACK: Category[] = [
-  { id: "bollywood", name: "Bollywood", slug: "bollywood" },
-  { id: "mythology", name: "Mythology", slug: "mythology" },
-  { id: "tv-serials", name: "TV Serials", slug: "tv-serials" },
-  { id: "cricket", name: "Cricket", slug: "cricket" },
-  { id: "indian-foods", name: "Indian Foods", slug: "indian-foods" },
-  { id: "football", name: "Football", slug: "football" },
-  { id: "general-knowledge", name: "General Knowledge", slug: "general-knowledge" },
-  { id: "kpop", name: "K-pop", slug: "kpop" },
-  { id: "boys-girls", name: "Boys & Girls", slug: "boys-girls" },
-  { id: "math-puzzles", name: "Math Puzzles", slug: "math-puzzles" },
-  { id: "memory-games", name: "Memory Games", slug: "memory-games" },
-  { id: "word-puzzles", name: "Word Puzzles", slug: "word-puzzles" },
-  { id: "maths", name: "Maths", slug: "maths" },
-];
 
 /** Prefer exact slug/id so short keys like "pop" don't steal "kpop". */
 const ICONS_BY_SLUG: Record<string, string> = {
@@ -132,34 +118,33 @@ export function InterestsScreen({ onDone, onBack, mode = "onboarding", required 
   const [picked, setPicked] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [usingFallback, setUsingFallback] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
 
   async function loadCategories() {
     setLoading(true);
     setLoadError("");
-    setUsingFallback(false);
+    setCategories([]);
     try {
+      await ensureCategoryAvailability();
       const r = await api<{ categories: Category[] }>("/v1/categories");
-      if (r.categories?.length) {
-        setCategories(r.categories);
-      } else {
-        setCategories(FALLBACK);
-        setUsingFallback(true);
-        setLoadError(t("interestsFallback"));
+      const visible = visibleInterestCategories(r.categories ?? []);
+      if (!visible.length) {
+        setLoadError(t("interestsLoadFailed"));
+        return;
       }
+      setCategories(visible);
       if (settings) {
         try {
           const mine = await api<{ categories: Category[] }>("/v1/me/interests");
-          setPicked((mine.categories ?? []).map((c) => c.id));
+          const allowed = new Set(visible.map((category) => category.id));
+          setPicked((mine.categories ?? []).map((c) => c.id).filter((id) => allowed.has(id)));
         } catch {
           /* keep empty selection if interests can't load */
         }
       }
     } catch (e) {
-      setCategories(FALLBACK);
-      setUsingFallback(true);
+      setCategories([]);
       setLoadError(isApiError(e) ? e.userMessage : t("interestsLoadFailed"));
     } finally {
       setLoading(false);
@@ -176,7 +161,7 @@ export function InterestsScreen({ onDone, onBack, mode = "onboarding", required 
       setSaveError(t("pickAtLeastOneInterest"));
       return;
     }
-    if (usingFallback) {
+    if (!categories.length) {
       setSaveError(t("couldNotSaveInterests"));
       return;
     }
@@ -296,7 +281,7 @@ export function InterestsScreen({ onDone, onBack, mode = "onboarding", required 
         <CtaButton
           label={saving ? t("saving") : settings ? t("save") : t("continue")}
           icon={saving ? null : settings ? "checkmark" : "arrow-forward"}
-          disabled={loading || saving || picked.length === 0}
+          disabled={loading || saving || picked.length === 0 || categories.length === 0}
           onPress={() => void finish()}
           style={{ alignSelf: "stretch" }}
         />
