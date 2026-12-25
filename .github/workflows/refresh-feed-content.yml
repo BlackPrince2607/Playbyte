@@ -2,6 +2,9 @@ name: Refresh feed content
 
 on:
   # Scheduled refresh is paused until explicit approval.
+  # scheduleEnabled and scheduleCron live in runtime config, but this workflow
+  # stays workflow_dispatch only. A later approved schedule must pass --scheduled
+  # so a disabled runtime flag cannot start generation.
   # Restore later with:
   #   schedule:
   #     - cron: "0 */2 * * *"

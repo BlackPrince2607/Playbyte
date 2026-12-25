@@ -1,3 +1,4 @@
+import { applyRuntimeDifficulty } from "../../lib/runtimeSettings";
 import { GameDefinition, parseDefinition } from "./definition";
 
 /** Shape of a game card as delivered by the feed / catalog API. */
@@ -35,7 +36,7 @@ export function resolveGame(card: GameCard, deps: ResolveDeps): ResolvedGame {
     if (!deps.hasEngine(engine)) {
       return { kind: "unavailable", key: card.key, title: card.title, reason: `Engine not in this app version: ${engine}` };
     }
-    return toSdk({ ...config, engine, variation: card.variation ?? config.variation });
+    return toSdk(applyRuntimeDifficulty(card.key, { ...config, engine, variation: card.variation ?? config.variation }));
   }
 
   const replacement = deps.replacements[card.key];

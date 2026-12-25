@@ -780,6 +780,7 @@ class GenerationPlanIn(BaseModel):
     maxCalls: int | None = Field(default=None, ge=0, le=52)
     pools: list[GenerationPoolIn] | None = None
     ignoreCooldown: bool = False
+    trigger: Literal["manual", "scheduled"] = "manual"
 
 
 @router.post("/content/generation-plan", dependencies=[Depends(require_admin_manager)])
@@ -797,6 +798,7 @@ async def post_generation_plan(
         max_calls=body.maxCalls,
         pools=pools,
         ignore_cooldown=body.ignoreCooldown,
+        trigger=body.trigger,
     )
 
 

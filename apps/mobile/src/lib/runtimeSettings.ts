@@ -41,6 +41,14 @@ const DEFAULT_FEED: RuntimeFeedSettings = {
 let flags: RuntimeFlags = { ...DEFAULT_FLAGS };
 let feed: RuntimeFeedSettings = { ...DEFAULT_FEED, mixCycle: [...DEFAULT_FEED.mixCycle] };
 let disabledGames = new Set<string>();
+let defaultDifficulty: "easy" | "normal" | "hard" = "normal";
+let difficultyByGame: Record<string, "easy" | "normal" | "hard"> = {};
+
+const DIFFICULTY_START = { easy: 0.2, normal: 0.4, hard: 0.7 } as const;
+
+function asDifficulty(value: unknown, fallback: "easy" | "normal" | "hard"): "easy" | "normal" | "hard" {
+  return value === "easy" || value === "normal" || value === "hard" ? value : fallback;
+}
 
 function asBool(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
@@ -94,12 +102,36 @@ export function applyPublicRuntimeConfig(raw: unknown): void {
   if (Array.isArray(body.disabledGames)) {
     disabledGames = new Set(body.disabledGames.filter((key): key is string => typeof key === "string" && key.trim().length > 0));
   }
+  const games = (raw as { games?: unknown }).games;
+  if (games && typeof games === "object") {
+    const next = games as { defaultDifficulty?: unknown; difficultyByGame?: unknown };
+    defaultDifficulty = asDifficulty(next.defaultDifficulty, defaultDifficulty);
+    if (next.difficultyByGame && typeof next.difficultyByGame === "object") {
+      const mapped: Record<string, "easy" | "normal" | "hard"> = {};
+      for (const [key, value] of Object.entries(next.difficultyByGame as Record<string, unknown>)) {
+        if (key.trim()) mapped[key] = asDifficulty(value, defaultDifficulty);
+      }
+      difficultyByGame = mapped;
+    }
+  }
 }
 
 export function resetRuntimeSettings(): void {
   flags = { ...DEFAULT_FLAGS };
   feed = { ...DEFAULT_FEED, mixCycle: [...DEFAULT_FEED.mixCycle] };
   disabledGames = new Set();
+  defaultDifficulty = "normal";
+  difficultyByGame = {};
+}
+
+export function gameDifficulty(key: string): "easy" | "normal" | "hard" {
+  return difficultyByGame[key] ?? defaultDifficulty;
+}
+
+export function applyRuntimeDifficulty(key: string, config: Record<string, unknown>): Record<string, unknown> {
+  const label = gameDifficulty(key);
+  const current = config.difficulty && typeof config.difficulty === "object" ? { ...(config.difficulty as Record<string, unknown>) } : {};
+  return { ...config, difficulty: { ...current, start: DIFFICULTY_START[label] }, runtimeDifficulty: label };
 }
 
 export function runtimeFlags(): RuntimeFlags {

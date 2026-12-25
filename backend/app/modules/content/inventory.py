@@ -86,24 +86,16 @@ def item_can_show(item: ContentItem, peers: list[dict]) -> bool:
 
 
 def _policy(row: ContentCategoryPolicy | None) -> InventoryPolicy:
-    if row is None:
-        from app.modules.runtime_config.store import current_config
+    from app.modules.runtime_config.store import current_config
 
-        inventory = current_config()["inventory"]
-        return InventoryPolicy(
-            min_inventory=int(inventory["minInventory"]),
-            target_inventory=int(inventory["targetInventory"]),
-            max_inventory=int(inventory["maxInventory"]),
-            generation_batch_size=int(inventory["generationBatchSize"]),
-            cooldown_hours=int(inventory["cooldownHours"]),
-        )
+    inventory = current_config()["inventory"]
     return InventoryPolicy(
-        min_inventory=int(getattr(row, "min_inventory", 6) or 6),
-        target_inventory=int(getattr(row, "target_inventory", 12) or 12),
-        max_inventory=int(getattr(row, "max_inventory", 24) or 24),
-        generation_batch_size=int(getattr(row, "generation_batch_size", 4) or 4),
-        category_priority=float(getattr(row, "category_priority", 1) or 1),
-        cooldown_hours=int(getattr(row, "cooldown_hours", 4) or 0),
+        min_inventory=int(inventory["minInventory"]),
+        target_inventory=int(inventory["targetInventory"]),
+        max_inventory=int(inventory["maxInventory"]),
+        generation_batch_size=int(inventory["generationBatchSize"]),
+        category_priority=float(getattr(row, "category_priority", 1) or 1) if row is not None else 1.0,
+        cooldown_hours=int(inventory["cooldownHours"]),
     )
 
 
@@ -325,7 +317,10 @@ def _last_run(runs: list[GenerationRun], category: str, language: str) -> Genera
 
 
 def build_decisions(data: dict, *, ignore_cooldown: bool = False) -> list[GenerationDecision]:
+    from app.modules.runtime_config.store import current_config
+
     now = data["now"]
+    max_batch = int(current_config()["generation"]["maxBatchPerCall"])
     decisions: list[GenerationDecision] = []
     for snapshot in data["snapshots"]:
         last = _last_run(data["runs"], snapshot.category, snapshot.language)
@@ -358,6 +353,7 @@ def build_decisions(data: dict, *, ignore_cooldown: bool = False) -> list[Genera
                     )
                 ),
                 ignore_cooldown=ignore_cooldown,
+                max_batch_per_call=max_batch,
             )
         )
     return decisions
@@ -369,6 +365,7 @@ async def claim_generation_plan(
     max_calls: int | None = None,
     pools: list[dict[str, str]] | list[str] | str | None = None,
     ignore_cooldown: bool = False,
+    trigger: str = "manual",
 ) -> dict:
     """Choose category/language jobs and record them as running so concurrent refreshes skip them."""
     try:
@@ -389,6 +386,18 @@ async def claim_generation_plan(
             "ignoreCooldownApplied": bool(ignore_cooldown),
             "requestedPools": [],
             "generationDisabled": True,
+        }
+    if trigger == "scheduled" and not cfg["generation"]["scheduleEnabled"]:
+        return {
+            "jobs": [],
+            "decisions": [],
+            "estimatedCostUsd": 0,
+            "modelCalls": 0,
+            "allowlistApplied": allowlist is not None,
+            "ignoreCooldownApplied": bool(ignore_cooldown),
+            "requestedPools": [],
+            "scheduleDisabled": True,
+            "scheduleCron": cfg["generation"]["scheduleCron"],
         }
     await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": PUBLICATION_LOCK_KEY + 1})
     data = await collect_inventory(session)
@@ -426,6 +435,7 @@ async def claim_generation_plan(
                 available=int(decision.inventory.get("available", 0) or 0),
                 count=decision.count,
                 policy=policy,
+                max_batch_per_call=int(cfg["generation"]["maxBatchPerCall"]),
             )
         except ValueError as exc:
             raise AppError("invalid_generation_count", str(exc), 400) from exc

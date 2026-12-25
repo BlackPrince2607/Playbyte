@@ -124,6 +124,8 @@ def validate_config(raw: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(gen.get("scheduleCron"), str) or not gen["scheduleCron"].strip():
         raise RuntimeConfigError("generation.scheduleCron must be a cron string")
     gen["scheduleCron"] = gen["scheduleCron"].strip()
+    if len(gen["scheduleCron"].split()) != 5:
+        raise RuntimeConfigError("generation.scheduleCron must have five cron fields")
     gen["scheduleEnabled"] = _bool(gen.get("scheduleEnabled"), "generation.scheduleEnabled")
     if not isinstance(gen.get("promptSuffix"), str):
         raise RuntimeConfigError("generation.promptSuffix must be a string")

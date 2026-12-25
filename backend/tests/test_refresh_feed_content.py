@@ -94,6 +94,16 @@ class API:
                     "schemas": {"GenerationPlanIn": {"properties": {"maxCalls": {}, "pools": {}}}}
                 }
             }
+        if method == "GET" and path.endswith("/admin/runtime-config"):
+            return {
+                "config": {
+                    "generation": {
+                        "scheduleEnabled": False,
+                        "scheduleCron": "0 */2 * * *",
+                        "maxBatchPerCall": 8,
+                    }
+                }
+            }
         if method == "GET" and path.endswith("/content/inventory"):
             return {
                 "categories": [
@@ -852,6 +862,18 @@ def test_generation_retries_a_short_pool_with_a_changed_focus(monkeypatch: pytes
     assert [row["prompt"] for row in rows] == [EN, second.prompt]
     assert len(calls) == 2
     assert "Retry 2" in str(calls[1].get("retryFocus") or "")
+
+
+def test_scheduled_refresh_stops_when_runtime_schedule_is_disabled(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [str(SCRIPT), "--api-url", "https://local-test.invalid", "--scheduled"],
+    )
+    assert refresh.main() == 0
+    assert not any(path.endswith("/generation-plan") for _, path, _ in api.calls)
 
 
 def test_bad_trailer_host_or_id_is_not_playable() -> None:

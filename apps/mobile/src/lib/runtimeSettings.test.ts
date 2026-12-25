@@ -8,6 +8,7 @@ import {
   feedMixCycle,
   feedPageSize,
   feedPrefetchAhead,
+  gameDifficulty,
   gameRemotelyDisabled,
   resetRuntimeSettings,
 } from "./runtimeSettings";
@@ -47,5 +48,13 @@ describe("runtime settings", () => {
     });
     assert.equal(feedPageSize(), 20);
     assert.deepEqual(feedMixCycle(), ["quiz", "game", "poll"]);
+  });
+
+  it("applies remote game difficulty defaults and per-game overrides", () => {
+    applyPublicRuntimeConfig({
+      games: { defaultDifficulty: "easy", difficultyByGame: { guess_flag: "hard" } },
+    });
+    assert.equal(gameDifficulty("tap_rush"), "easy");
+    assert.equal(gameDifficulty("guess_flag"), "hard");
   });
 });

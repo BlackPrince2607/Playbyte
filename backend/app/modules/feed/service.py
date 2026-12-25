@@ -27,6 +27,7 @@ from app.infrastructure.postgres.models import (
     UserInterest,
 )
 from app.infrastructure.storage.objects import get_object_storage
+from app.modules.runtime_config.difficulty import apply_runtime_game_config
 from app.modules.content.freshness import (
     ConceptIndex,
     ContentRecord,
@@ -965,7 +966,7 @@ def serialize_game(g: MiniGame, *, eligible: bool = True) -> dict[str, Any]:
         "key": g.key,
         "title": g.title,
         "blurb": g.blurb,
-        "config": g.config or {},
+        "config": apply_runtime_game_config(g.key, g.config or {}),
     }
     if getattr(g, "engine", None):
         out["engine"] = g.engine

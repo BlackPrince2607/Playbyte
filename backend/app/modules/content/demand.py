@@ -137,6 +137,7 @@ def decide_generation(
     generation_in_progress: bool = False,
     last_run_unproductive: bool = False,
     ignore_cooldown: bool = False,
+    max_batch_per_call: int | None = None,
 ) -> GenerationDecision:
     available = available_inventory(snapshot)
     score = demand_score(signals, snapshot, policy)
@@ -210,14 +211,15 @@ def decide_generation(
                 return skip("cooldown")
 
     gap = max(0, policy.target_inventory - available)
-    batch = max(policy.generation_batch_size, min(MAX_BATCH_PER_CALL, gap))
-    count = min(batch, gap, max(0, policy.max_inventory - available))
+    batch_cap = MAX_BATCH_PER_CALL if max_batch_per_call is None else max(1, int(max_batch_per_call))
+    batch = min(batch_cap, max(policy.generation_batch_size, min(batch_cap, gap)))
+    count = min(batch, gap, max(0, policy.max_inventory - available), batch_cap)
     if available < policy.min_inventory:
-        count = max(count, min(batch, policy.min_inventory - available))
+        count = max(count, min(batch, policy.min_inventory - available, batch_cap))
     if count <= 0:
         return skip("inventory-healthy")
     if reason == "demand-increase" and signals.selection_share >= 0.4:
-        count = min(policy.max_inventory - available, max(count, policy.generation_batch_size))
+        count = min(policy.max_inventory - available, batch_cap, max(count, policy.generation_batch_size))
     return GenerationDecision(
         generate=True,
         count=count,
@@ -277,12 +279,19 @@ def normalize_pool_allowlist(pools: Any) -> frozenset[tuple[str, str]] | None:
     return frozenset(allowlist)
 
 
-def validate_generation_count(*, available: int, count: int, policy: InventoryPolicy) -> None:
+def validate_generation_count(
+    *,
+    available: int,
+    count: int,
+    policy: InventoryPolicy,
+    max_batch_per_call: int | None = None,
+) -> None:
     """Reject a claimed count that inventory policy cannot accept."""
     if type(count) is not int or count < 1:
         raise ValueError("Generation count must be a positive integer")
-    if count > MAX_BATCH_PER_CALL:
-        raise ValueError(f"Generation count cannot exceed {MAX_BATCH_PER_CALL}")
+    batch_cap = MAX_BATCH_PER_CALL if max_batch_per_call is None else max(1, int(max_batch_per_call))
+    if count > batch_cap:
+        raise ValueError(f"Generation count cannot exceed {batch_cap}")
     if available < 0:
         raise ValueError("Available inventory cannot be negative")
     if available >= policy.max_inventory:

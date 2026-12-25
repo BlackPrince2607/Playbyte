@@ -35,7 +35,9 @@ def _rank_by(game: MiniGame) -> str:
 
 
 def catalog_entry(g: MiniGame) -> dict:
-    entry = {"key": g.key, "title": g.title, "blurb": g.blurb, "config": g.config or {}}
+    from app.modules.runtime_config.difficulty import apply_runtime_game_config
+
+    entry = {"key": g.key, "title": g.title, "blurb": g.blurb, "config": apply_runtime_game_config(g.key, g.config or {})}
     if getattr(g, "engine", None):
         entry["engine"] = g.engine
         entry["variation"] = g.variation

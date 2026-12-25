@@ -993,7 +993,12 @@ def api_supports_ignore_cooldown(*, api_url: str) -> bool:
     return "ignoreCooldown" in properties
 
 
-def validate_planned_job_counts(jobs: list[dict[str, Any]], inventory: dict[str, Any]) -> None:
+def validate_planned_job_counts(
+    jobs: list[dict[str, Any]],
+    inventory: dict[str, Any],
+    *,
+    max_batch_per_call: int | None = None,
+) -> None:
     """Check claimed counts against live inventory and the existing min/target/max policies."""
     from app.modules.content.demand import InventoryPolicy, validate_generation_count
 
@@ -1017,6 +1022,7 @@ def validate_planned_job_counts(jobs: list[dict[str, Any]], inventory: dict[str,
                 available=int(row.get("inventory") or 0),
                 count=int(job.get("count") or 0),
                 policy=policy,
+                max_batch_per_call=max_batch_per_call,
             )
         except ValueError as exc:
             raise RuntimeError(f"Invalid generation count for {key[1]}/{key[0]}: {exc}") from exc
@@ -1246,6 +1252,11 @@ def main() -> int:
         action="store_true",
         help="Temporarily claim underfilled allowlisted pools even when cooldown would skip them.",
     )
+    parser.add_argument(
+        "--scheduled",
+        action="store_true",
+        help="Mark this run as scheduled. Scheduled runs stop unless runtime scheduleEnabled is true.",
+    )
     args = parser.parse_args()
     if args.per_category < 1:
         parser.error("--per-category must be positive")
@@ -1258,6 +1269,16 @@ def main() -> int:
         "Accept": "application/json",
         "X-Admin-Key": args.admin_key,
     }
+    if args.scheduled:
+        runtime = req("GET", f"{api_url}/v1/admin/runtime-config", headers=headers)
+        generation = ((runtime.get("config") or {}).get("generation") or {}) if isinstance(runtime, dict) else {}
+        if not generation.get("scheduleEnabled"):
+            print("Scheduled generation is disabled by runtime config.", flush=True)
+            return 0
+        print(
+            f"Scheduled generation enabled; runtime cron {generation.get('scheduleCron') or 'unset'}.",
+            flush=True,
+        )
     outcome = RefreshOutcome()
     try:
         refresh(args, api_url=api_url, headers=headers, outcome=outcome)
@@ -1366,6 +1387,8 @@ def refresh(
             if not api_supports_ignore_cooldown(api_url=api_url):
                 raise RuntimeError("Deployed API cannot ignore generation cooldown for this refresh")
             plan_body["ignoreCooldown"] = True
+        if getattr(args, "scheduled", False):
+            plan_body["trigger"] = "scheduled"
         plan = req(
             "POST",
             f"{api_url}/v1/admin/content/generation-plan",
@@ -1394,7 +1417,14 @@ def refresh(
             outcome.targets[(slug, lang)] = count
         if allowlist is not None and jobs:
             inventory = req("GET", f"{api_url}/v1/admin/content/inventory", headers=headers)
-            validate_planned_job_counts(jobs, inventory)
+            runtime = req("GET", f"{api_url}/v1/admin/runtime-config", headers=headers)
+            generation = ((runtime.get("config") or {}).get("generation") or {}) if isinstance(runtime, dict) else {}
+            max_batch = generation.get("maxBatchPerCall")
+            validate_planned_job_counts(
+                jobs,
+                inventory,
+                max_batch_per_call=int(max_batch) if type(max_batch) is int else None,
+            )
         print(
             f"Demand plan: {len(jobs)} category/language jobs, "
             f"estimated cost ${plan.get('estimatedCostUsd', 0)}",
