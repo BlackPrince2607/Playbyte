@@ -16,6 +16,7 @@ import json
 import os
 import random
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -52,14 +53,25 @@ UNDERFILLED_POOLS = (
 
 def req(method: str, url: str, *, headers: dict[str, str], body: dict | None = None) -> dict:
     data = None if body is None else json.dumps(body).encode()
-    request = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(request, timeout=60) as res:
-            raw = res.read().decode()
-            return json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode(errors="replace")
-        raise RuntimeError(f"{method} {url} -> {exc.code}: {detail}") from exc
+    attempts = 3 if method.upper() == "GET" else 1
+    last_error: Exception | None = None
+    for attempt in range(attempts):
+        request = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=60) as res:
+                raw = res.read().decode()
+                return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode(errors="replace")
+            last_error = RuntimeError(f"{method} {url} -> {exc.code}: {detail}")
+            if method.upper() != "GET" or exc.code not in {502, 503, 504} or attempt == attempts - 1:
+                raise last_error from exc
+        except urllib.error.URLError as exc:
+            last_error = RuntimeError(f"{method} {url} -> {exc.reason}")
+            if method.upper() != "GET" or attempt == attempts - 1:
+                raise last_error from exc
+        time.sleep(0.4 * (attempt + 1))
+    raise last_error or RuntimeError(f"{method} {url} failed")
 
 
 def download_bytes(url: str) -> tuple[bytes, str]:
@@ -436,7 +448,7 @@ def stage_moment(
     starts: datetime,
     dry_run: bool,
 ) -> str | None:
-    """Create a draft candidate. Targeted publication promotes drafts only after every pool is complete."""
+    """Create a draft candidate. Each completed pool is promoted independently."""
     prompt = str(moment["prompt"]).strip()
     if dry_run:
         print(f"[dry-run] stage {moment['categorySlug']}: {prompt[:70]}")
@@ -490,7 +502,7 @@ def promote_staged(
     headers: dict[str, str],
     dry_run: bool,
 ) -> list[dict[str, Any]]:
-    """Publish staged cards only after the targeted run is complete."""
+    """Publish staged cards for one completed pool. A failed pool rolls back only its own cards."""
     if dry_run:
         for row in staged:
             print(f"[dry-run] {row['categorySlug']}: {str(row.get('prompt') or '')[:70]}")
@@ -856,74 +868,88 @@ def plan_agent_batch(
 
         spare = max(2, need // 2)
         puzzle_pool = slug == "word-puzzles" or slug in TOPIC_PUZZLE_CATEGORIES
-        try:
-            proposed = generate(
-                slug,
-                need,
-                avoid_prompts=avoid,
-                insights=cat_insights,
-                freshness_hours=freshness_hours,
-                memory=memory,
-                drop_sink=drop_sink,
-            )
-            if lang == "en":
-                proposed = [*proposed, *event_cards(slug, now=now)]
-        except Exception as exc:  # noqa: BLE001 — isolate one model/job failure
-            if slug == "word-puzzles":
-                proposed = []
-                print(f"WARN generation {lang}/{slug}: {exc}; using local category puzzles", flush=True)
-            else:
-                if errors is None:
-                    raise
-                errors[(slug, lang)] = f"{type(exc).__name__}: {exc}"
-                print(f"FAIL generation {lang}/{slug}: {exc}", flush=True)
-                continue
-        if puzzle_pool:
-            puzzle_need = need + spare if slug == "word-puzzles" else max(2, need // 3)
-            local_puzzles = category_word_puzzles(
-                slug,
-                lang,
-                puzzle_need,
-                avoid_prompts=[*avoid, *pool_prompts],
-            )
-            # Topic pools keep model cards first so puzzles add variety instead of replacing the batch.
-            proposed = [*local_puzzles, *proposed] if slug == "word-puzzles" else [*proposed, *local_puzzles]
         added = 0
         keep_limit = need + spare
-        for card in proposed:
-            if card.category_slug != slug:
-                print(f"SKIP category-mismatch {lang}/{slug}: {card.prompt[:60]}", flush=True)
-                continue
-            if not pure(card):
-                print(f"SKIP language-purity {lang}/{slug}: {card.prompt[:60]}", flush=True)
-                continue
-            if slug in QUIZ_ONLY_SLUGS and card.scoring_mode != "correct_option":
-                print(f"SKIP quiz-only {lang}/{slug}: {card.prompt[:60]}", flush=True)
-                continue
-            row = _card_row(card, content_lang=lang, window_ends=window_ends)
-            reason = duplicate_reason(
-                prompt=row["prompt"], language=lang, concept=row["contentConceptId"],
-                topic_id=None, history=history,
-            )
-            if reason:
-                print(f"SKIP {reason} {lang}/{slug}: {row['prompt'][:60]}", flush=True)
-                continue
-            if slug in {"maths", "math-puzzles"}:
-                from app.modules.content.math_duplicates import math_repeat_reason
-
-                math_reason = math_repeat_reason(row["prompt"], pool_prompts)
-                if math_reason:
-                    print(f"SKIP {math_reason} {lang}/{slug}: {row['prompt'][:60]}", flush=True)
+        kept_prompts: list[str] = []
+        # Bounded retries: a short pool gets another pass with a new topic/format focus.
+        for attempt in range(1, 3):
+            pass_memory = dict(memory)
+            pass_avoid = [*avoid, *kept_prompts]
+            if attempt > 1:
+                pass_memory["retryFocus"] = (
+                    f"Retry {attempt}: change the topic cluster, question format, and prompt. "
+                    "Do not recycle rejected, kept, or saturated concepts."
+                )
+                print(f"RETRY {lang}/{slug}: attempt {attempt} for {need - added} missing cards", flush=True)
+            try:
+                proposed = generate(
+                    slug,
+                    max(need - added, 1) if attempt > 1 else need,
+                    avoid_prompts=pass_avoid,
+                    insights=cat_insights,
+                    freshness_hours=freshness_hours,
+                    memory=pass_memory,
+                    drop_sink=drop_sink,
+                )
+                if lang == "en":
+                    proposed = [*proposed, *event_cards(slug, now=now)]
+            except Exception as exc:  # noqa: BLE001 — isolate one model/job failure
+                if slug == "word-puzzles":
+                    proposed = []
+                    print(f"WARN generation {lang}/{slug}: {exc}; using local category puzzles", flush=True)
+                else:
+                    if errors is None:
+                        raise
+                    errors[(slug, lang)] = f"{type(exc).__name__}: {exc}"
+                    print(f"FAIL generation {lang}/{slug}: {exc}", flush=True)
+                    break
+            if puzzle_pool:
+                puzzle_need = need + spare if slug == "word-puzzles" else max(2, need // 3)
+                local_puzzles = category_word_puzzles(
+                    slug,
+                    lang,
+                    puzzle_need,
+                    avoid_prompts=[*pass_avoid, *pool_prompts],
+                )
+                # Topic pools keep model cards first so puzzles add variety instead of replacing the batch.
+                proposed = [*local_puzzles, *proposed] if slug == "word-puzzles" else [*proposed, *local_puzzles]
+            for card in proposed:
+                if card.category_slug != slug:
+                    print(f"SKIP category-mismatch {lang}/{slug}: {card.prompt[:60]}", flush=True)
                     continue
-            if (slug in QUIZ_ONLY_SLUGS or "word-puzzle" in set(row.get("tags") or [])) and superficial_variation(
-                row["prompt"], pool_prompts
-            ):
-                print(f"SKIP superficial-variation {lang}/{slug}: {row['prompt'][:60]}", flush=True)
-                continue
-            planned.append(row)
-            history.append(published_prompt(row))
-            added += 1
-            if added >= keep_limit:
+                if not pure(card):
+                    print(f"SKIP language-purity {lang}/{slug}: {card.prompt[:60]}", flush=True)
+                    continue
+                if slug in QUIZ_ONLY_SLUGS and card.scoring_mode != "correct_option":
+                    print(f"SKIP quiz-only {lang}/{slug}: {card.prompt[:60]}", flush=True)
+                    continue
+                row = _card_row(card, content_lang=lang, window_ends=window_ends)
+                reason = duplicate_reason(
+                    prompt=row["prompt"], language=lang, concept=row["contentConceptId"],
+                    topic_id=None, history=history,
+                )
+                if reason:
+                    print(f"SKIP {reason} {lang}/{slug}: {row['prompt'][:60]}", flush=True)
+                    continue
+                if slug in {"maths", "math-puzzles"}:
+                    from app.modules.content.math_duplicates import math_repeat_reason
+
+                    math_reason = math_repeat_reason(row["prompt"], [*pool_prompts, *kept_prompts])
+                    if math_reason:
+                        print(f"SKIP {math_reason} {lang}/{slug}: {row['prompt'][:60]}", flush=True)
+                        continue
+                if (slug in QUIZ_ONLY_SLUGS or "word-puzzle" in set(row.get("tags") or [])) and superficial_variation(
+                    row["prompt"], [*pool_prompts, *kept_prompts]
+                ):
+                    print(f"SKIP superficial-variation {lang}/{slug}: {row['prompt'][:60]}", flush=True)
+                    continue
+                planned.append(row)
+                history.append(published_prompt(row))
+                kept_prompts.append(row["prompt"])
+                added += 1
+                if added >= keep_limit:
+                    break
+            if added >= need:
                 break
         print(f"AGENT {lang}/{slug}: kept {added}/{need}", flush=True)
     return planned
@@ -994,6 +1020,22 @@ def validate_planned_job_counts(jobs: list[dict[str, Any]], inventory: dict[str,
             )
         except ValueError as exc:
             raise RuntimeError(f"Invalid generation count for {key[1]}/{key[0]}: {exc}") from exc
+
+
+def fetch_generation_categories(*, api_url: str, headers: dict[str, str]) -> dict[str, str]:
+    """Load the internal generation catalogue, including publicly hidden categories."""
+    payload = req("GET", f"{api_url}/v1/admin/content/generation-categories", headers=headers)
+    rows = payload.get("categories")
+    if not isinstance(rows, list):
+        raise RuntimeError("Generation catalogue did not return categories")
+    by_slug = {
+        str(row.get("slug") or ""): str(row.get("id") or "")
+        for row in rows
+        if isinstance(row, dict) and row.get("slug") and row.get("id")
+    }
+    if not by_slug:
+        raise RuntimeError("Generation catalogue was empty")
+    return by_slug
 
 
 def fetch_rejection_history(
@@ -1120,6 +1162,10 @@ def finish_records(outcome: RefreshOutcome, *, api_url: str, headers: dict[str, 
         notes = f"requested={requested} shortfall={max(0, requested - actual)} reason={job.get('reason')}"
         if error:
             notes += f" generation_error={error}"
+        if status != "published":
+            notes += " retry=pending"
+        if rejected:
+            notes += f" rejected={rejected}"
         try:
             result = req(
                 "POST",
@@ -1264,11 +1310,10 @@ def main() -> int:
 def refresh(
     args: argparse.Namespace, *, api_url: str, headers: dict[str, str], outcome: RefreshOutcome
 ) -> None:
-    cats = req("GET", f"{api_url}/v1/categories", headers={"Accept": "application/json"})
-    by_slug = {c["slug"]: c["id"] for c in cats["categories"]}
+    by_slug = fetch_generation_categories(api_url=api_url, headers=headers)
     missing = LIVE_CATEGORIES - set(by_slug)
     if missing:
-        raise RuntimeError(f"Missing categories on API: {', '.join(sorted(missing))}")
+        raise RuntimeError(f"Missing generation categories on API: {', '.join(sorted(missing))}")
 
     # One authoritative history snapshot (all statuses/languages), including when
     # retirement is disabled. Never run blind if the history API is unavailable.
@@ -1708,29 +1753,40 @@ def refresh(
         else:
             outcome.rejected[key] += 1
 
-    complete = (
-        bool(outcome.targets)
-        and not outcome.errors
-        and not outcome.generation_errors
-        and not outcome.rejected
-        and all(published[key] >= target for key, target in outcome.targets.items())
-    )
-    if not complete:
+    complete_pools = {
+        key
+        for key, target in outcome.targets.items()
+        if published[key] >= target and key not in outcome.generation_errors
+    }
+    incomplete = [key for key in outcome.targets if key not in complete_pools]
+    if incomplete:
+        detail = ", ".join(f"{lang}/{slug}" for slug, lang in incomplete)
         print(
-            f"Staged {len(outcome.staged)} candidates; not promoting until every targeted pool is complete.",
+            f"Staged {len(outcome.staged)} candidates; leaving incomplete pools unpublished: {detail}.",
             flush=True,
         )
-        return
-    outcome.published = promote_staged(
-        outcome.staged,
-        api_url=api_url,
-        headers=headers,
-        dry_run=args.dry_run,
-    )
-    if len(outcome.published) != len(outcome.staged):
-        for row in outcome.staged:
-            outcome.rejected[pool(row)] += 1
-        print("Promotion did not publish every staged card; live feed was not left with a partial set.", flush=True)
+    published_rows: list[dict[str, Any]] = []
+    for key in outcome.targets:
+        pool_rows = [row for row in outcome.staged if pool(row) == key]
+        if key not in complete_pools:
+            continue
+        if not pool_rows:
+            continue
+        promoted = promote_staged(
+            pool_rows,
+            api_url=api_url,
+            headers=headers,
+            dry_run=args.dry_run,
+        )
+        if len(promoted) != len(pool_rows):
+            outcome.rejected[key] += 1
+            print(
+                f"Promotion did not publish every staged card for {key[1]}/{key[0]}; that pool was rolled back.",
+                flush=True,
+            )
+            continue
+        published_rows.extend(promoted)
+    outcome.published = published_rows
 
 
 def parse_timestamp(value: Any) -> datetime | None:

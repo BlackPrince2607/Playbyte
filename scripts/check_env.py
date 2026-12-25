@@ -24,8 +24,6 @@ def main() -> None:
         "supabase_anon": len(settings.supabase_anon_key) > 20,
         "supabase_service": len(settings.supabase_service_role_key) > 20,
         "supabase_jwt": len(settings.supabase_jwt_secret) > 10,
-        "guest_secret_strong": len(settings.guest_token_secret) >= 32
-        and settings.guest_token_secret != "change-me-guest-token-secret",
         "admin_key_strong": len(settings.admin_api_key) >= 32 and settings.admin_api_key != "dev-admin-key",
     }
     print("Settings loaded from backend:")

@@ -69,11 +69,10 @@ export default function DataDeletionPage() {
         </p>
       </Section>
 
-      <Section title="Guest players">
+      <Section title="Older guest activity">
         <p>
-          If you only played as a guest, your activity is linked to a random token on your device, not to your name or
-          email. Uninstalling the app removes that token. If you want guest activity deleted too, email us and
-          we&apos;ll help.
+          MAJA now requires Google sign-in. If you previously played as a guest and want that leftover activity
+          deleted, email us and we&apos;ll help.
         </p>
       </Section>
 

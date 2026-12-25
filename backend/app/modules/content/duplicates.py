@@ -40,13 +40,21 @@ def duplicate_reason(
     topic_id: str | None,
     history: list[PublishedPrompt],
     game_prompts: list[str] | None = None,
-    similarity_threshold: float = 0.55,
+    similarity_threshold: float | None = None,
+    topic_threshold: float | None = None,
+    game_threshold: float | None = None,
 ) -> str | None:
+    from app.modules.runtime_config.store import current_config
+
+    duplicates = current_config()["duplicates"]
+    near = float(duplicates["nearSimilarity"] if similarity_threshold is None else similarity_threshold)
+    topic = float(duplicates["topicSimilarity"] if topic_threshold is None else topic_threshold)
+    game = float(duplicates["gameNearSimilarity"] if game_threshold is None else game_threshold)
     digest = normalized_hash(prompt)
     for row in history:
         if normalized_hash(row.prompt) == digest and row.language == language:
             return "exact-duplicate"
-        if row.language == language and token_similarity(prompt, row.prompt) >= similarity_threshold:
+        if row.language == language and token_similarity(prompt, row.prompt) >= near:
             return "near-duplicate"
         if concept and row.concept_id and concept == row.concept_id and row.language == language:
             return "concept-duplicate"
@@ -55,13 +63,13 @@ def duplicate_reason(
             and row.topic_id
             and topic_id == row.topic_id
             and row.language == language
-            and token_similarity(prompt, row.prompt) >= 0.4
+            and token_similarity(prompt, row.prompt) >= topic
         ):
             return "topic-duplicate"
     for game_prompt in game_prompts or []:
         if normalized_hash(game_prompt) == digest:
             return "game-duplicate"
-        if token_similarity(prompt, game_prompt) >= 0.7:
+        if token_similarity(prompt, game_prompt) >= game:
             return "game-near-duplicate"
     return None
 

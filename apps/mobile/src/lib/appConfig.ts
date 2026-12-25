@@ -9,6 +9,7 @@ import {
 } from "./appConfigLogic";
 import { getApiBaseUrl } from "./env";
 import { ANDROID_PACKAGE, PLAY_STORE_URL } from "./links";
+import { applyPublicRuntimeConfig } from "./runtimeSettings";
 
 export type { AppConfig, ForceUpdateDecision, PlatformAppConfig } from "./appConfigLogic";
 export { decideForceUpdateFor } from "./appConfigLogic";
@@ -20,7 +21,9 @@ async function readCachedConfig(): Promise<AppConfig | null> {
   try {
     const raw = await AsyncStorage.getItem(CACHE_KEY);
     if (!raw) return null;
-    return parseAppConfig(JSON.parse(raw));
+    const parsed = parseAppConfig(JSON.parse(raw));
+    if (parsed) applyPublicRuntimeConfig(parsed);
+    return parsed;
   } catch {
     return null;
   }
@@ -44,7 +47,10 @@ async function fetchRemoteConfig(): Promise<AppConfig | null> {
       signal: controller.signal,
     });
     if (!res.ok) return null;
-    return parseAppConfig(await res.json());
+    const body = await res.json();
+    const parsed = parseAppConfig(body);
+    if (parsed) applyPublicRuntimeConfig(body);
+    return parsed;
   } catch {
     return null;
   } finally {

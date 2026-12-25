@@ -433,6 +433,9 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
                   resizeMode="contain"
                 />
               ) : null}
+              {item.feedTier === "seen" ? (
+                <Text style={[styles.seenChip, { fontFamily: ui.bodyBold }]}>{t("seenLabel")}</Text>
+              ) : null}
               <Text
                 style={[feedCard.prompt, styles.prompt, promptStyle, { fontFamily: ui.display }]}
                 numberOfLines={PROMPT_LINES}
@@ -630,6 +633,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.ink,
   },
   promptImageCompact: { height: 110 },
+  seenChip: {
+    alignSelf: "center",
+    color: feedSpec.lime,
+    ...feedCard.helper,
+    marginBottom: 8,
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+  },
   prompt: { color: feedSpec.text, textAlign: "center", marginBottom: 8, flexShrink: 0 },
   status: { minHeight: 24, justifyContent: "center", flexShrink: 0 },
   statusText: { textAlign: "center" },

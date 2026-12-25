@@ -35,7 +35,7 @@ def _remember(
 
 
 async def actor_guest_ids(session: AsyncSession, user_id: UUID | None, guest_id: UUID | None) -> list[UUID]:
-    """Guest sessions that belong to this actor, including sessions converted at sign-in."""
+    """Converted guest sessions whose history still belongs to this signed-in user."""
     ids: list[UUID] = []
     if guest_id:
         ids.append(guest_id)

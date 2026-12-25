@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.auth import Actor, get_actor
+from app.common.auth import Actor, require_user
 from app.common.errors import AppError
 from app.common.security import rate_limiter
 from app.config import get_settings
@@ -69,7 +69,7 @@ class EventBatchIn(BaseModel):
 async def post_events(
     body: EventBatchIn,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     """Batched gameplay analytics. Fire-and-forget for the client; rate-limited per actor."""
     settings = get_settings()

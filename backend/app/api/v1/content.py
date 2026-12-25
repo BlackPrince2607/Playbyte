@@ -8,7 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.auth import Actor, get_actor
+from app.common.auth import Actor, require_user
 from app.common.errors import AppError
 from app.infrastructure.postgres.db import get_session
 from app.infrastructure.postgres.models import ContentItem, ContentItemExposure, GameEvent
@@ -67,6 +67,10 @@ async def get_pack(
     """
     if not _PACK_ID_RE.match(pack_id):
         raise AppError("not_found", "Content pack not found.", 404)
+    from app.modules.feed.availability import games_enabled
+
+    if not games_enabled():
+        raise AppError("not_found", "Content pack not found.", 404)
     now = datetime.now(UTC)
     found = await pack_etag(session, pack_id, locale, now=now)
     if found is None:
@@ -110,7 +114,7 @@ def _event_item_ids(props: object) -> set[str]:
 @router.get("/exposures")
 async def get_exposures(
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     if not (actor.user_id or actor.guest_id):
         return {"itemIds": [], "conceptIds": [], "completedItemIds": []}
@@ -198,7 +202,7 @@ async def get_exposures(
 async def post_exposures(
     body: ExposureIn,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     if not (actor.user_id or actor.guest_id):
         return {"recorded": 0}

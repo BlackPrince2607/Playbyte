@@ -1,5 +1,6 @@
 import type { FeedItem } from "../api";
 import { GAME_INTERESTS } from "./feedInterests";
+import { gameRemotelyDisabled } from "./runtimeSettings";
 
 /** Matches the backend default until app-config reports the live disabled list. */
 export const DEFAULT_DISABLED_CATEGORIES = ["maths", "math-puzzles", "word-puzzles"] as const;
@@ -39,6 +40,7 @@ export function categorySlugAvailable(slug?: string | null): boolean {
 }
 
 export function gameKeyAvailable(key: string): boolean {
+  if (gameRemotelyDisabled(key)) return false;
   const mapped = GAME_INTERESTS[key];
   if (!mapped) return true;
   return mapped.some((slug) => categorySlugAvailable(slug));

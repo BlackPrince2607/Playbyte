@@ -6,6 +6,7 @@ import {
   subscribeCategoryAvailability,
 } from "./categoryAvailability";
 import { getApiBaseUrl } from "./env";
+import { applyPublicRuntimeConfig } from "./runtimeSettings";
 
 const KEY = "maja_disabled_categories_v1";
 const FETCH_TIMEOUT_MS = 8_000;
@@ -38,6 +39,7 @@ async function refresh(): Promise<void> {
     });
     if (!res.ok) return;
     const body = (await res.json()) as unknown;
+    applyPublicRuntimeConfig(body);
     const parsed = parseDisabledCategoriesField(body);
     // A reachable server without the field is an older API. Keep the safe default hidden.
     const next = parsed ?? ["maths", "math-puzzles", "word-puzzles"];

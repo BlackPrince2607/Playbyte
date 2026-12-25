@@ -28,7 +28,6 @@ import { isPlayable } from "../game/discovery";
 import {
   appendFeedPage,
   continueFeedRefresh,
-  FEED_PREFETCH_AHEAD,
   alignFeedPage,
   feedCaughtUp,
   insertCaughtUpBreak,
@@ -40,6 +39,7 @@ import { isUsableFeedCard, readFeedSnapshot, writeFeedSnapshot } from "../lib/fe
 import { dropExhaustedAhead, ensureFeedExhaustion, onFeedExhaustionChange, refreshFeedExhaustion } from "../game/platform/feedExhaustion";
 import { filterFeedByAvailability } from "../lib/categoryAvailability";
 import { ensureCategoryAvailability } from "../lib/categoryAvailabilityStore";
+import { feedPageSize, feedPrefetchAhead } from "../lib/runtimeSettings";
 import { filterFeedByInterests } from "../lib/feedInterests";
 import type { CoinCredit, CoinCreditReason, WalletSnapshot } from "../lib/economy";
 import {
@@ -165,7 +165,7 @@ const Ctx = createContext<AppState | null>(null);
 const REOPEN_REFRESH_AFTER_MS = 30_000;
 
 function feedPath(lang: string, cursor?: string | null) {
-  const base = `/v1/feed?limit=20&lang=${encodeURIComponent(lang)}`;
+  const base = `/v1/feed?limit=${feedPageSize()}&lang=${encodeURIComponent(lang)}`;
   return cursor ? `${base}&cursor=${encodeURIComponent(cursor)}` : base;
 }
 /** Pages fetched in one go while the viewer is short of cards ahead (pages can add few once repeats are dropped). */
@@ -742,7 +742,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const isCurrent = () => generation === feedGeneration.current && ownerRef.current === owner && languageRef.current === lang;
     const run = (async () => {
       const shortOfCards = () =>
-        itemsRef.current.length - 1 - Math.max(feedIndexRef.current, viewerIndex ?? 0) <= FEED_PREFETCH_AHEAD;
+        itemsRef.current.length - 1 - Math.max(feedIndexRef.current, viewerIndex ?? 0) <= feedPrefetchAhead();
       let pages = 0;
       let failures = 0;
       while (feedCursor.current && pages < MAX_PAGES_PER_LOAD && shortOfCards()) {

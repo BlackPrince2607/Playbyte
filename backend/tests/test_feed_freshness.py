@@ -73,6 +73,11 @@ async def feed(moments, *, exposures=(), history=(), answered=None, seen=None, u
         patch("app.modules.feed.service.game_engagement_for", AsyncMock(return_value={})),
         patch("app.modules.feed.service.exposed_moments", AsyncMock(return_value=list(exposures))),
         patch("app.modules.feed.service.concept_history", AsyncMock(return_value=list(history))),
+        patch("app.modules.feed.service.actor_guest_ids", AsyncMock(return_value=[guest_id] if guest_id else [])),
+        patch("app.modules.feed.service.view_last_seen", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.answered_times", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.recently_seen_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.category_activity_scores", AsyncMock(return_value={})),
     ):
         page = await build_feed(
             session,
@@ -94,8 +99,11 @@ async def test_user_cannot_repeatedly_receive_a_seen_card() -> None:
     seen_card = moment("Which sequel surprised you this year?")
     other = moment("Pick the snack for a long train ride")
     page = await feed([seen_card, other], exposures=[(record_for(seen_card), "SEEN", datetime.now(UTC) - timedelta(days=1))])
-    assert str(seen_card.id) not in ids(page)
-    assert str(other.id) in ids(page)
+    order = [item["id"] for item in page["items"] if item["type"] == "moment"]
+    assert order == [str(other.id), str(seen_card.id)]
+    tiers = {item["id"]: item.get("feedTier") for item in page["items"] if item["type"] == "moment"}
+    assert tiers[str(other.id)] == "fresh"
+    assert tiers[str(seen_card.id)] == "seen"
 
 
 @pytest.mark.asyncio
@@ -121,7 +129,8 @@ async def test_skipped_card_is_not_repeatedly_served() -> None:
     skipped = moment("Rate the interval twist in the new release")
     other = moment("Choose a weekend cricket format")
     page = await feed([skipped, other], exposures=[(record_for(skipped), "SKIPPED", datetime.now(UTC) - timedelta(days=2))])
-    assert str(skipped.id) not in ids(page)
+    order = [item["id"] for item in page["items"] if item["type"] == "moment"]
+    assert order == [str(other.id), str(skipped.id)]
     assert view_suppresses("SKIPPED")
 
 
@@ -184,7 +193,9 @@ async def test_guest_history_is_used_after_sign_in() -> None:
     card = moment("Which festival food do you miss most?")
     guest_exposure = (record_for(card), "SEEN", datetime.now(UTC) - timedelta(days=1))
     page = await feed([card], exposures=[guest_exposure], user_id=uuid4())
-    assert str(card.id) not in ids(page)
+    tiers = {item["id"]: item.get("feedTier") for item in page["items"] if item["type"] == "moment"}
+    assert tiers[str(card.id)] == "seen"
+    assert page["caughtUp"] is True
 
 
 def test_game_questions_share_identity_across_languages_and_repeats() -> None:
@@ -208,7 +219,10 @@ async def test_pagination_does_not_reintroduce_suppressed_content() -> None:
         page = await feed(moments, exposures=exposures, limit=4, cursor=cursor)
         collected |= ids(page)
         cursor = page["cursor"]
-    assert str(hidden.id) not in collected
+    unseen = {str(m.id) for m in moments if m.id != hidden.id}
+    assert unseen <= collected
+    assert str(hidden.id) in collected
+    assert list(ids(first)).count(str(hidden.id)) == 0
     assert FeedCursor.decode(first["cursor"]) is not None
 
 
@@ -240,3 +254,40 @@ def test_fetched_view_does_not_suppress() -> None:
     assert view_suppresses("SEEN")
     assert view_suppresses("SKIPPED")
     assert view_suppresses("ANSWERED")
+
+
+@pytest.mark.asyncio
+async def test_guest_feed_hides_seen_and_answered_cards() -> None:
+    seen_card = moment("Which festival snack disappears first?")
+    answered = moment("Pick a monsoon commute plan")
+    fresh = moment("Choose a late-night study snack")
+    page = await feed(
+        [seen_card, answered, fresh],
+        exposures=[(record_for(seen_card), "SEEN", datetime.now(UTC) - timedelta(hours=3))],
+        answered={answered.id},
+        guest_id=None,
+        user_id=uuid4(),
+    )
+    order = [item["id"] for item in page["items"] if item["type"] == "moment"]
+    assert order == [str(fresh.id), str(seen_card.id)]
+    assert str(answered.id) not in ids(page)
+
+
+@pytest.mark.asyncio
+async def test_reused_concept_is_not_labelled_fresh() -> None:
+    old = record_for(
+        moment("Theatre or OTT tonight?", created=datetime(2026, 10, 1, tzinfo=UTC)),
+        status="retired",
+    )
+    recreated = moment("Theatre or OTT tonight?", created=datetime.now(UTC))
+    page = await feed([recreated], history=[old, record_for(recreated)])
+    tiers = {item["id"]: item.get("feedTier") for item in page["items"] if item["type"] == "moment"}
+    assert tiers[str(recreated.id)] == "backlog"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_concepts_are_not_served_together() -> None:
+    first = moment("Theatre or OTT tonight?", category="bollywood")
+    second = moment("Would you rather watch a film at the cinema or stream at home?", category="bollywood")
+    page = await feed([first, second])
+    assert len(ids(page)) == 1

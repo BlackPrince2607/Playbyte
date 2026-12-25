@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { FeedItem } from "../api";
+import { feedCacheMaxAgeMs, feedCacheMaxItems } from "./runtimeSettings";
 
 const KEY = "maja_feed_snapshot_v2";
 const LEGACY_KEY = "maja_feed_snapshot_v1";
@@ -63,12 +64,19 @@ export function parseFeedSnapshot(value: unknown, ownerId: string, lang: string,
   if (parsed.lang !== lang || parsed.ownerId !== ownerId || !Array.isArray(parsed.items)) return null;
   const savedAt = parsed.savedAt;
   if (typeof savedAt !== "number" || !Number.isFinite(savedAt) || savedAt <= 0 ||
-      savedAt > now || now - savedAt > FEED_SNAPSHOT_MAX_AGE_MS) return null;
+      savedAt > now || now - savedAt > feedCacheMaxAgeMs()) return null;
+  const seenIds = new Set<string>();
   const items = parsed.items
     .filter(isUsableFeedCard)
     .filter((item) => isLiveMoment(item, now))
-    .filter((item) => item.type !== "moment" || !(item.myOptionId || item.feedTier === "played" || item.feedTier === "seen"))
-    .slice(0, MAX_ITEMS);
+    .filter((item) => item.type !== "moment" || !(item.myOptionId || item.feedTier === "played"))
+    .filter((item) => {
+      if (item.type !== "moment") return true;
+      if (seenIds.has(item.id)) return false;
+      seenIds.add(item.id);
+      return true;
+    })
+    .slice(0, feedCacheMaxItems());
   if (!hasMoments(items)) return null;
   return {
     ownerId,
@@ -91,13 +99,19 @@ export async function readFeedSnapshot(ownerId: string, lang: string): Promise<F
 
 export async function writeFeedSnapshot(snap: Omit<FeedSnapshot, "savedAt">): Promise<void> {
   try {
-    const items = snap.items.filter(isUsableFeedCard).slice(0, MAX_ITEMS);
+    const seenIds = new Set<string>();
+    const items = snap.items.filter(isUsableFeedCard).filter((item) => {
+      if (item.type !== "moment") return true;
+      if (seenIds.has(item.id)) return false;
+      seenIds.add(item.id);
+      return true;
+    }).slice(0, feedCacheMaxItems());
     // Never persist a games-only feed — cold start would look like polls vanished.
     if (!hasMoments(items)) return;
     const payload: FeedSnapshot = {
       ownerId: snap.ownerId,
       lang: snap.lang,
-      items: items.filter((item) => item.type !== "moment" || !(item.myOptionId || item.feedTier === "played" || item.feedTier === "seen")),
+      items: items.filter((item) => item.type !== "moment" || !(item.myOptionId || item.feedTier === "played")),
       cursor: snap.cursor,
       caughtUp: snap.caughtUp === true,
       savedAt: Date.now(),

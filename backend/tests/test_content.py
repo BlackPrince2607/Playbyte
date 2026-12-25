@@ -118,7 +118,7 @@ def test_catalog_entry_includes_engine_fields() -> None:
 
 
 def _actor() -> Actor:
-    return Actor(kind="guest", user_id=None, guest_id=uuid4(), engagements=0)
+    return Actor(kind="user", user_id=uuid4(), guest_id=None, engagements=0)
 
 
 def _session(game: SimpleNamespace, scalar_values: list) -> AsyncMock:
@@ -141,6 +141,7 @@ async def test_submit_play_stores_sdk_metadata() -> None:
     with (
         patch("app.modules.games.service.game_stats", AsyncMock(return_value={"playsToday": 1, "averageScore": 1.0, "percentile": 50.0})),
         patch("app.modules.games.service._prompt", return_value=False),
+        patch("app.modules.games.service.grant_game", AsyncMock(return_value={"coinsEarned": 5, "balance": 35})),
     ):
         res = await submit_play(session, _actor(), "guess_flag", 120, 30_000, "k", meta=meta)
     assert res["created"] is True

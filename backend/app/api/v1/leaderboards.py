@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.auth import Actor, get_actor
+from app.common.auth import Actor, require_user
 from app.infrastructure.postgres.db import get_session
 from app.modules.leaderboard.daily import daily_board, daily_game_keys, daily_summary
 from app.modules.leaderboard.service import leaderboard
@@ -17,7 +17,7 @@ async def get_daily_summary(
         max_length=4000,
     ),
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     keys = [k.strip() for k in (games or "").split(",") if k.strip()] or daily_game_keys()
     return await daily_summary(session, keys, viewer=actor.user_id)
@@ -28,7 +28,7 @@ async def get_daily_game_board(
     game_key: str,
     limit: int = Query(default=50, ge=1, le=100),
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     return await daily_board(session, game_key, viewer=actor.user_id, limit=limit)
 
@@ -39,6 +39,6 @@ async def get_leaderboard(
     period: str = Query(default="week", max_length=8),
     limit: int = Query(default=50, ge=1, le=100),
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     return await leaderboard(session, scope=scope, period=period, viewer=actor.user_id, limit=limit)

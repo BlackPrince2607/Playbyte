@@ -18,7 +18,6 @@ from app.infrastructure.postgres.models import (
     ChoiceVote,
     ContentItem,
     GameEvent,
-    GuestSession,
     User,
 )
 from app.modules.analytics.service import record_choice_votes, record_events
@@ -31,7 +30,7 @@ pytestmark = [
     pytest.mark.skipif(not DB_URL, reason="TEST_DATABASE_URL not set"),
 ]
 
-TABLES = [User.__table__, GuestSession.__table__, ContentItem.__table__, GameEvent.__table__, ChoiceVote.__table__]
+TABLES = [User.__table__, ContentItem.__table__, GameEvent.__table__, ChoiceVote.__table__]
 PAIR = "choice.chai_coffee"
 
 
@@ -45,7 +44,7 @@ async def db():
         _url(DB_URL), pool_size=30, max_overflow=10, connect_args={"server_settings": {"lock_timeout": "15s"}}
     )
     async with engine.begin() as conn:
-        await conn.execute(text("DROP TABLE IF EXISTS choice_votes, game_events, content_items, guest_sessions, users CASCADE"))
+        await conn.execute(text("DROP TABLE IF EXISTS choice_votes, game_events, content_items, users CASCADE"))
         await conn.execute(text("DROP TYPE IF EXISTS user_status"))
         await conn.execute(text("CREATE TYPE user_status AS ENUM ('active', 'disabled', 'deleted')"))
         await conn.run_sync(lambda c: ContentItem.metadata.create_all(c, tables=TABLES))
@@ -60,12 +59,12 @@ async def db():
         await engine.dispose()
 
 
-async def _guest(factory) -> Actor:
+async def _user(factory) -> Actor:
     async with factory() as s:
-        g = GuestSession(token_hash=uuid4().hex, expires_at=datetime.now(UTC) + timedelta(days=1))
-        s.add(g)
+        user = User(auth_subject=uuid4().hex)
+        s.add(user)
         await s.commit()
-        return Actor(kind="guest", guest_id=g.id)
+        return Actor(kind="user", user_id=user.id)
 
 
 def _event(session_id: str, event_id: str | None = None, **extra) -> dict:
@@ -97,7 +96,7 @@ async def _crowd(factory) -> dict:
 
 
 async def test_retried_batch_is_stored_once(db) -> None:
-    actor = await _guest(db)
+    actor = await _user(db)
     batch = [_event("s1", "s1-evt-0001"), _event("s1", "s1-evt-0002", type="GAME_COMPLETED")]
     first = await _ingest(db, actor, batch)
     retry = await _ingest(db, actor, batch)
@@ -106,27 +105,27 @@ async def test_retried_batch_is_stored_once(db) -> None:
 
 
 async def test_duplicate_ids_inside_one_batch_are_stored_once(db) -> None:
-    actor = await _guest(db)
+    actor = await _user(db)
     out = await _ingest(db, actor, [_event("s1", "s1-evt-0001"), _event("s1", "s1-evt-0001")])
     assert out["duplicates"] == 1
     assert await _count(db, select(func.count()).select_from(GameEvent)) == 1
 
 
 async def test_events_without_ids_keep_the_old_behaviour(db) -> None:
-    actor = await _guest(db)
+    actor = await _user(db)
     await _ingest(db, actor, [_event("s1")])
     await _ingest(db, actor, [_event("s1")])
     assert await _count(db, select(func.count()).select_from(GameEvent)) == 2
 
 
 async def test_same_event_id_in_another_session_is_distinct(db) -> None:
-    actor = await _guest(db)
+    actor = await _user(db)
     await _ingest(db, actor, [_event("s1", "evt-00000001"), _event("s2", "evt-00000001")])
     assert await _count(db, select(func.count()).select_from(GameEvent)) == 2
 
 
 async def test_replayed_vote_counts_once(db) -> None:
-    actor = await _guest(db)
+    actor = await _user(db)
     await _ingest(db, actor, [_pick("s1", "a", "s1-pick-0001")])
     replay = await _ingest(db, actor, [_pick("s1", "a", "s1-pick-0001")])
     assert replay["choicePairsUpdated"] == 0
@@ -134,7 +133,7 @@ async def test_replayed_vote_counts_once(db) -> None:
 
 
 async def test_one_vote_per_session_and_pair_across_batches(db) -> None:
-    actor = await _guest(db)
+    actor = await _user(db)
     await _ingest(db, actor, [_pick("s1", "a", "s1-pick-0001")])
     await _ingest(db, actor, [_pick("s1", "b", "s1-pick-0002")])  # different event, same session and pair
     await _ingest(db, actor, [_pick("s1", "b")])  # older client, no event id
@@ -143,14 +142,14 @@ async def test_one_vote_per_session_and_pair_across_batches(db) -> None:
 
 
 async def test_votes_for_unknown_or_unapproved_pairs_are_ignored(db) -> None:
-    actor = await _guest(db)
+    actor = await _user(db)
     out = await _ingest(db, actor, [_pick("s1", "a", item="choice.missing"), _pick("s2", "a", item="choice.draft")])
     assert out["choicePairsUpdated"] == 0
     assert await _count(db, select(func.count()).select_from(ChoiceVote)) == 0
 
 
 async def test_editorial_split_until_threshold_then_measured(db) -> None:
-    actor = await _guest(db)
+    actor = await _user(db)
     await _ingest(db, actor, [_pick(f"s{i}", "a") for i in range(CROWD_MIN_VOTES - 1)])
     attrs = await _crowd(db)
     assert attrs["votes"] == CROWD_MIN_VOTES - 1 and attrs["split"] == 68
@@ -161,7 +160,7 @@ async def test_editorial_split_until_threshold_then_measured(db) -> None:
 
 
 async def test_a_second_request_waits_for_the_first_and_sees_its_vote(db) -> None:
-    actor = await _guest(db)
+    actor = await _user(db)
     now = datetime.now(UTC)
 
     async def second() -> None:
@@ -190,7 +189,7 @@ def _import_row(split: int) -> dict:
 
 
 async def test_reimport_waits_for_an_open_vote_and_keeps_it(db) -> None:
-    actor = await _guest(db)
+    actor = await _user(db)
 
     async def reimport() -> None:
         async with db() as s:
@@ -211,7 +210,7 @@ async def test_reimport_waits_for_an_open_vote_and_keeps_it(db) -> None:
 
 
 async def test_concurrent_votes_are_all_counted(db) -> None:
-    actor = await _guest(db)
+    actor = await _user(db)
     n = 25
     await asyncio.gather(*(_ingest(db, actor, [_pick(f"s{i}", "a" if i % 3 else "b")]) for i in range(n)))
     attrs = await _crowd(db)

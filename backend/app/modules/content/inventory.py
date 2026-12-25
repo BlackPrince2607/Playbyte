@@ -18,9 +18,8 @@ from app.infrastructure.postgres.models import (
     ContentItemExposure,
     ContentTopic,
     GamePlay,
+    GenerationRejection,
     GenerationRun,
-    GuestInterest,
-    GuestSession,
     Moment,
     MomentView,
     Response,
@@ -88,7 +87,16 @@ def item_can_show(item: ContentItem, peers: list[dict]) -> bool:
 
 def _policy(row: ContentCategoryPolicy | None) -> InventoryPolicy:
     if row is None:
-        return InventoryPolicy()
+        from app.modules.runtime_config.store import current_config
+
+        inventory = current_config()["inventory"]
+        return InventoryPolicy(
+            min_inventory=int(inventory["minInventory"]),
+            target_inventory=int(inventory["targetInventory"]),
+            max_inventory=int(inventory["maxInventory"]),
+            generation_batch_size=int(inventory["generationBatchSize"]),
+            cooldown_hours=int(inventory["cooldownHours"]),
+        )
     return InventoryPolicy(
         min_inventory=int(getattr(row, "min_inventory", 6) or 6),
         target_inventory=int(getattr(row, "target_inventory", 12) or 12),
@@ -145,18 +153,7 @@ async def collect_inventory(session: AsyncSession, *, now: datetime | None = Non
     active_user_ids = set(
         await session.scalars(select(User.id).where(User.status == "active", User.is_bot.is_(False)))
     )
-    active_guest_ids = set(
-        await session.scalars(
-            select(GuestSession.id).where(
-                GuestSession.expires_at > now,
-                GuestSession.converted_user_id.is_(None),
-            )
-        )
-    )
     user_interest_rows = list(await session.execute(select(UserInterest.user_id, UserInterest.category_id)))
-    guest_interest_rows = list(
-        await session.execute(select(GuestInterest.guest_session_id, GuestInterest.category_id))
-    )
     selectors: dict[UUID, set[str]] = {}
     actors_with_selection: set[str] = set()
     for user_id, category_id in user_interest_rows:
@@ -164,11 +161,6 @@ async def collect_inventory(session: AsyncSession, *, now: datetime | None = Non
             continue
         selectors.setdefault(category_id, set()).add(f"u:{user_id}")
         actors_with_selection.add(f"u:{user_id}")
-    for guest_id, category_id in guest_interest_rows:
-        if guest_id not in active_guest_ids:
-            continue
-        selectors.setdefault(category_id, set()).add(f"g:{guest_id}")
-        actors_with_selection.add(f"g:{guest_id}")
     active_users = len(actors_with_selection)
 
     plays = list(await session.scalars(select(GamePlay)))
@@ -193,6 +185,11 @@ async def collect_inventory(session: AsyncSession, *, now: datetime | None = Non
             select(GenerationRun)
             .where(GenerationRun.category.is_not(None))
             .order_by(GenerationRun.started_at.desc())
+        )
+    )
+    pending_reviews = list(
+        await session.scalars(
+            select(GenerationRejection).where(GenerationRejection.review_status == "pending")
         )
     )
 
@@ -269,13 +266,23 @@ async def collect_inventory(session: AsyncSession, *, now: datetime | None = Non
                     # Cards the feed hides, such as three-option trivia or rejected answers,
                     # cannot serve users, so they do not count as available inventory.
                     eligible = False
+                if moment.status == "live":
+                    snapshot.live += 1
+                    if not card_expired and not topic_inactive:
+                        snapshot.unexpired += 1
+                if moment.status in {"draft", "ready", "scheduled"}:
+                    snapshot.drafts += 1
+                details = moment.quality_details if isinstance(getattr(moment, "quality_details", None), dict) else {}
+                if details.get("outcome") == "review" or details.get("editorialStatus") == "review":
+                    snapshot.review_holds += 1
                 if card_expired or topic_inactive or moment.status in {"closed", "retired"}:
                     snapshot.expired += 1
                 if not eligible:
                     continue
                 snapshot.active_eligible += 1
-                if moment.id in viewed:
+                if moment.id in viewed or moment.id in answered:
                     snapshot.exposed += 1
+                    snapshot.consumed += 1
                 else:
                     snapshot.unseen += 1
                 if moment.scoring_mode == "correct_option":
@@ -290,7 +297,9 @@ async def collect_inventory(session: AsyncSession, *, now: datetime | None = Non
                 if starts is not None:
                     if starts.tzinfo is None:
                         starts = starts.replace(tzinfo=UTC)
-                    if now - starts <= timedelta(hours=24):
+                    from app.modules.runtime_config.store import current_config
+
+                    if now - starts <= timedelta(hours=int(current_config()["freshness"]["freshHours"])):
                         snapshot.fresh += 1
             if slug == "memory-games" and snapshot.game_items:
                 snapshot.active_eligible += max(0, snapshot.game_items - snapshot.game_exposed)
@@ -303,6 +312,7 @@ async def collect_inventory(session: AsyncSession, *, now: datetime | None = Non
         "signals": signals,
         "policies": {slug: _policy(policies.get(slug)) for slug in CATEGORIES},
         "runs": runs,
+        "pendingReviews": pending_reviews,
         "slug_by_id": slug_by_id,
     }
 
@@ -365,9 +375,31 @@ async def claim_generation_plan(
         allowlist = normalize_pool_allowlist(pools)
     except ValueError as exc:
         raise AppError("invalid_generation_pools", str(exc), 400) from exc
+    from app.modules.runtime_config.store import current_config, refresh_runtime_config
+
+    await refresh_runtime_config(session)
+    cfg = current_config()
+    if not cfg["flags"]["generationEnabled"]:
+        return {
+            "jobs": [],
+            "decisions": [],
+            "estimatedCostUsd": 0,
+            "modelCalls": 0,
+            "allowlistApplied": allowlist is not None,
+            "ignoreCooldownApplied": bool(ignore_cooldown),
+            "requestedPools": [],
+            "generationDisabled": True,
+        }
     await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": PUBLICATION_LOCK_KEY + 1})
     data = await collect_inventory(session)
     decisions = build_decisions(data, ignore_cooldown=ignore_cooldown)
+    allowed_categories = set(cfg["generation"]["categories"])
+    allowed_languages = set(cfg["generation"]["languages"])
+    decisions = [
+        decision
+        for decision in decisions
+        if decision.category in allowed_categories and decision.language in allowed_languages
+    ]
     if allowlist is not None:
         decisions = [decision for decision in decisions if (decision.category, decision.language) in allowlist]
     limit = max_calls if max_calls is not None else None
@@ -383,10 +415,8 @@ async def claim_generation_plan(
     decisions.sort(key=lambda decision: (0 if decision.reason == "below-minimum" else 1, last_attempt(decision), -decision.priority))
     ordered = list(decisions)
     if limit is None:
-        from app.modules.content.demand import MAX_MODEL_CALLS_PER_RUN
-
         # Preserve rotation order inside the call budget.
-        planned = [decision for decision in ordered if decision.generate][:MAX_MODEL_CALLS_PER_RUN]
+        planned = [decision for decision in ordered if decision.generate][: int(cfg["generation"]["maxModelCallsPerRun"])]
     else:
         planned = [decision for decision in ordered if decision.generate][:limit]
     for decision in planned:
@@ -457,9 +487,16 @@ def decision_payload(decision: GenerationDecision) -> dict:
 
 
 async def inventory_report(session: AsyncSession) -> dict:
+    from app.modules.feed.availability import disabled_category_slugs
+
     data = await collect_inventory(session)
     decisions = {(d.category, d.language): d for d in build_decisions(data)}
     runs: list[GenerationRun] = data["runs"]
+    hidden = disabled_category_slugs()
+    pending_holds: dict[tuple[str, str], int] = {}
+    for rejection in data.get("pendingReviews") or []:
+        key = (str(rejection.category or ""), str(rejection.language or "en"))
+        pending_holds[key] = pending_holds.get(key, 0) + 1
     rows = []
     for snapshot in data["snapshots"]:
         decision = decisions[(snapshot.category, snapshot.language)]
@@ -470,6 +507,7 @@ async def inventory_report(session: AsyncSession) -> dict:
         successes = [run for run in finished if run.status in {"published", "partial"} and run.published > 0]
         candidates = sum(run.candidates for run in category_runs)
         rejected = sum(run.rejected for run in category_runs)
+        review_holds = snapshot.review_holds + pending_holds.get((snapshot.category, snapshot.language), 0)
         rows.append(
             {
                 "category": snapshot.category,
@@ -480,6 +518,12 @@ async def inventory_report(session: AsyncSession) -> dict:
                 "expired": snapshot.expired,
                 "unseen": snapshot.unseen,
                 "exposed": snapshot.exposed,
+                "consumed": snapshot.consumed,
+                "live": snapshot.live,
+                "unexpired": snapshot.unexpired,
+                "drafts": snapshot.drafts,
+                "reviewHolds": review_holds,
+                "publiclyHidden": snapshot.category in hidden,
                 "answeredTrivia": snapshot.answered_trivia,
                 "activePolls": snapshot.active_polls,
                 "evergreen": snapshot.evergreen,
@@ -500,6 +544,7 @@ async def inventory_report(session: AsyncSession) -> dict:
                 "generationPriority": decision.priority,
                 "generationReason": decision.reason,
                 "needsGeneration": decision.generate,
+                "generationEligible": decision.generate,
                 "generationFrequency": len(category_runs),
                 "generationSuccessRate": round(len(successes) / len(finished), 4) if finished else None,
                 "rejectionRate": round(rejected / candidates, 4) if candidates else None,

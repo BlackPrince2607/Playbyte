@@ -109,7 +109,7 @@ def test_guest_cannot_challenge() -> None:
 
     app = create_app()
     session = AsyncMock()
-    guest = Actor(kind="guest", guest_id=uuid4())
+    guest = Actor(kind="user", user_id=None, guest_id=uuid4())
     app.dependency_overrides[get_session] = lambda: session
     app.dependency_overrides[get_actor] = lambda: guest
     client = TestClient(app)

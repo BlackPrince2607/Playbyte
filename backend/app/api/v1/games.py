@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.auth import Actor, get_actor
+from app.common.auth import Actor, require_user
 from app.common.errors import AppError
 from app.common.security import rate_limiter
 from app.config import get_settings
@@ -81,12 +81,12 @@ async def _enabled_games(session: AsyncSession) -> list[MiniGame]:
 
 
 @router.get("")
-async def list_games(session: AsyncSession = Depends(get_session), actor: Actor = Depends(get_actor)) -> dict:
+async def list_games(session: AsyncSession = Depends(get_session), actor: Actor = Depends(require_user)) -> dict:
     return {"games": [catalog_entry(g) for g in await _enabled_games(session)]}
 
 
 @router.get("/catalog")
-async def get_catalog(session: AsyncSession = Depends(get_session), actor: Actor = Depends(get_actor)) -> dict:
+async def get_catalog(session: AsyncSession = Depends(get_session), actor: Actor = Depends(require_user)) -> dict:
     """Game discovery: every enabled game with its engine, variation and scoring direction.
 
     Clients show only entries whose engine they support (or whose retired key maps to one).
@@ -98,7 +98,7 @@ async def get_catalog(session: AsyncSession = Depends(get_session), actor: Actor
 async def get_stats(
     game_key: str,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_game_available(session, game_key)
     return await game_stats(session, game_key)
@@ -109,7 +109,7 @@ async def post_play(
     game_key: str,
     body: PlayIn,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     x_local_date: str | None = Header(default=None, alias="X-Local-Date"),
 ) -> dict:
@@ -141,7 +141,7 @@ async def post_play_share_card(
     game_key: str,
     play_id: UUID,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_game_available(session, game_key)
     return await play_share_card(session, actor, game_key, play_id)
@@ -151,7 +151,7 @@ async def post_play_share_card(
 async def put_game_like(
     game_key: str,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_game_available(session, game_key)
     _limit_social(actor, "like", get_settings().rate_limit_social_per_minute)
@@ -162,7 +162,7 @@ async def put_game_like(
 async def delete_game_like(
     game_key: str,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_game_available(session, game_key)
     _limit_social(actor, "like", get_settings().rate_limit_social_per_minute)
@@ -174,7 +174,7 @@ async def post_game_share(
     game_key: str,
     body: ShareIn | None = None,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_game_available(session, game_key)
     _limit_social(actor, "share", get_settings().rate_limit_social_per_minute)
@@ -187,7 +187,7 @@ async def get_game_comments(
     cursor: str | None = Query(default=None, max_length=120),
     limit: int = Query(default=20, ge=1, le=50),
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_game_available(session, game_key)
     return await list_game_comments(session, actor, game_key, cursor=cursor, limit=limit)
@@ -198,7 +198,7 @@ async def post_game_comment(
     game_key: str,
     body: CommentIn,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_game_available(session, game_key)
     _limit_social(actor, "comment", get_settings().rate_limit_comments_per_minute)
@@ -210,7 +210,7 @@ async def remove_game_comment(
     game_key: str,
     comment_id: UUID,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_game_available(session, game_key)
     return await delete_game_comment(session, actor, game_key, comment_id)

@@ -33,6 +33,7 @@ from app.modules.content.freshness import (
     novelty_tier,
     reuse_eligibility,
     same_concept,
+    view_suppresses,
 )
 from app.modules.crowd.volume import volume_state
 from app.modules.feed.eligibility import (
@@ -41,7 +42,7 @@ from app.modules.feed.eligibility import (
     game_last_interactions,
     select_eligible_games,
 )
-from app.modules.feed.exposure import concept_history, exposed_moments
+from app.modules.feed.exposure import actor_guest_ids, concept_history, exposed_moments
 from app.modules.feed.availability import game_available, moment_available
 from app.modules.feed.game_interests import game_matches_interests
 from app.modules.feed.ranking import (
@@ -146,7 +147,10 @@ def _moment_is_fresh(m: Moment, now: datetime) -> bool:
         return False
     if starts.tzinfo is None:
         starts = starts.replace(tzinfo=UTC)
-    return (now - starts).total_seconds() <= FRESH_HOURS * 3600
+    from app.modules.runtime_config.store import current_config
+
+    fresh_hours = float(current_config()["feed"]["freshHours"] or FRESH_HOURS)
+    return (now - starts).total_seconds() <= fresh_hours * 3600
 
 
 def _moment_matches_lang(m: Moment, lang: str | None) -> bool:
@@ -259,7 +263,9 @@ async def seen_moment_ids(
 ) -> set[UUID]:
     if not moment_ids or not (user_id or guest_id):
         return set()
-    owner = MomentView.user_id == user_id if user_id else MomentView.guest_session_id == guest_id
+    owner = await _history_owner(session, MomentView, user_id, guest_id)
+    if owner is None:
+        return set()
     rows = await session.scalars(
         select(MomentView.moment_id).where(
             MomentView.moment_id.in_(moment_ids),
@@ -353,7 +359,9 @@ async def view_last_seen(
 ) -> dict[UUID, datetime]:
     if not moment_ids or not (user_id or guest_id):
         return {}
-    owner = MomentView.user_id == user_id if user_id else MomentView.guest_session_id == guest_id
+    owner = await _history_owner(session, MomentView, user_id, guest_id)
+    if owner is None:
+        return {}
     rows = await session.execute(
         select(MomentView.moment_id, MomentView.first_seen_at, MomentView.seen_at).where(
             MomentView.moment_id.in_(moment_ids), owner
@@ -362,11 +370,21 @@ async def view_last_seen(
     return {moment_id: (last_seen or seen) for moment_id, last_seen, seen in rows}
 
 
-def moment_feed_tier(moment: Moment, *, answered: set[UUID], seen: set[UUID], now: datetime) -> str:
+def moment_feed_tier(
+    moment: Moment,
+    *,
+    answered: set[UUID],
+    seen: set[UUID],
+    now: datetime,
+    reused: set[UUID] | None = None,
+) -> str:
     if moment.id in answered:
         return "played"
     if moment.id in seen:
         return "seen"
+    if reused and moment.id in reused:
+        # A new row of an earlier concept is reusable inventory, not newly generated.
+        return "backlog"
     if _moment_is_fresh(moment, now):
         return "fresh"
     return "backlog"
@@ -374,6 +392,19 @@ def moment_feed_tier(moment: Moment, *, answered: set[UUID], seen: set[UUID], no
 
 def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+async def _history_owner(session: AsyncSession, model, user_id: UUID | None, guest_id: UUID | None):
+    """Match this actor, including guest sessions converted at sign-in."""
+    guests = await actor_guest_ids(session, user_id, guest_id)
+    clauses = []
+    if user_id:
+        clauses.append(model.user_id == user_id)
+    if guests:
+        clauses.append(model.guest_session_id.in_(guests))
+    if not clauses:
+        return None
+    return or_(*clauses)
 
 
 async def recently_seen_ids(
@@ -385,7 +416,9 @@ async def recently_seen_ids(
 ) -> set[UUID]:
     if not moment_ids or not (user_id or guest_id):
         return set()
-    owner = MomentView.user_id == user_id if user_id else MomentView.guest_session_id == guest_id
+    owner = await _history_owner(session, MomentView, user_id, guest_id)
+    if owner is None:
+        return set()
     rows = await session.execute(
         select(MomentView.moment_id, MomentView.last_seen_at, MomentView.seen_at).where(
             MomentView.moment_id.in_(moment_ids), owner
@@ -403,7 +436,9 @@ async def answered_times(
 ) -> dict[UUID, datetime]:
     if not moment_ids or not (user_id or guest_id):
         return {}
-    owner = Response.user_id == user_id if user_id else Response.guest_session_id == guest_id
+    owner = await _history_owner(session, Response, user_id, guest_id)
+    if owner is None:
+        return {}
     rows = await session.execute(
         select(Response.moment_id, Response.created_at).where(Response.moment_id.in_(moment_ids), owner)
     )
@@ -416,7 +451,9 @@ async def category_activity_scores(
     """Share of this actor's answers by category, from recorded responses."""
     if not (user_id or guest_id):
         return {}
-    owner = Response.user_id == user_id if user_id else Response.guest_session_id == guest_id
+    owner = await _history_owner(session, Response, user_id, guest_id)
+    if owner is None:
+        return {}
     rows = await session.execute(
         select(Moment.category_id)
         .join(Response, Response.moment_id == Moment.id)
@@ -427,7 +464,9 @@ async def category_activity_scores(
     for (category_id,) in rows:
         counts[category_id] = counts.get(category_id, 0) + 1
         total += 1
-    view_owner = MomentView.user_id == user_id if user_id else MomentView.guest_session_id == guest_id
+    view_owner = await _history_owner(session, MomentView, user_id, guest_id)
+    if view_owner is None:
+        view_owner = MomentView.user_id == user_id if user_id else MomentView.guest_session_id == guest_id
     view_rows = await session.execute(
         select(Moment.category_id, MomentView.interaction_status)
         .join(MomentView, MomentView.moment_id == Moment.id)
@@ -457,7 +496,9 @@ async def answered_moment_ids(
 ) -> set[UUID]:
     if not moment_ids or not (user_id or guest_id):
         return set()
-    owner = Response.user_id == user_id if user_id else Response.guest_session_id == guest_id
+    owner = await _history_owner(session, Response, user_id, guest_id)
+    if owner is None:
+        return set()
     rows = await session.scalars(select(Response.moment_id).where(Response.moment_id.in_(moment_ids), owner))
     return set(rows)
 
@@ -467,7 +508,9 @@ async def my_option_ids(
 ) -> dict[UUID, UUID]:
     if not moment_ids or not (user_id or guest_id):
         return {}
-    owner = Response.user_id == user_id if user_id else Response.guest_session_id == guest_id
+    owner = await _history_owner(session, Response, user_id, guest_id)
+    if owner is None:
+        return {}
     rows = await session.execute(
         select(Response.moment_id, Response.option_id).where(Response.moment_id.in_(moment_ids), owner)
     )
@@ -590,23 +633,6 @@ async def build_feed(
         )
 
     records = {m.id: moment_record(m) for m in moments}
-    suppressed: set[UUID] = set()
-    reused: set[UUID] = set()
-    kept_concepts: list[ContentRecord] = []
-    for m in sorted(moments, key=lambda item: (getattr(item, "created_at", None) is None, str(item.id))):
-        record = records[m.id]
-        if not reuse_eligibility(record, now=now).eligible:
-            suppressed.add(m.id)
-            continue
-        if record.id in exposed_ids or any(same_concept(record, seen_record) for seen_record in exposed_records):
-            suppressed.add(m.id)
-            continue
-        if any(same_concept(record, kept) for kept in kept_concepts):
-            suppressed.add(m.id)
-            continue
-        kept_concepts.append(record)
-        if history_index.earlier(record) is not None:
-            reused.add(m.id)
     answered = await answered_moment_ids(session, [m.id for m in loaded], user_id, guest_id)
     seen = await seen_moment_ids(session, [m.id for m in loaded], user_id, guest_id)
     last_seen = await view_last_seen(session, [m.id for m in loaded], user_id, guest_id)
@@ -618,19 +644,49 @@ async def build_feed(
     ranking_answered = {
         mid for mid in answered if mid not in answered_at or _as_utc(answered_at[mid]) < session_start
     }
-    prior_ids = ranking_seen | ranking_answered
     loaded_by_id = {m.id: m for m in loaded}
+    for record, state, _when in exposures:
+        try:
+            mid = UUID(record.id)
+        except ValueError:
+            continue
+        if mid not in loaded_by_id:
+            continue
+        if state == "ANSWERED":
+            ranking_answered.add(mid)
+        elif view_suppresses(state):
+            ranking_seen.add(mid)
+    prior_ids = ranking_seen | ranking_answered
     for mid in prior_ids:
         if mid in loaded_by_id:
             exposed_records.append(moment_record(loaded_by_id[mid]))
             exposed_ids.add(str(mid))
-    if prior_ids:
-        for m in moments:
-            if m.id in suppressed:
-                continue
-            record = records[m.id]
-            if record.id in exposed_ids or any(same_concept(record, seen_record) for seen_record in exposed_records):
-                suppressed.add(m.id)
+    suppressed: set[UUID] = set()
+    reused: set[UUID] = set()
+    kept_concepts: list[ContentRecord] = []
+    for m in sorted(moments, key=lambda item: (getattr(item, "created_at", None) is None, str(item.id))):
+        record = records[m.id]
+        if not reuse_eligibility(record, now=now).eligible:
+            suppressed.add(m.id)
+            continue
+        # Answered cards stay off the feed. The exact seen or skipped card can return
+        # after today's new cards; an unseen copy of that same concept cannot.
+        if m.id in ranking_answered:
+            suppressed.add(m.id)
+            continue
+        if m.id in ranking_seen:
+            if history_index.earlier(record) is not None:
+                reused.add(m.id)
+            continue
+        if any(same_concept(record, seen_record) for seen_record in exposed_records):
+            suppressed.add(m.id)
+            continue
+        if any(same_concept(record, kept) for kept in kept_concepts):
+            suppressed.add(m.id)
+            continue
+        kept_concepts.append(record)
+        if history_index.earlier(record) is not None:
+            reused.add(m.id)
     moments = [m for m in moments if m.id not in suppressed]
     answered_during_session = {
         str(mid)
@@ -669,8 +725,11 @@ async def build_feed(
 
     def score_for(m: Moment) -> float:
         starts = _as_utc(m.starts_at) if m.starts_at else None
-        age_hours = (session_start - starts).total_seconds() / 3600 if starts else 72
-        freshness = max(0.0, 1.0 - max(age_hours, 0) / 72)
+        from app.modules.runtime_config.store import current_config
+
+        reuse_hours = float(current_config()["freshness"]["reuseHours"] or 72)
+        age_hours = (session_start - starts).total_seconds() / 3600 if starts else reuse_hours
+        freshness = max(0.0, 1.0 - max(age_hours, 0) / reuse_hours)
         if m.content_window_id and m.content_window_id in windows:
             freshness = min(1.0, freshness + 0.1)
         interest = 1.0 if m.category_id in interests else 0.0
@@ -839,8 +898,13 @@ async def build_feed(
                 rank_group(position.poll_seed, "poll", "unseen"),
                 rank_games(position.game_seed),
             ),
-            # Seen, skipped and answered cards stay out of the normal feed for this user.
-            # Poll results remain stored on the response and can be shown where results are requested.
+            # After today's new cards, this viewer can revisit cards they saw or skipped
+            # and have not answered. Answered cards stay out of the feed.
+            (
+                rank_group(position.quiz_seed, "quiz", "seen"),
+                rank_group(position.poll_seed, "poll", "seen"),
+                [],
+            ),
         ],
         cursor=position,
         limit=limit,
@@ -868,7 +932,9 @@ async def build_feed(
                 reveal_correct=my_option is not None and m.scoring_mode == "correct_option",
                 lang=lang,
             )
-            payload["feedTier"] = moment_feed_tier(m, answered=answered, seen=seen, now=now)
+            payload["feedTier"] = moment_feed_tier(
+                m, answered=ranking_answered, seen=ranking_seen, now=now, reused=reused
+            )
             payload["engagement"] = engagement.get(m.id) or dict(EMPTY_ENGAGEMENT)
             items.append(payload)
         else:

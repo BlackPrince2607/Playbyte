@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.common.errors import AppError
-from app.config import get_settings
 from app.infrastructure.postgres.models import Category, MiniGame, Moment
 from app.modules.feed.game_interests import GAME_INTERESTS
 
@@ -25,7 +24,22 @@ def parse_disabled_categories(raw: str | None) -> frozenset[str]:
 
 
 def disabled_category_slugs() -> frozenset[str]:
-    return parse_disabled_categories(getattr(get_settings(), "disabled_categories", DEFAULT_DISABLED_CATEGORIES))
+    from app.modules.runtime_config.store import current_config
+
+    return frozenset(current_config()["visibility"]["disabledCategories"])
+
+
+def disabled_game_keys() -> frozenset[str]:
+    from app.modules.runtime_config.store import current_config
+
+    return frozenset(current_config()["visibility"]["disabledGames"])
+
+
+def games_enabled() -> bool:
+    from app.modules.runtime_config.store import current_config
+
+    flags = current_config()["flags"]
+    return bool(flags["gamesEnabled"]) and not bool(flags["maintenanceMode"])
 
 
 def category_available(slug: str | None) -> bool:
@@ -49,6 +63,8 @@ def moment_available(moment: Any) -> bool:
 def game_available(key: str, engine: str | None = None) -> bool:
     """A mapped game stays available while at least one of its categories is available."""
     del engine
+    if not games_enabled() or key in disabled_game_keys():
+        return False
     mapped = GAME_INTERESTS.get(key)
     if mapped is None:
         return True

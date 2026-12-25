@@ -1,25 +1,18 @@
-from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Response as HttpResponse, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.auth import Actor, get_actor, require_user
+from app.common.auth import Actor, require_user
 from app.common.errors import AppError
-from app.common.security import hash_token
-from app.config import get_settings
 from app.infrastructure.postgres.db import get_session
 from app.infrastructure.postgres.models import (
     Category,
     Consent,
-    ContentItemExposure,
     DataRequest,
-    GameEvent,
     GamePlay,
-    GuestInterest,
-    GuestSession,
     NotificationPreference,
     Profile,
     PushToken,
@@ -70,16 +63,6 @@ class NotifPrefsIn(BaseModel):
 
 class DataRequestIn(BaseModel):
     type: str
-
-
-class ConvertIn(BaseModel):
-    guestToken: str
-    dateOfBirth: date | None = None
-
-
-def _age_years(dob: date) -> int:
-    today = date.today()
-    return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
 
 
 @router.get("")
@@ -190,18 +173,11 @@ async def patch_privacy(
 async def get_interests(
     response: HttpResponse,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     response.headers["Cache-Control"] = "no-store"
     cats = {c.id: c for c in await session.scalars(select(Category))}
-    if actor.user_id:
-        ids = list(await session.scalars(select(UserInterest.category_id).where(UserInterest.user_id == actor.user_id)))
-    else:
-        ids = list(
-            await session.scalars(
-                select(GuestInterest.category_id).where(GuestInterest.guest_session_id == actor.guest_id)
-            )
-        )
+    ids = list(await session.scalars(select(UserInterest.category_id).where(UserInterest.user_id == actor.user_id)))
     return {
         "categories": [
             {"id": str(i), "slug": cats[i].slug, "name": cats[i].name}
@@ -215,26 +191,14 @@ async def get_interests(
 async def put_interests(
     body: InterestsIn,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     cats = {c.id: c for c in await session.scalars(select(Category))}
-    if actor.user_id:
-        existing = list(await session.scalars(select(UserInterest.category_id).where(UserInterest.user_id == actor.user_id)))
-    else:
-        existing = list(
-            await session.scalars(
-                select(GuestInterest.category_id).where(GuestInterest.guest_session_id == actor.guest_id)
-            )
-        )
+    existing = list(await session.scalars(select(UserInterest.category_id).where(UserInterest.user_id == actor.user_id)))
     chosen = visible_interest_ids(list(body.categoryIds), existing, cats)
-    if actor.user_id:
-        await session.execute(delete(UserInterest).where(UserInterest.user_id == actor.user_id))
-        for cid in chosen:
-            session.add(UserInterest(user_id=actor.user_id, category_id=cid))
-    else:
-        await session.execute(delete(GuestInterest).where(GuestInterest.guest_session_id == actor.guest_id))
-        for cid in chosen:
-            session.add(GuestInterest(guest_session_id=actor.guest_id, category_id=cid))
+    await session.execute(delete(UserInterest).where(UserInterest.user_id == actor.user_id))
+    for cid in chosen:
+        session.add(UserInterest(user_id=actor.user_id, category_id=cid))
     stock_ids = [cid for cid in chosen if cid in cats and category_row_available(cats[cid])]
     await ensure_category_stock(session, stock_ids, actor.user_id)
     return {"ok": True}
@@ -243,22 +207,23 @@ async def put_interests(
 @router.get("/content-stats")
 async def content_stats(
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     """Personal trivia and category statistics from recorded answers and plays."""
-    from sqlalchemy import func
+    from sqlalchemy import func, or_
 
     from app.infrastructure.postgres.models import Moment, MomentOption, MomentView
+    from app.modules.feed.exposure import actor_guest_ids
     from app.modules.feed.service import load_live_moments
 
-    if actor.user_id:
-        response_owner = Response.user_id == actor.user_id
-        view_owner = MomentView.user_id == actor.user_id
-        play_owner = GamePlay.user_id == actor.user_id
-    else:
-        response_owner = Response.guest_session_id == actor.guest_id
-        view_owner = MomentView.guest_session_id == actor.guest_id
-        play_owner = GamePlay.guest_session_id == actor.guest_id
+    guests = await actor_guest_ids(session, actor.user_id, None)
+    response_owner = Response.user_id == actor.user_id
+    view_owner = MomentView.user_id == actor.user_id
+    play_owner = GamePlay.user_id == actor.user_id
+    if guests:
+        response_owner = or_(response_owner, Response.guest_session_id.in_(guests))
+        view_owner = or_(view_owner, MomentView.guest_session_id.in_(guests))
+        play_owner = or_(play_owner, GamePlay.guest_session_id.in_(guests))
 
     rows = (
         await session.execute(
@@ -447,77 +412,6 @@ async def post_consent(
     actor: Actor = Depends(require_user),
 ) -> dict:
     session.add(Consent(user_id=actor.user_id, kind=kind, granted=granted))
-    return {"ok": True}
-
-
-@router.post("/convert-guest")
-async def convert_guest(
-    body: ConvertIn,
-    session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(require_user),
-) -> dict:
-    if body.dateOfBirth and _age_years(body.dateOfBirth) < 13:
-        raise AppError("forbidden", "MAJA is not available under the minimum age.", 403)
-    settings = get_settings()
-    guest = await session.scalar(
-        select(GuestSession).where(GuestSession.token_hash == hash_token(body.guestToken, settings.guest_token_secret))
-    )
-    if guest is None:
-        raise AppError("not_found", "Guest session not found.", 404)
-    guest.converted_user_id = actor.user_id
-    await session.execute(
-        update(Response)
-        .where(Response.guest_session_id == guest.id)
-        .values(user_id=actor.user_id, guest_session_id=None)
-    )
-    await session.execute(
-        update(GamePlay)
-        .where(GamePlay.guest_session_id == guest.id)
-        .values(user_id=actor.user_id, guest_session_id=None)
-    )
-    await session.execute(
-        update(GameEvent)
-        .where(GameEvent.guest_session_id == guest.id)
-        .values(user_id=actor.user_id, guest_session_id=None)
-    )
-    guest_exposures = list(
-        await session.scalars(select(ContentItemExposure).where(ContentItemExposure.guest_session_id == guest.id))
-    )
-    for exposure in guest_exposures:
-        existing = await session.scalar(
-            select(ContentItemExposure).where(
-                ContentItemExposure.user_id == actor.user_id,
-                ContentItemExposure.content_item_id == exposure.content_item_id,
-            )
-        )
-        if existing is None:
-            exposure.user_id = actor.user_id
-            exposure.guest_session_id = None
-        elif exposure.exposure_status == "COMPLETED" and existing.exposure_status != "COMPLETED":
-            existing.exposure_status = "COMPLETED"
-            existing.completed_at = existing.completed_at or exposure.completed_at
-            await session.delete(exposure)
-        else:
-            await session.delete(exposure)
-    guest_interests = list(
-        await session.scalars(select(GuestInterest.category_id).where(GuestInterest.guest_session_id == guest.id))
-    )
-    for cid in guest_interests:
-        exists = await session.scalar(
-            select(UserInterest.category_id).where(
-                UserInterest.user_id == actor.user_id, UserInterest.category_id == cid
-            )
-        )
-        if not exists:
-            session.add(UserInterest(user_id=actor.user_id, category_id=cid))
-    if guest_interests:
-        await ensure_category_stock(session, guest_interests, actor.user_id)
-    user = await session.get(User, actor.user_id)
-    if body.dateOfBirth:
-        user.date_of_birth = body.dateOfBirth
-        user.age_verified = _age_years(body.dateOfBirth) >= 13
-    if await session.get(Profile, actor.user_id) is None:
-        session.add(Profile(user_id=actor.user_id))
     return {"ok": True}
 
 

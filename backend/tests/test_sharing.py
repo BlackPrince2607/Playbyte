@@ -39,7 +39,7 @@ def test_render_uses_truetype_font() -> None:
 @pytest.mark.asyncio
 async def test_share_card_requires_prior_response() -> None:
     moment_id = uuid4()
-    actor = Actor(kind="guest", guest_id=uuid4())
+    actor = Actor(kind="user", user_id=uuid4())
     session = AsyncMock()
     session.scalar = AsyncMock(side_effect=[None, None])  # no existing card, no response
     session.get = AsyncMock(return_value=SimpleNamespace(prompt="Q?"))
@@ -54,7 +54,7 @@ async def test_share_card_requires_prior_response() -> None:
 @pytest.mark.asyncio
 async def test_share_card_not_found_invalid_moment() -> None:
     moment_id = uuid4()
-    actor = Actor(kind="guest", guest_id=uuid4())
+    actor = Actor(kind="user", user_id=uuid4())
     session = AsyncMock()
     session.scalar = AsyncMock(return_value=None)  # no existing card
     session.get = AsyncMock(return_value=None)  # moment missing
@@ -70,8 +70,8 @@ async def test_share_card_not_found_invalid_moment() -> None:
 async def test_share_card_success_generates_and_uploads() -> None:
     moment_id = uuid4()
     option_id = uuid4()
-    guest_id = uuid4()
-    actor = Actor(kind="guest", guest_id=guest_id)
+    user_id = uuid4()
+    actor = Actor(kind="user", user_id=user_id)
     response = SimpleNamespace(option_id=option_id)
     option = SimpleNamespace(label="Chai")
     moment = SimpleNamespace(prompt="Chai or coffee?")
@@ -97,7 +97,7 @@ async def test_share_card_success_generates_and_uploads() -> None:
 @pytest.mark.asyncio
 async def test_share_card_returns_existing_without_reupload() -> None:
     moment_id = uuid4()
-    actor = Actor(kind="guest", guest_id=uuid4())
+    actor = Actor(kind="user", user_id=uuid4())
     existing = SimpleNamespace(asset_key="share/v3/existing.png")
     session = AsyncMock()
     session.scalar = AsyncMock(return_value=existing)
@@ -117,8 +117,8 @@ async def test_share_card_returns_existing_without_reupload() -> None:
 async def test_share_card_maps_storage_failure_to_503() -> None:
     moment_id = uuid4()
     option_id = uuid4()
-    guest_id = uuid4()
-    actor = Actor(kind="guest", guest_id=guest_id)
+    user_id = uuid4()
+    actor = Actor(kind="user", user_id=user_id)
     response = SimpleNamespace(option_id=option_id)
     option = SimpleNamespace(label="A")
     moment = SimpleNamespace(prompt="Pick one")
@@ -141,7 +141,7 @@ async def test_share_card_maps_storage_failure_to_503() -> None:
 @pytest.mark.asyncio
 async def test_share_card_maps_missing_storage_config_to_503() -> None:
     moment_id = uuid4()
-    actor = Actor(kind="guest", guest_id=uuid4())
+    actor = Actor(kind="user", user_id=uuid4())
     session = AsyncMock()
 
     with patch(
@@ -157,12 +157,12 @@ async def test_share_card_maps_missing_storage_config_to_503() -> None:
 @pytest.mark.asyncio
 async def test_play_share_card_requires_own_play() -> None:
     play_id = uuid4()
-    actor = Actor(kind="guest", guest_id=uuid4())
+    actor = Actor(kind="user", user_id=uuid4())
     play = SimpleNamespace(
         id=play_id,
         game_key="emoji-movies",
-        user_id=None,
-        guest_session_id=uuid4(),  # different guest
+        user_id=uuid4(),  # different user
+        guest_session_id=None,
         score=10,
         summary={"correct": 3, "attempts": 5},
     )
@@ -179,7 +179,7 @@ async def test_play_share_card_requires_own_play() -> None:
 @pytest.mark.asyncio
 async def test_play_share_card_not_found() -> None:
     play_id = uuid4()
-    actor = Actor(kind="guest", guest_id=uuid4())
+    actor = Actor(kind="user", user_id=uuid4())
     session = AsyncMock()
     session.get = AsyncMock(return_value=None)
 
@@ -192,13 +192,13 @@ async def test_play_share_card_not_found() -> None:
 @pytest.mark.asyncio
 async def test_play_share_card_success() -> None:
     play_id = uuid4()
-    guest_id = uuid4()
-    actor = Actor(kind="guest", guest_id=guest_id)
+    user_id = uuid4()
+    actor = Actor(kind="user", user_id=user_id)
     play = SimpleNamespace(
         id=play_id,
         game_key="emoji-movies",
-        user_id=None,
-        guest_session_id=guest_id,
+        user_id=user_id,
+        guest_session_id=None,
         score=880,
         summary={"correct": 9, "attempts": 10},
     )
@@ -226,13 +226,13 @@ async def test_play_share_card_success() -> None:
 @pytest.mark.asyncio
 async def test_play_share_card_returns_existing() -> None:
     play_id = uuid4()
-    guest_id = uuid4()
-    actor = Actor(kind="guest", guest_id=guest_id)
+    user_id = uuid4()
+    actor = Actor(kind="user", user_id=user_id)
     play = SimpleNamespace(
         id=play_id,
         game_key="guess-flags",
-        user_id=None,
-        guest_session_id=guest_id,
+        user_id=user_id,
+        guest_session_id=None,
         score=50,
         summary=None,
     )

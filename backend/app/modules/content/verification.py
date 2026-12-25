@@ -721,6 +721,20 @@ def deterministic_math(prompt: str, options: list[Any]) -> VerificationResult | 
         step = second - first
         if abs((fourth - second) - 2 * step) < 1e-9:
             expected = second + step
+    next_term = re.search(
+        r"(?i)(?:what comes next|अगला क्या)\s*[:：]?\s*((?:-?\d+(?:\.\d+)?\s*,\s*){2,}-?\d+(?:\.\d+)?)\s*,?\s*(?:…|\.\.\.|_\??|\?)",
+        text,
+    )
+    if expected is None and next_term:
+        nums = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", next_term.group(1))]
+        if len(nums) >= 3:
+            diffs = [b - a for a, b in zip(nums, nums[1:])]
+            if all(abs(d - diffs[0]) < 1e-9 for d in diffs):
+                expected = nums[-1] + diffs[0]
+            elif all(a != 0 for a in nums[:-1]):
+                ratios = [b / a for a, b in zip(nums, nums[1:])]
+                if all(abs(r - ratios[0]) < 1e-9 for r in ratios):
+                    expected = nums[-1] * ratios[0]
     odd = re.search(r"(?i)which number does not belong:\s*([\d,\s]+)\?", text)
     if expected is None and odd:
         numbers = [int(value) for value in re.findall(r"\d+", odd.group(1))]
@@ -903,8 +917,10 @@ def verify_moment(
                 )],
             )
         issue = structural_issue(prompt, options)
-        if issue == "generic-filler":
+        if issue in {"duplicate-options"}:
             return _result(REJECTED, "quality", "opinion", issue)
+        # Opinions, hypotheticals, and creative scenarios are not factual claims.
+        # Schema, language, and duplicate checks still run at publication.
         return _result("not_required", "opinion-not-factual", "opinion")
 
     issue = factual_issue(prompt, options, knowledge=True)

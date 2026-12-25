@@ -95,10 +95,10 @@ identifies you. Limited records may be kept longer where needed for security, fr
 legal obligations. Backups are overwritten on their normal schedule. Your MAJA account is closed
 once deletion is complete.</p>
 
-<h2>Guest players</h2>
-<p>If you only played as a guest, your activity is linked to a random token on your device, not to
-your name or email. Uninstalling the app removes that token. If you want guest activity deleted
-too, email <a href="mailto:{PRIVACY_EMAIL}?subject=Delete%20my%20MAJA%20guest%20data">{PRIVACY_EMAIL}</a>
+<h2>Sign-in</h2>
+<p>MAJA requires Google sign-in. Older guest sessions are no longer accepted. If you previously
+played as a guest and want that leftover activity deleted, email
+<a href="mailto:{PRIVACY_EMAIL}?subject=Delete%20my%20MAJA%20guest%20data">{PRIVACY_EMAIL}</a>
 and we’ll help.</p>
 
 <h2>Facebook and Meta</h2>
@@ -117,19 +117,18 @@ shared with, and the choices you have. MAJA is operated by MAJA (“we”, “us
 <ul>
   <li><strong>Account details.</strong> If you create an account we receive your email address, or,
   if you sign in with Google, your Google account ID, name and email address. Passwords are handled
-  by our authentication provider (Supabase) and are never visible to us. When you link a guest
-  session to an account we may ask for your date of birth to confirm you meet the minimum age.</li>
+  by our authentication provider (Supabase) and are never visible to us.</li>
   <li><strong>Profile.</strong> Your display name, bio, avatar, player ID and your default
   visibility setting (public, friends or private).</li>
   <li><strong>Activity in the app.</strong> Your answers to polls and quizzes, mini-games you play
   and your scores, streaks and daily stats, the topics you choose as interests, likes, comments,
   shares and share cards, friend requests and friendships, and reports you submit about content or
   other players.</li>
-  <li><strong>Guest play.</strong> You can play without an account. We then create a random guest
-  session token stored on your device; your activity is linked to that session, not to your name or
-  email. If you later sign in, that activity moves to your account.</li>
+  <li><strong>Sign-in.</strong> Google sign-in is required. The app no longer creates guest
+  sessions. Leftover guest records from earlier versions may still be stored until a deletion
+  request is completed.</li>
   <li><strong>Gameplay analytics.</strong> Events such as a game starting, a round finishing,
-  scores, timings and the app version, linked to your account or guest session. We use these to
+  scores, timings and the app version, linked to your account. We use these to
   balance difficulty and improve games.</li>
   <li><strong>Device and technical data.</strong> Your IP address is used briefly to protect the
   service against abuse (for example rate limiting). Preferences such as language, sound settings
@@ -190,8 +189,8 @@ visibility at any time in the app under <strong>Vault → Privacy</strong>.</p>
 your profile details and activity as described on our
 <a href="/data-deletion">account deletion page</a>, generally within 30 days. Limited records may
 be kept longer where needed for security, fraud prevention or legal obligations, and backups are
-overwritten on their normal schedule. Guest activity that is never linked to an account is not tied
-to your identity.</p>
+overwritten on their normal schedule. Older guest activity that was never linked to an account
+is not tied to your identity.</p>
 
 <h2>Your choices and rights</h2>
 <ul>

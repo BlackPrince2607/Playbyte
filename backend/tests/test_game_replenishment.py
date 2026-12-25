@@ -65,7 +65,8 @@ def test_maximum_inventory_caps_generation() -> None:
     policy = {"min": 12, "target": 24, "max": 20, "batchSize": 8, "cooldownHours": 4}
     assert shortfall(7, policy) == 13
     assert shortfall(20, policy) == 0
-    assert shortfall(12, policy) == 0
+    assert shortfall(12, policy) == 8
+    assert shortfall(24, policy) == 0
 
 
 def test_restore_only_and_arcade_games_are_not_sent_to_the_model() -> None:
@@ -112,6 +113,30 @@ def test_cooldown_and_running_jobs_are_idempotent() -> None:
     ]
     jobs = select_replenishment_jobs(report, stale, now=now)
     assert len(jobs) == 1
+
+
+def test_below_target_inventory_requests_generation() -> None:
+    policy = policy_for("emoji_movie", "en-IN")
+    jobs = select_replenishment_jobs(_report({("emoji_movie", "en-IN"): policy["min"]}), [])
+    assert len(jobs) == 1
+    assert jobs[0]["needed"] == policy["target"] - policy["min"]
+    assert jobs[0]["reason"] == "below-target"
+
+
+def test_empty_game_pack_recovers_despite_cooldown() -> None:
+    now = datetime(2026, 12, 23, tzinfo=UTC)
+    report = _report({("choice_pair", "hi-IN"): 0})
+    recent = [
+        {
+            "category": "game:choice_pair",
+            "language": "hi-IN",
+            "status": "failed",
+            "started_at": now - timedelta(hours=1),
+        }
+    ]
+    jobs = select_replenishment_jobs(report, recent, now=now)
+    assert len(jobs) == 1
+    assert jobs[0]["available"] == 0
 
 
 def test_rejected_and_duplicate_candidates_are_not_approved() -> None:

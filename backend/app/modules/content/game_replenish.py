@@ -181,7 +181,7 @@ def generation_mode(pack_id: str) -> str:
 
 
 def shortfall(available: int, policy: dict[str, int]) -> int:
-    if available >= policy["min"]:
+    if available >= policy["target"]:
         return 0
     room = max(0, policy["max"] - available)
     return max(0, min(policy["target"] - available, room))
@@ -256,7 +256,8 @@ def select_replenishment_jobs(
                 if status == "running" and started and now - started < timedelta(hours=1):
                     continue
                 cooldown = timedelta(hours=policy["cooldownHours"])
-                if started and now - started < cooldown:
+                # Empty packs recover immediately. Cooldown still applies once stock exists.
+                if available > 0 and started and now - started < cooldown:
                     continue
             jobs.append(
                 {
@@ -267,7 +268,7 @@ def select_replenishment_jobs(
                     "batchSize": policy["batchSize"],
                     "batches": batch_counts(needed, policy["batchSize"]),
                     "policy": policy,
-                    "reason": "below-minimum",
+                    "reason": "below-target" if available >= policy["min"] else "below-minimum",
                 }
             )
     return jobs
@@ -433,6 +434,12 @@ def prepare_generated_item(pack_id: str, locale: str, raw: dict[str, Any]) -> di
 
 
 async def claim_game_replenishment(session: AsyncSession, report: dict[str, Any]) -> dict[str, Any]:
+    from app.modules.runtime_config.store import current_config, refresh_runtime_config
+
+    await refresh_runtime_config(session)
+    cfg = current_config()
+    if not cfg["flags"]["generationEnabled"] or not cfg["games"]["replenishBelowTarget"]:
+        return {"jobs": [], "generationDisabled": True}
     await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": GAME_LOCK_KEY})
     rows = list(
         await session.scalars(

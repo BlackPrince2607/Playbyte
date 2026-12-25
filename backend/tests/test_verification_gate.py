@@ -343,9 +343,28 @@ def test_unproductive_run_waits_before_spending_again() -> None:
         now=now,
         last_run_unproductive=True,
     )
-    recent = decide_generation(**args, last_generated_at=now - timedelta(minutes=30))
-    assert not recent.generate and recent.reason == "cooldown-after-unproductive-run"
-    overridden = decide_generation(**args, last_generated_at=now - timedelta(minutes=30), ignore_cooldown=True)
+    empty = decide_generation(**args, last_generated_at=now - timedelta(minutes=30))
+    assert empty.generate and empty.reason == "below-minimum"
+    stocked = decide_generation(
+        signals=DemandSignals(category="maths", stale_topics=1),
+        snapshot=InventorySnapshot(category="maths", language="hi", active_eligible=8, unseen=8),
+        policy=InventoryPolicy(),
+        now=now,
+        last_generated_at=now - timedelta(minutes=30),
+        last_run_unproductive=True,
+        inventory_at_last_generation=8,
+    )
+    assert not stocked.generate and stocked.reason == "cooldown-after-unproductive-run"
+    overridden = decide_generation(
+        signals=DemandSignals(category="maths", stale_topics=1),
+        snapshot=InventorySnapshot(category="maths", language="hi", active_eligible=8, unseen=8),
+        policy=InventoryPolicy(),
+        now=now,
+        last_generated_at=now - timedelta(minutes=30),
+        last_run_unproductive=True,
+        inventory_at_last_generation=8,
+        ignore_cooldown=True,
+    )
     assert overridden.generate
     later = decide_generation(**args, last_generated_at=now - timedelta(hours=2))
     assert later.generate

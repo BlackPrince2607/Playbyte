@@ -9,9 +9,7 @@ export const options = {
 const BASE = __ENV.API_URL || "http://localhost:8000";
 
 export default function () {
-  const guest = http.post(`${BASE}/v1/guest/sessions`);
-  check(guest, { "guest 200": (r) => r.status === 200 });
-  const token = guest.json("token");
+  const token = __ENV.MAJA_SMOKE_TOKEN || "";
   const feed = http.get(`${BASE}/v1/feed`, { headers: { Authorization: `Bearer ${token}` } });
   check(feed, { "feed 200": (r) => r.status === 200 });
   sleep(1);

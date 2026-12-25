@@ -80,6 +80,20 @@ _PREDICTIONISH_RE = re.compile(
     r")\b"
 )
 _YEAR_RE = re.compile(r"\b(20\d{2})\b")
+
+
+def _runtime_prompt(system: str, language: str) -> str:
+    """Append remotely configured prompt suffix/overrides when the backend config is available."""
+    try:
+        from app.modules.runtime_config.store import current_config
+
+        generation = current_config()["generation"]
+        extra = str(generation.get("promptOverrides", {}).get(language) or generation.get("promptSuffix") or "").strip()
+    except Exception:
+        extra = ""
+    return f"{system}\n\n{extra}" if extra else system
+
+
 # Seasons that are typically over by mid-year in India (safe to treat as closed after June).
 _MIDYEAR_CLOSED_TOURNAMENTS_RE = re.compile(
     r"(?i)\b(ipl|indian\s+premier\s+league|pro\s+kabaddi|pkl|isl\b|indian\s+super\s+league)\b"
@@ -770,7 +784,7 @@ def _messages(
         ],
     }
     return [
-        {"role": "system", "content": EN_SYSTEM},
+        {"role": "system", "content": _runtime_prompt(EN_SYSTEM, "en")},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ]
 
@@ -940,7 +954,7 @@ def _messages_hi(
         ],
     }
     return [
-        {"role": "system", "content": HI_GENERATE_SYSTEM},
+        {"role": "system", "content": _runtime_prompt(HI_GENERATE_SYSTEM, "hi")},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ]
 

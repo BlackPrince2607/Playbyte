@@ -285,7 +285,7 @@ def test_incomplete_refresh_keeps_prior_feed_and_does_not_touch_views(
     # live transitions; this lock keeps the safety branch from being removed.
     assert "elif not ok:" in source
     assert "stage_moment" in source
-    assert "not promoting until every targeted pool is complete" in source
+    assert "leaving incomplete pools unpublished" in source
 
 
 def test_refresh_records_generation_and_duplicate_rejections() -> None:

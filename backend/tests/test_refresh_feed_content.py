@@ -63,7 +63,21 @@ class API:
         path = urlsplit(url).path
         self.calls.append((method, path, body))
         if path == "/v1/categories":
-            return {"categories": [{"slug": slug, "id": slug} for slug in refresh.LIVE_CATEGORIES]}
+            hidden = {"maths", "math-puzzles", "word-puzzles"}
+            return {
+                "categories": [
+                    {"slug": slug, "id": slug}
+                    for slug in refresh.LIVE_CATEGORIES
+                    if slug not in hidden
+                ]
+            }
+        if path == "/v1/admin/content/generation-categories":
+            return {
+                "categories": [
+                    {"slug": slug, "id": slug, "publiclyHidden": slug in {"maths", "math-puzzles", "word-puzzles"}}
+                    for slug in refresh.LIVE_CATEGORIES
+                ]
+            }
         if method == "GET" and path in {"/v1/admin/moments", "/v1/admin/moments/history"}:
             return {"moments": self.history}
         if method == "GET" and path.endswith("/content/rejections"):
@@ -782,6 +796,62 @@ def test_puzzle_cards_publish_only_registered_tags() -> None:
     assert body["tags"] == ["quiz"]
     assert body["contentType"] == "anagrams"
     assert body["conceptKey"] == "word-puzzle:word-puzzles:en:anagrams:football:cat"
+
+
+def test_hidden_public_categories_still_use_the_generation_catalogue(api: API) -> None:
+    assert refresh.main() == 0
+    assert any(path == "/v1/admin/content/generation-categories" for _, path, _ in api.calls)
+    assert not any(path == "/v1/categories" for _, path, _ in api.calls)
+
+
+def test_complete_pool_publishes_when_another_pool_is_short(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hindi = {
+        **poll("देर रात डोसा कैसे खाओगे?", lang="hi"),
+        "options": ["कुरकुरा रखो", "नरम रखो"],
+    }
+    api.jobs = [job(count=1), job("hi", count=1)]
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [poll(EN)])
+    assert refresh.main() == 1
+    assert api.transitioned("new-1") == ["ready", "live"]
+    assert api.payload("/job-en/finish")["status"] == "published"
+    assert api.payload("/job-hi/finish")["status"] == "failed"
+    assert "retry=pending" in api.payload("/job-hi/finish")["notes"]
+    assert api.transitioned("working") == []
+    assert api.transitioned("expired") == []
+    assert hindi["contentLang"] == "hi"
+
+
+def test_generation_retries_a_short_pool_with_a_changed_focus(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict] = []
+    first = Card(
+        type="predict", category_slug="boys-girls", format="poll", question_type="opinion",
+        prompt=EN, options=[{"label": "Make it crunchy"}, {"label": "Keep it soft"}],
+        scoring_mode="none", tags=["poll"],
+    )
+    second = Card(
+        type="predict", category_slug="boys-girls", format="poll", question_type="hypothetical",
+        prompt="A midnight dosa stall runs out of ghee. What should they do?",
+        options=[{"label": "Switch to oil"}, {"label": "Close the stall"}],
+        scoring_mode="none", tags=["poll"],
+    )
+
+    def generate(slug, need, **kwargs):
+        calls.append(kwargs.get("memory") or {})
+        return [first] if len(calls) == 1 else [second]
+
+    monkeypatch.setattr(agent, "agent_candidates", generate)
+    rows = refresh.plan_agent_batch(
+        [],
+        per_category=2,
+        window_ends=datetime.now(UTC) + timedelta(hours=2),
+        window_hours=1,
+        jobs=[{"category": "boys-girls", "language": "en", "count": 2, "runId": "job-en"}],
+    )
+    assert [row["prompt"] for row in rows] == [EN, second.prompt]
+    assert len(calls) == 2
+    assert "Retry 2" in str(calls[1].get("retryFocus") or "")
 
 
 def test_bad_trailer_host_or_id_is_not_playable() -> None:

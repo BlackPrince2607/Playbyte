@@ -29,8 +29,7 @@ export default function PrivacyPage() {
             <>
               <strong>Account details.</strong> If you create an account we receive your email address, or, if you
               sign in with Google, your Google account ID, name and email address. Passwords are handled by our
-              authentication provider (Supabase) and are never visible to us. When you link a guest session to an
-              account we may ask for your date of birth to confirm you meet the minimum age.
+              authentication provider (Supabase) and are never visible to us.
             </>,
             <>
               <strong>Profile.</strong> Your display name, bio, avatar, player ID and your default visibility setting
@@ -42,13 +41,12 @@ export default function PrivacyPage() {
               cards, friend requests and friendships, and reports you submit about content or other players.
             </>,
             <>
-              <strong>Guest play.</strong> You can play without an account. We then create a random guest session
-              token stored on your device; your activity is linked to that session, not to your name or email. If you
-              later sign in, that activity moves to your account.
+              <strong>Sign-in.</strong> Google sign-in is required. The app no longer creates guest sessions. Leftover
+              guest records from earlier versions may still be stored until a deletion request is completed.
             </>,
             <>
               <strong>Gameplay analytics.</strong> Events such as a game starting, a round finishing, scores, timings
-              and the app version, linked to your account or guest session. We use these to balance difficulty and
+              and the app version, linked to your account. We use these to balance difficulty and
               improve games.
             </>,
             <>

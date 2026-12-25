@@ -1,6 +1,5 @@
 from app.common.security import (
     DEFAULT_ADMIN_KEY,
-    DEFAULT_GUEST_SECRET,
     admin_key_accepted,
     hash_token,
     validate_production_settings,
@@ -41,13 +40,11 @@ def test_production_validation_rejects_defaults() -> None:
     settings = Settings(
         app_env="production",
         admin_api_key=DEFAULT_ADMIN_KEY,
-        guest_token_secret=DEFAULT_GUEST_SECRET,
         supabase_jwt_secret="",
         database_url="postgresql+asyncpg://maja:maja@localhost:5432/maja",
     )
     errors = validate_production_settings(settings)
     assert any("ADMIN_API_KEY" in e for e in errors)
-    assert any("GUEST_TOKEN_SECRET" in e for e in errors)
     assert any("SUPABASE_URL" in e for e in errors)
     assert any("localhost" in e for e in errors)
 

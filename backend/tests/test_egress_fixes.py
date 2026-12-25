@@ -401,6 +401,11 @@ async def test_feed_ordering_and_user_exposure_stay_stable() -> None:
             patch("app.modules.feed.service.game_engagement_for", AsyncMock(return_value={})),
             patch("app.modules.feed.service.exposed_moments", AsyncMock(return_value=[exposure])),
             patch("app.modules.feed.service.concept_history", AsyncMock(return_value=[])),
+            patch("app.modules.feed.service.actor_guest_ids", AsyncMock(return_value=[])),
+            patch("app.modules.feed.service.view_last_seen", AsyncMock(return_value={})),
+            patch("app.modules.feed.service.answered_times", AsyncMock(return_value={})),
+            patch("app.modules.feed.service.recently_seen_ids", AsyncMock(return_value=set())),
+            patch("app.modules.feed.service.category_activity_scores", AsyncMock(return_value={})),
         ):
             return await build_feed(session, user_id=uuid4(), guest_id=None, limit=20, rng=random.Random(4))
 
@@ -409,8 +414,8 @@ async def test_feed_ordering_and_user_exposure_stay_stable() -> None:
     left_ids = [item["id"] for item in left["items"] if item["type"] == "moment"]
     right_ids = [item["id"] for item in right["items"] if item["type"] == "moment"]
     assert left_ids == right_ids
-    assert str(seen.id) not in left_ids
-    assert str(first.id) in left_ids
+    assert left_ids[0] == str(first.id)
+    assert left_ids[-1] == str(seen.id)
 
 
 def test_content_game_history_expands_shared_concepts() -> None:

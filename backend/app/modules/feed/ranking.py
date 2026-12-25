@@ -59,6 +59,13 @@ class FeedCursor:
 _MIX_CYCLE = ("quiz", "game", "poll")
 
 
+def mix_cycle() -> tuple[str, ...]:
+    from app.modules.runtime_config.store import current_config
+
+    cycle = tuple(current_config()["feed"]["mixCycle"])
+    return cycle if len(cycle) == 3 else _MIX_CYCLE
+
+
 def fill_page(
     *,
     rank_quizzes: Callable[[int], list[RankedItem]],
@@ -76,7 +83,8 @@ def fill_page(
     is None only when there is nothing left to show at all.
     """
     q_seed, q_offset, p_seed, p_offset, g_seed, g_offset, phase, session_start = astuple(cursor)
-    phase %= len(_MIX_CYCLE)
+    cycle = mix_cycle()
+    phase %= len(cycle)
     quizzes = rank_quizzes(q_seed)
     polls = rank_polls(p_seed)
     games = rank_games(g_seed)
@@ -116,7 +124,7 @@ def fill_page(
 
     while len(page) < limit:
         before = len(page)
-        slot = _MIX_CYCLE[phase % len(_MIX_CYCLE)]
+        slot = cycle[phase % len(cycle)]
         phase += 1
         if slot == "quiz":
             item, q_seed, q_offset, quizzes = next_from(
@@ -140,7 +148,7 @@ def fill_page(
 
         if len(page) == before:
             stalled += 1
-            if stalled >= len(_MIX_CYCLE):
+            if stalled >= len(cycle):
                 break
         else:
             stalled = 0
@@ -152,7 +160,7 @@ def fill_page(
     if not moments_left and not games_left:
         return page, None
     return page, FeedCursor(
-        q_seed, q_offset, p_seed, p_offset, g_seed, g_offset, phase % len(_MIX_CYCLE), session_start
+        q_seed, q_offset, p_seed, p_offset, g_seed, g_offset, phase % len(mix_cycle()), session_start
     )
 
 
@@ -172,14 +180,15 @@ def fill_priority_page(
     sequence: list[RankedItem] = []
     used: set[str] = set()
     for quizzes, polls, games in groups:
-        queues = [list(quizzes), list(games), list(polls)]
+        queues = {"quiz": list(quizzes), "game": list(games), "poll": list(polls)}
+        cycle = mix_cycle()
         slot = 0
-        while any(queues):
-            index = slot % 3
+        while any(queues.values()):
+            name = cycle[slot % len(cycle)]
             slot += 1
-            if not queues[index]:
+            if not queues[name]:
                 continue
-            item = queues[index].pop(0)
+            item = queues[name].pop(0)
             key = f"{item.kind}:{item.id}"
             if key in used:
                 continue
@@ -195,8 +204,13 @@ def fill_priority_page(
         if item.kind == "moment" and item.id in skipped:
             continue
         page.append(item)
-    moments_left = any(item.kind == "moment" and item.id not in skipped for item in sequence[next_offset:])
-    caught_up = not moments_left
+    # Today's new cards are the first group. Seen or skipped cards can still follow
+    # after the viewer is caught up on that new set.
+    new_ids = {item.id for item in (groups[0][0] + groups[0][1])} if groups else set()
+    caught_up = not any(
+        item.kind == "moment" and item.id in new_ids and item.id not in skipped
+        for item in sequence[next_offset:]
+    )
     if not page or next_offset >= len(sequence):
         return page, None, caught_up
     return page, FeedCursor(q_seed, next_offset, p_seed, p_offset, g_seed, g_offset, phase, session_start), caught_up

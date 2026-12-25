@@ -54,7 +54,7 @@ describe("feed pages", () => {
       moment("p3"),
       moment("p4"),
     ]);
-    assert.deepEqual(ids(next), ["tap", "p1", "t2", "maze", "p2", "p3", "p4"]);
+    assert.deepEqual(ids(next), ["t2", "tap", "p1", "maze", "p2", "p3", "p4"]);
   });
 
   it("keeps an already-mixed unanswered feed in trivia → game → poll order", () => {
@@ -86,11 +86,11 @@ describe("feed pages", () => {
       moment("p2"),
     ]);
     assert.deepEqual(ids(next), [
-      "balloon_pop",
       "t1",
+      "balloon_pop",
       "p1",
-      "fact_fake_sports",
       "t2",
+      "fact_fake_sports",
       "p2",
     ]);
   });
@@ -98,7 +98,7 @@ describe("feed pages", () => {
   it("continues trivia → game → poll onto the next page", () => {
     const current = [trivia("t1"), game("tap", "tap"), moment("p1"), trivia("t2")];
     const next = alignFeedPage(current, [trivia("t3"), moment("p2"), game("balloon_pop", "tap_dont_tap")]);
-    assert.deepEqual(ids(next), ["t3", "p2", "balloon_pop"]);
+    assert.deepEqual(ids(next), ["balloon_pop", "p2", "t3"]);
   });
 
   it("appends new moments and games after the current page", () => {
@@ -188,7 +188,7 @@ describe("feed pages", () => {
       { ...moment("old"), feedTier: "backlog" },
       { ...moment("played", "opt"), feedTier: "played" },
     ]);
-    assert.deepEqual(ids(next), ["fresh", "tap", "skipped", "old", "caught-up", "played"]);
+    assert.deepEqual(ids(next), ["fresh", "tap", "old", "caught-up", "skipped"]);
     const kept = prioritizeUnansweredFeed([
       { ...moment("fresh"), feedTier: "fresh" },
       game("tap"),
@@ -196,8 +196,8 @@ describe("feed pages", () => {
       { ...moment("old"), feedTier: "backlog" },
       { ...moment("played", "opt"), feedTier: "played" },
     ]);
-    assert.deepEqual(ids(kept), ["fresh", "tap", "old"]);
-    assert.deepEqual(ids(insertCaughtUpBreak(kept)), ["fresh", "tap", "old", "caught-up"]);
+    assert.deepEqual(ids(kept), ["tap", "fresh", "old", "skipped"]);
+    assert.deepEqual(ids(insertCaughtUpBreak(kept)), ["tap", "fresh", "old", "caught-up", "skipped"]);
   });
 
   it("shows the caught-up tick on a games-only feed once new moments are finished", () => {
@@ -223,7 +223,7 @@ describe("feed pages", () => {
     assert.deepEqual(ids(next), ["fresh", "played"]);
   });
 
-  it("keeps unseen live polls, then skipped live polls, ahead of older and played cards", () => {
+  it("keeps unseen cards first, then skipped cards that were not answered", () => {
     const now = new Date().toISOString();
     const next = prioritizeUnansweredFeed([
       { ...moment("old"), feedTier: "backlog" },
@@ -232,7 +232,7 @@ describe("feed pages", () => {
       { ...moment("fresh"), feedTier: "fresh", startsAt: now },
       { ...moment("played", "opt"), feedTier: "played" },
     ]);
-    assert.deepEqual(ids(next), ["old", "tap", "fresh"]);
+    assert.deepEqual(ids(next), ["tap", "old", "fresh", "skipped"]);
   });
 
   it("keeps inline seeds stable for a card until the feed revision bumps", () => {

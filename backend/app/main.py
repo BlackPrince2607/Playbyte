@@ -55,6 +55,13 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def request_id_mw(request: Request, call_next):
         request.state.request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+        try:
+            from app.modules.runtime_config.store import refresh_runtime_config
+
+            async with SessionLocal() as session:
+                await refresh_runtime_config(session)
+        except Exception:
+            pass
         response = await call_next(request)
         response.headers["X-Request-Id"] = request.state.request_id
         return response

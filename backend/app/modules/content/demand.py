@@ -60,6 +60,11 @@ class InventorySnapshot:
     fresh: int = 0
     game_items: int = 0
     game_exposed: int = 0
+    live: int = 0
+    unexpired: int = 0
+    drafts: int = 0
+    review_holds: int = 0
+    consumed: int = 0
 
 
 @dataclass
@@ -180,7 +185,12 @@ def decide_generation(
             return skip("inventory-healthy")
         reason = "below-minimum"
 
-    if not ignore_cooldown and last_generated_at is not None and last_run_unproductive:
+    below_minimum = available < policy.min_inventory
+    # Empty and critically underfilled pools must recover immediately. Cooldowns
+    # still apply once a pool has reached its minimum inventory.
+    skip_cooldown = ignore_cooldown or below_minimum
+
+    if not skip_cooldown and last_generated_at is not None and last_run_unproductive:
         # The previous attempt published nothing, usually because candidates failed
         # verification or quality checks. Wait for the next two-hour refresh instead
         # of paying for another attempt that is likely to fail the same way.
@@ -188,7 +198,7 @@ def decide_generation(
         if now - last < timedelta(minutes=110):
             return skip("cooldown-after-unproductive-run")
 
-    if not ignore_cooldown and last_generated_at is not None and reason not in {"below-minimum", "new-trend"}:
+    if not skip_cooldown and last_generated_at is not None and reason not in {"below-minimum", "new-trend"}:
         last = last_generated_at if last_generated_at.tzinfo else last_generated_at.replace(tzinfo=UTC)
         wait = policy.cooldown_hours
         if reason == "below-target":

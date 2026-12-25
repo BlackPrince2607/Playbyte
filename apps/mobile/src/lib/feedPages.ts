@@ -1,6 +1,7 @@
 import type { FeedItem, FeedMoment } from "../api";
 import { dedupeMiniGame, feedContentId, isFeedItemEligible } from "./feedEligibility";
 import { isLocallyExhaustedGame } from "./exhaustedFeedGames";
+import { feedFreshMs, feedMixCycle, type MixSlot } from "./runtimeSettings";
 
 const baseKey = (item: FeedItem) =>
   item.type === "moment" ? `m:${item.id}` : item.type === "feed_break" ? `b:${item.id}` : `g:${item.key}`;
@@ -16,6 +17,11 @@ export const FEED_PREFETCH_AHEAD = 8;
 
 /** Matches the server fill_page cycle: trivia → game → poll → repeat. */
 const MIX_CYCLE = ["quiz", "game", "poll"] as const;
+
+function mixCycle(): MixSlot[] {
+  const cycle = feedMixCycle();
+  return cycle.length === 3 ? cycle : [...MIX_CYCLE];
+}
 
 function isQuizMoment(item: FeedItem): boolean {
   if (item.type !== "moment") return false;
@@ -48,10 +54,10 @@ export function isCurrentUnplayed(item: FeedItem, now = Date.now()): boolean {
   if (item.feedTier === "fresh") return true;
   if (!item.startsAt) return item.feedTier !== "seen";
   const starts = Date.parse(item.startsAt);
-  return Number.isFinite(starts) && now - starts <= FEED_FRESH_MS;
+  return Number.isFinite(starts) && now - starts <= feedFreshMs();
 }
 
-function feedSlot(item: FeedItem): (typeof MIX_CYCLE)[number] {
+function feedSlot(item: FeedItem): MixSlot {
   if (item.type === "mini_game") return "game";
   if (item.type === "feed_break") return "poll";
   if (isQuizMoment(item)) return "quiz";
@@ -59,10 +65,11 @@ function feedSlot(item: FeedItem): (typeof MIX_CYCLE)[number] {
 }
 
 /** Slot that should follow `item` in the trivia → game → poll cycle. */
-export function cadenceAfter(item: FeedItem | undefined): (typeof MIX_CYCLE)[number] {
-  if (!item) return "quiz";
-  const at = MIX_CYCLE.indexOf(feedSlot(item));
-  return MIX_CYCLE[(at + 1) % MIX_CYCLE.length]!;
+export function cadenceAfter(item: FeedItem | undefined): MixSlot {
+  const cycle = mixCycle();
+  if (!item) return cycle[0] ?? "quiz";
+  const at = cycle.indexOf(feedSlot(item));
+  return cycle[(at + 1) % cycle.length]!;
 }
 
 /**
@@ -72,7 +79,7 @@ export function cadenceAfter(item: FeedItem | undefined): (typeof MIX_CYCLE)[num
  */
 export function remixFeedCadence(
   items: FeedItem[],
-  startSlot: (typeof MIX_CYCLE)[number] = "quiz",
+  startSlot: MixSlot = "quiz",
 ): FeedItem[] {
   const quizzes: FeedItem[] = [];
   const polls: FeedItem[] = [];
@@ -83,16 +90,17 @@ export function remixFeedCadence(
     else polls.push(item);
   }
   const out: FeedItem[] = [];
-  const queues: Record<(typeof MIX_CYCLE)[number], FeedItem[]> = {
+  const queues: Record<MixSlot, FeedItem[]> = {
     quiz: quizzes,
     game: games,
     poll: polls,
   };
-  let phase = Math.max(0, MIX_CYCLE.indexOf(startSlot));
+  const cycle = mixCycle();
+  let phase = Math.max(0, cycle.indexOf(startSlot));
   let stalled = 0;
   const total = items.length;
-  while (out.length < total && stalled < MIX_CYCLE.length) {
-    const slot = MIX_CYCLE[phase % MIX_CYCLE.length]!;
+  while (out.length < total && stalled < cycle.length) {
+    const slot = cycle[phase % cycle.length]!;
     phase += 1;
     const next = queues[slot].shift();
     if (next) {
@@ -107,15 +115,15 @@ export function remixFeedCadence(
 }
 
 /**
- * Keep only cards the viewer has not already seen, skipped, or answered.
- * Current-session cards stay on screen until the feed is replaced.
+ * New cards first, then cards this viewer saw or skipped and has not answered.
+ * Answered cards stay out. Current-session cards stay on screen until the feed is replaced.
  */
 export function prioritizeUnansweredFeed(
   items: FeedItem[],
-  startSlot: (typeof MIX_CYCLE)[number] = "quiz",
+  startSlot: MixSlot = "quiz",
 ): FeedItem[] {
-  void startSlot;
   const unseen: FeedItem[] = [];
+  const replay: FeedItem[] = [];
   const seenIds = new Set<string>();
   const seenGames = new Set<string>();
   for (const item of items) {
@@ -128,11 +136,12 @@ export function prioritizeUnansweredFeed(
       unseen.push(item);
       continue;
     }
-    if (item.type !== "moment" || seenIds.has(item.id) || isConsumedMoment(item)) continue;
+    if (item.type !== "moment" || seenIds.has(item.id) || isPlayedMoment(item)) continue;
     seenIds.add(item.id);
-    unseen.push(item);
+    if (item.feedTier === "seen") replay.push(item);
+    else unseen.push(item);
   }
-  return unseen;
+  return [...remixFeedCadence(unseen, startSlot), ...remixFeedCadence(replay)];
 }
 
 /**
@@ -141,19 +150,18 @@ export function prioritizeUnansweredFeed(
  */
 export function insertCaughtUpBreak(items: FeedItem[], hasMore = false): FeedItem[] {
   const cleaned = items.filter((item) => item.type !== "feed_break");
-  if (hasMore) return cleaned;
-  let lastUnplayed = -1;
-  cleaned.forEach((item, index) => {
-    if (item.type === "moment" && !isPlayedMoment(item) && item.feedTier !== "seen") lastUnplayed = index;
-  });
-  if (lastUnplayed >= 0) {
-    // Keep games that directly follow the last new moment ahead of the marker.
-    let end = lastUnplayed + 1;
-    while (end < cleaned.length && cleaned[end]?.type === "mini_game") end += 1;
-    return [...cleaned.slice(0, end), CAUGHT_UP_BREAK, ...cleaned.slice(end)];
+  const fresh: FeedItem[] = [];
+  const replay: FeedItem[] = [];
+  const played: FeedItem[] = [];
+  for (const item of cleaned) {
+    if (item.type === "moment" && isPlayedMoment(item)) played.push(item);
+    else if (item.type === "moment" && item.feedTier === "seen") replay.push(item);
+    else fresh.push(item);
   }
-  if (!cleaned.some((item) => item.type === "moment")) return [CAUGHT_UP_BREAK, ...cleaned];
-  return [...cleaned, CAUGHT_UP_BREAK];
+  // Skipped cards wait until every page of new cards has loaded.
+  if (hasMore) return [...fresh, ...played];
+  if (fresh.some((item) => item.type === "moment")) return [...fresh, CAUGHT_UP_BREAK, ...replay];
+  return [CAUGHT_UP_BREAK, ...fresh, ...replay];
 }
 
 /**
@@ -176,7 +184,7 @@ export function appendFeedPage(current: FeedItem[], page: FeedItem[]): FeedItem[
   let last = current[current.length - 1];
   for (const item of page) {
     if (!isFeedItemEligible(item) || isLocallyExhaustedGame(item)) continue;
-    if (item.type === "moment" && (seenMoments.has(item.id) || isConsumedMoment(item))) continue;
+    if (item.type === "moment" && (seenMoments.has(item.id) || isPlayedMoment(item))) continue;
     if (item.type === "mini_game" && dedupeMiniGame(item) && seenGames.has(feedContentId(item))) continue;
     if (item.type === "mini_game" && !dedupeMiniGame(item) && last?.type === "mini_game" && last.key === item.key) continue;
     if (item.type === "moment") seenMoments.add(item.id);

@@ -132,7 +132,7 @@ def test_word_puzzle_delivery_follows_selected_categories() -> None:
 
 
 @pytest.mark.asyncio
-async def test_guest_and_user_feeds_share_word_puzzle_interest_rules() -> None:
+async def test_signed_in_feed_keeps_word_puzzle_interest_rules() -> None:
     import random
     from datetime import UTC, datetime
     from unittest.mock import AsyncMock, patch
@@ -186,12 +186,16 @@ async def test_guest_and_user_feeds_share_word_puzzle_interest_rules() -> None:
             patch("app.modules.feed.service.game_engagement_for", AsyncMock(return_value={})),
             patch("app.modules.feed.service.concept_history", AsyncMock(return_value=[])),
             patch("app.modules.feed.service.exposed_moments", AsyncMock(return_value=[])),
+            patch("app.modules.feed.service.actor_guest_ids", AsyncMock(return_value=[])),
+            patch("app.modules.feed.service.view_last_seen", AsyncMock(return_value={})),
+            patch("app.modules.feed.service.answered_times", AsyncMock(return_value={})),
+            patch("app.modules.feed.service.recently_seen_ids", AsyncMock(return_value=set())),
+            patch("app.modules.feed.service.category_activity_scores", AsyncMock(return_value={})),
         ):
             page = await build_feed(session, user_id=user_id, guest_id=guest_id, limit=10, rng=random.Random(1))
         return [item["id"] for item in page["items"] if item["type"] == "moment"]
 
     assert await run(uuid4(), None) == [str(cricket.id)]
-    assert await run(None, uuid4()) == [str(cricket.id)]
 
 
 def test_hindi_and_english_puzzle_difficulty_ignore_publish_tags() -> None:

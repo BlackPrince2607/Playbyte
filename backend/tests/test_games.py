@@ -50,9 +50,9 @@ def test_clamp_and_percentile_edges() -> None:
     assert percentile(10, [1, 2, 3]) == 100.0
 
 
-def _actor(kind: str = "guest") -> Actor:
+def _actor(kind: str = "user") -> Actor:
     if kind == "guest":
-        return Actor(kind="guest", user_id=None, guest_id=uuid4(), engagements=0)
+        return Actor(kind="user", user_id=None, guest_id=uuid4(), engagements=0)
     return Actor(kind="user", user_id=uuid4(), guest_id=None, engagements=0)
 
 
@@ -98,13 +98,14 @@ async def test_submit_play_clamps_score_and_duration() -> None:
     with (
         patch("app.modules.games.service.game_stats", AsyncMock(return_value={"playsToday": 1, "averageScore": 40.0, "percentile": 100.0})),
         patch("app.modules.games.service._prompt", return_value=False),
+        patch("app.modules.games.service.grant_game", AsyncMock(return_value={"coinsEarned": 5, "balance": 35})),
     ):
         result = await submit_play(session, _actor(), "color_match", 999, 9_000_000, "idem-1")
 
     assert result["score"] == 40
     assert result["created"] is True
-    assert result["coinsEarned"] == 0
-    assert result["balance"] is None
+    assert result["coinsEarned"] == 5
+    assert result["balance"] == 35
     added = session.add.call_args[0][0]
     assert added.duration_ms == 7_200_000
     assert added.score == 40
@@ -120,6 +121,7 @@ async def test_submit_play_idempotent_replay() -> None:
     with (
         patch("app.modules.games.service.game_stats", AsyncMock(return_value={"playsToday": 3, "averageScore": 20.0, "percentile": 80.0})),
         patch("app.modules.games.service._prompt", return_value=False),
+        patch("app.modules.games.service.lookup_game_reward", AsyncMock(return_value={"coinsEarned": 5, "balance": 35})),
     ):
         result = await submit_play(session, _actor(), "frenzy_tap", 99, 5000, "same-key")
 
@@ -141,6 +143,7 @@ async def test_submit_play_integrity_error_replays_existing() -> None:
     with (
         patch("app.modules.games.service.game_stats", AsyncMock(return_value={"playsToday": 1, "averageScore": 17.0, "percentile": 50.0})),
         patch("app.modules.games.service._prompt", return_value=False),
+        patch("app.modules.games.service.lookup_game_reward", AsyncMock(return_value={"coinsEarned": 5, "balance": 35})),
     ):
         result = await submit_play(session, _actor(), "lane_dash", 17, 1200, "race-key")
 

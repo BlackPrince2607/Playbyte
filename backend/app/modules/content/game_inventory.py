@@ -169,7 +169,7 @@ async def game_inventory_report(session: AsyncSession | None = None) -> dict[str
                 "verificationFailures": reasons,
                 "health": health,
                 "inventoryHealth": inventory_health(len(available_items), policy["min"]),
-                "needsReplenishment": len(available_items) < policy["min"],
+                "needsReplenishment": len(available_items) < policy["target"],
                 "generationMode": generation_mode(pack_id),
                 "answers": [str(item.get("answer") or "") for item in available_items],
                 "ids": [str(item["id"]) for item in available_items],

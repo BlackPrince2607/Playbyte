@@ -35,8 +35,6 @@ def validate_production_settings(settings: Settings) -> list[str]:
     errors: list[str] = []
     if settings.admin_api_key == DEFAULT_ADMIN_KEY or len(settings.admin_api_key) < 32:
         errors.append("ADMIN_API_KEY must be a strong secret (32+ chars) in production.")
-    if settings.guest_token_secret == DEFAULT_GUEST_SECRET or len(settings.guest_token_secret) < 32:
-        errors.append("GUEST_TOKEN_SECRET must be a strong secret (32+ chars) in production.")
     if not settings.supabase_url:
         errors.append("SUPABASE_URL is required in production (JWKS JWT verification).")
     if not settings.supabase_service_role_key:

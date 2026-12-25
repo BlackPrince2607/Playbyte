@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.common.auth import Actor, get_actor
+from app.common.auth import Actor, require_user
 from app.common.errors import AppError
 from app.common.security import rate_limiter
 from app.config import get_settings
@@ -55,7 +55,7 @@ def _limit_social(actor: Actor, bucket: str, limit: int) -> None:
 async def get_moment(
     moment_id: UUID,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
     lang: str | None = Query(default=None, max_length=16),
 ) -> dict:
     await assert_moment_available(session, moment_id)
@@ -83,7 +83,7 @@ async def get_moment(
 async def get_result(
     moment_id: UUID,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_moment_available(session, moment_id)
     snap = await session.get(CrowdSnapshot, moment_id)
@@ -105,7 +105,7 @@ async def get_result(
 async def get_friends(
     moment_id: UUID,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_moment_available(session, moment_id)
     if not actor.user_id:
@@ -119,7 +119,7 @@ async def post_response(
     body: ResponseIn,
     request: Request,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     x_local_date: str | None = Header(default=None, alias="X-Local-Date"),
 ) -> dict:
@@ -146,7 +146,7 @@ async def post_response(
 async def post_share_card(
     moment_id: UUID,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_moment_available(session, moment_id)
     return await moment_share_card(session, actor, moment_id)
@@ -156,7 +156,7 @@ async def post_share_card(
 async def put_like(
     moment_id: UUID,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_moment_available(session, moment_id)
     _limit_social(actor, "like", get_settings().rate_limit_social_per_minute)
@@ -167,7 +167,7 @@ async def put_like(
 async def delete_like(
     moment_id: UUID,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_moment_available(session, moment_id)
     _limit_social(actor, "like", get_settings().rate_limit_social_per_minute)
@@ -179,7 +179,7 @@ async def post_share(
     moment_id: UUID,
     body: ShareIn | None = None,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_moment_available(session, moment_id)
     _limit_social(actor, "share", get_settings().rate_limit_social_per_minute)
@@ -192,7 +192,7 @@ async def get_comments(
     cursor: str | None = Query(default=None, max_length=120),
     limit: int = Query(default=20, ge=1, le=50),
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_moment_available(session, moment_id)
     return await list_comments(session, actor, moment_id, cursor=cursor, limit=limit)
@@ -203,7 +203,7 @@ async def post_comment(
     moment_id: UUID,
     body: CommentIn,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_moment_available(session, moment_id)
     _limit_social(actor, "comment", get_settings().rate_limit_comments_per_minute)
@@ -215,7 +215,7 @@ async def remove_comment(
     moment_id: UUID,
     comment_id: UUID,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     await assert_moment_available(session, moment_id)
     return await delete_comment(session, actor, moment_id, comment_id)

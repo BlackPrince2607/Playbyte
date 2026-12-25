@@ -12,18 +12,17 @@ from app.api.v1 import (
     feed,
     friends,
     games,
-    guest,
     leaderboards,
     matches,
     matchmaking,
     me,
     moments,
     reports,
+    runtime_config,
 )
 
 api_router = APIRouter(prefix="/v1")
 api_router.include_router(app_config.router)
-api_router.include_router(guest.router)
 api_router.include_router(feed.router)
 api_router.include_router(moments.router)
 api_router.include_router(games.router)
@@ -36,6 +35,7 @@ api_router.include_router(leaderboards.router)
 api_router.include_router(reports.router)
 api_router.include_router(admin.router)
 api_router.include_router(admin_cms.router)
+api_router.include_router(runtime_config.router)
 api_router.include_router(catalog.router)
 api_router.include_router(content.router)
 api_router.include_router(events.router)

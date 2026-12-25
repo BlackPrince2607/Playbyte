@@ -810,6 +810,32 @@ async def get_content_inventory(
     return await inventory_report(session)
 
 
+@router.get("/content/generation-categories")
+async def get_generation_categories(
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    """Internal generation catalogue. Public DISABLED_CATEGORIES do not hide these rows."""
+    from app.modules.content.demand import CATEGORIES
+    from app.modules.feed.availability import disabled_category_slugs
+
+    hidden = disabled_category_slugs()
+    rows = await session.scalars(
+        select(Category).where(Category.active.is_(True), Category.slug.in_(CATEGORIES)).order_by(Category.sort_order)
+    )
+    return {
+        "categories": [
+            {
+                "id": str(row.id),
+                "slug": row.slug,
+                "name": row.name,
+                "publiclyHidden": row.slug in hidden,
+            }
+            for row in rows
+        ]
+    }
+
+
 @router.get("/content/game-inventory")
 async def get_game_inventory(
     session: AsyncSession = Depends(get_session),

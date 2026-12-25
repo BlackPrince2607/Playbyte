@@ -108,6 +108,11 @@ async def _feed(moments, *, user_id=None, guest_id=None, interests=None, slugs=N
         patch("app.modules.feed.service.game_engagement_for", AsyncMock(return_value={})),
         patch("app.modules.feed.service.concept_history", AsyncMock(return_value=[])),
         patch("app.modules.feed.service.exposed_moments", AsyncMock(return_value=[])),
+        patch("app.modules.feed.service.actor_guest_ids", AsyncMock(return_value=[])),
+        patch("app.modules.feed.service.view_last_seen", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.answered_times", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.recently_seen_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.category_activity_scores", AsyncMock(return_value={})),
     ):
         page = await build_feed(
             session,
@@ -120,7 +125,7 @@ async def _feed(moments, *, user_id=None, guest_id=None, interests=None, slugs=N
 
 
 @pytest.mark.asyncio
-async def test_guest_and_signed_in_feeds_hide_disabled_categories() -> None:
+async def test_signed_in_feeds_hide_disabled_categories() -> None:
     cricket_id = uuid4()
     maths_id = uuid4()
     puzzle_id = uuid4()
@@ -141,16 +146,15 @@ async def test_guest_and_signed_in_feeds_hide_disabled_categories() -> None:
             variation="rush", sort_order=3, status="enabled",
         ),
     ]
-    for user_id, guest_id in ((None, uuid4()), (uuid4(), None)):
-        page = await _feed([cricket, maths, puzzle], user_id=user_id, guest_id=guest_id, games=games)
-        moment_ids = {item["id"] for item in page["items"] if item["type"] == "moment"}
-        game_keys = {item["key"] for item in page["items"] if item["type"] == "mini_game"}
-        assert str(cricket.id) in moment_ids
-        assert str(maths.id) not in moment_ids
-        assert str(puzzle.id) not in moment_ids
-        assert "math_rush" not in game_keys
-        assert "guess_cricket" in game_keys
-        assert "tap_rush" in game_keys
+    page = await _feed([cricket, maths, puzzle], user_id=uuid4(), guest_id=None, games=games)
+    moment_ids = {item["id"] for item in page["items"] if item["type"] == "moment"}
+    game_keys = {item["key"] for item in page["items"] if item["type"] == "mini_game"}
+    assert str(cricket.id) in moment_ids
+    assert str(maths.id) not in moment_ids
+    assert str(puzzle.id) not in moment_ids
+    assert "math_rush" not in game_keys
+    assert "guess_cricket" in game_keys
+    assert "tap_rush" in game_keys
 
 
 @pytest.mark.asyncio

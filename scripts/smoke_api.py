@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import uuid
 
@@ -30,11 +31,18 @@ def main() -> int:
     )
 
     g = c.post(f"{BASE}/v1/guest/sessions", json={})
-    token = g.json().get("token") if g.is_success else None
-    check("POST /v1/guest/sessions", bool(token), g.text[:200])
+    check("POST /v1/guest/sessions removed", g.status_code == 404, g.text[:200])
+
+    token = os.environ.get("MAJA_SMOKE_TOKEN", "").strip()
     if not token:
-        _print_summary(results)
-        return 1
+        check("MAJA_SMOKE_TOKEN", False, "Google sign-in token required for authenticated smoke checks")
+        unauth = c.get(f"{BASE}/v1/feed")
+        check("GET /v1/feed without auth -> 401", unauth.status_code == 401, str(unauth.status_code))
+        bad = c.get(f"{BASE}/v1/feed", headers={"Authorization": "Bearer gst_invalid"})
+        check("GET /v1/feed guest token -> 401", bad.status_code == 401, str(bad.status_code))
+        cats = c.get(f"{BASE}/v1/categories")
+        check("GET /v1/categories", cats.is_success, cats.text[:120])
+        return _print_summary(results)
 
     auth = {"Authorization": f"Bearer {token}"}
 

@@ -39,7 +39,9 @@ OPEN_MATCH = ("ready", "playing")
 
 
 def require_enabled() -> None:
-    if not get_settings().online_matchmaking_enabled:
+    from app.modules.runtime_config.store import current_config
+
+    if not get_settings().online_matchmaking_enabled or not current_config()["flags"]["matchmakingEnabled"]:
         raise AppError("disabled", "Online matchmaking is not available.", 404)
 
 

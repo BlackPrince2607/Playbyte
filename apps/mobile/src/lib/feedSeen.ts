@@ -39,7 +39,7 @@ export function rememberSeenMoment(ownerId: string, momentId: string): Promise<v
   return write;
 }
 
-/** Drop cards this viewer already saw, skipped, or answered. */
+/** Drop answered cards. Seen or skipped cards stay only when the server marks them as replay. */
 export function withoutRepeatedMoments(
   items: FeedItem[],
   seenIds: ReadonlySet<string>,
@@ -47,7 +47,9 @@ export function withoutRepeatedMoments(
 ): FeedItem[] {
   return items.filter((item) => {
     if (item.type !== "moment") return true;
-    if (seenIds.has(item.id) || answers[item.id] || isConsumedMoment(item)) return false;
+    if (answers[item.id] || item.myOptionId || item.feedTier === "played") return false;
+    if (item.feedTier === "seen") return true;
+    if (seenIds.has(item.id) || isConsumedMoment(item)) return false;
     return true;
   });
 }

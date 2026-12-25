@@ -45,7 +45,7 @@ describe("universal feed eligibility", () => {
     assert.equal(feedGenre(legend), "trivia");
     assert.equal(feedDeliveryFormat(legend), "mini_game");
     assert.equal(isFeedItemEligible(legend), false);
-    assert.deepEqual(ids(next), ["fact_fake_mythology", "fresh"]);
+    assert.deepEqual(ids(next), ["fresh", "fact_fake_mythology"]);
   });
 
   it("keeps poll ordering unchanged", () => {
@@ -54,7 +54,7 @@ describe("universal feed eligibility", () => {
       poll("skipped", { feedTier: "seen" }),
       poll("fresh", { feedTier: "fresh" }),
     ]);
-    assert.deepEqual(ids(next), ["fresh"]);
+    assert.deepEqual(ids(next), ["fresh", "skipped"]);
   });
 
   it("uses stable identity for different delivery formats", () => {
@@ -72,6 +72,6 @@ describe("universal feed eligibility", () => {
 
   it("removes duplicate mini-game cards inside one page", () => {
     const next = prioritizeUnansweredFeed([game("guess_mythology"), trivia("a"), game("guess_mythology")]);
-    assert.deepEqual(ids(next), ["guess_mythology", "a"]);
+    assert.deepEqual(ids(next), ["a", "guess_mythology"]);
   });
 });

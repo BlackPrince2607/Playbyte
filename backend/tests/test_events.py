@@ -47,7 +47,7 @@ def client():
     session = AsyncMock()
     session.execute = AsyncMock(return_value=_inserted(2))
     session.scalars = AsyncMock(return_value=[])
-    actor = Actor(kind="guest", guest_id=uuid4())
+    actor = Actor(kind="user", user_id=uuid4())
     app.dependency_overrides[get_session] = lambda: session
     app.dependency_overrides[get_actor] = lambda: actor
     try:
@@ -65,11 +65,11 @@ def test_post_events_stores_rows(client) -> None:
 
 
 def test_event_rows_map_client_fields() -> None:
-    actor = Actor(kind="guest", guest_id=uuid4())
+    actor = Actor(kind="user", user_id=uuid4())
     now = datetime.now(UTC)
     rows = event_rows([_event(eventId="evt-00000001"), _event(type="GAME_COMPLETED", props={"score": 40})], actor, "1.2.0", now)
     assert rows[1]["type"] == "GAME_COMPLETED" and rows[1]["props"] == {"score": 40} and rows[1]["app_version"] == "1.2.0"
-    assert rows[0]["client_ts"] is not None and rows[0]["guest_session_id"] == actor.guest_id
+    assert rows[0]["client_ts"] is not None and rows[0]["user_id"] == actor.user_id
     assert rows[0]["client_event_id"] == "evt-00000001"
     assert rows[1]["client_event_id"] is None  # older clients send no id
 

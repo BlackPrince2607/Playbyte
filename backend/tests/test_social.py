@@ -52,7 +52,7 @@ async def test_engagement_for_merges_counts_and_viewer_like() -> None:
     session = AsyncMock()
     session.execute = AsyncMock(side_effect=[_rows([(a, 3)]), _rows([(b, 1)]), _rows([(a, 2)])])
     session.scalars = AsyncMock(return_value=[a])
-    out = await engagement_for(session, [a, b], user_id=None, guest_id=uuid4())
+    out = await engagement_for(session, [a, b], user_id=uuid4(), guest_id=None)
     assert out[a] == {"likes": 3, "shares": 0, "comments": 2, "likedByMe": True}
     assert out[b] == {"likes": 0, "shares": 1, "comments": 0, "likedByMe": False}
 
@@ -69,7 +69,7 @@ async def test_like_requires_open_moment() -> None:
     session = AsyncMock()
     session.get = AsyncMock(return_value=SimpleNamespace(status="draft"))
     with pytest.raises(AppError) as exc:
-        await set_like(session, Actor(kind="guest", guest_id=uuid4()), uuid4(), liked=True)
+        await set_like(session, Actor(kind="user", user_id=uuid4()), uuid4(), liked=True)
     assert exc.value.status_code == 404
 
 
@@ -89,14 +89,14 @@ async def test_repeat_share_is_not_double_counted() -> None:
     session = AsyncMock()
     session.get = AsyncMock(return_value=SimpleNamespace(status="live"))
     session.scalar = AsyncMock(side_effect=[None, 7])  # insert hit the unique index, then count
-    out = await record_share(session, Actor(kind="guest", guest_id=uuid4()), uuid4(), "system")
+    out = await record_share(session, Actor(kind="user", user_id=uuid4()), uuid4(), "system")
     assert out == {"created": False, "shares": 7}
 
 
 @pytest.mark.asyncio
 async def test_guests_cannot_comment() -> None:
     with pytest.raises(AppError) as exc:
-        await add_comment(AsyncMock(), Actor(kind="guest", guest_id=uuid4()), uuid4(), "hi")
+        await add_comment(AsyncMock(), Actor(kind="user", user_id=None, guest_id=uuid4()), uuid4(), "hi")
     assert exc.value.code == "user_required"
 
 
@@ -143,7 +143,7 @@ async def test_game_engagement_merges_counts_and_viewer_like() -> None:
     session = AsyncMock()
     session.execute = AsyncMock(side_effect=[_rows([("spot", 3)]), _rows([("maze", 1)]), _rows([("spot", 2)])])
     session.scalars = AsyncMock(return_value=["spot"])
-    out = await game_engagement_for(session, ["spot", "maze"], user_id=None, guest_id=uuid4())
+    out = await game_engagement_for(session, ["spot", "maze"], user_id=uuid4(), guest_id=None)
     assert out["spot"] == {"likes": 3, "shares": 0, "comments": 2, "likedByMe": True}
     assert out["maze"] == {"likes": 0, "shares": 1, "comments": 0, "likedByMe": False}
 
@@ -153,5 +153,5 @@ async def test_game_like_requires_enabled_game() -> None:
     session = AsyncMock()
     session.get = AsyncMock(return_value=SimpleNamespace(status="disabled"))
     with pytest.raises(AppError) as exc:
-        await set_game_like(session, Actor(kind="guest", guest_id=uuid4()), "spot", liked=True)
+        await set_game_like(session, Actor(kind="user", user_id=uuid4()), "spot", liked=True)
     assert exc.value.status_code == 404

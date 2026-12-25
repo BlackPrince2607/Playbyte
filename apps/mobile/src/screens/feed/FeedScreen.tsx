@@ -15,7 +15,8 @@ import { getDailyFeaturedGame, markDailyFeaturedPlayed } from "../../lib/dailyFe
 import { prefetchGame } from "../../game/platform/prefetchGame";
 import type { CompletedPlay } from "../../game/session/types";
 import { FEED_SETTLE_MS, feedContentTop, feedPageHeight, feedPageOffset, feedPlayInputEnabled } from "../../lib/feedLayout";
-import { FEED_PREFETCH_AHEAD, feedKeys } from "../../lib/feedPages";
+import { feedKeys } from "../../lib/feedPages";
+import { feedPrefetchAhead } from "../../lib/runtimeSettings";
 import { prefetchMomentImages } from "../../lib/prefetchMomentImages";
 import { isSwipeHintPending, markSwipeHintSeen } from "../../lib/storage";
 import { colors, feedSpec, spacing } from "../../theme/colors";
@@ -274,12 +275,12 @@ export function FeedScreen({
         }
       }
     }
-    if (index >= nearEnd.current.count - 1 - FEED_PREFETCH_AHEAD) void nearEnd.current.loadMore(index);
+    if (index >= nearEnd.current.count - 1 - feedPrefetchAhead()) void nearEnd.current.loadMore(index);
   }).current;
 
   /** Dragging against the last cards retries a page fetch that gave up, since no new page comes into view. */
   const onScrollEndDrag = useCallback(() => {
-    if (shownIndex.current >= nearEnd.current.count - 1 - FEED_PREFETCH_AHEAD) {
+    if (shownIndex.current >= nearEnd.current.count - 1 - feedPrefetchAhead()) {
       void nearEnd.current.loadMore(shownIndex.current);
     }
     markFeedSettledSoon();
@@ -430,7 +431,7 @@ export function FeedScreen({
           onMomentumScrollBegin={onMomentumScrollBegin}
           onMomentumScrollEnd={onMomentumScrollEnd}
           onEndReached={() => void loadMoreFeed()}
-          onEndReachedThreshold={FEED_PREFETCH_AHEAD}
+          onEndReachedThreshold={feedPrefetchAhead()}
           refreshControl={
             <RefreshControl
               refreshing={pulling}

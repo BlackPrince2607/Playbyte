@@ -82,7 +82,7 @@ async def test_build_feed_game_slots_span_distinct_engines() -> None:
         patch("app.modules.feed.service.engagement_for", AsyncMock(return_value={})),
         patch("app.modules.feed.service.game_engagement_for", AsyncMock(return_value={})),
     ):
-        items = (await build_feed(session, user_id=None, guest_id=uuid4(), limit=20, rng=random.Random(3)))["items"]
+        items = (await build_feed(session, user_id=uuid4(), guest_id=None, limit=20, rng=random.Random(3)))["items"]
     games = [i for i in items if i["type"] == "mini_game"]
     assert len(items) == 20
     # Poll-only pool → cycle skips trivia slots → game, poll, game, poll…
@@ -333,6 +333,11 @@ def no_stored_exposure_history():
     with (
         patch("app.modules.feed.service.exposed_moments", AsyncMock(return_value=[])),
         patch("app.modules.feed.service.concept_history", AsyncMock(return_value=[])),
+        patch("app.modules.feed.service.actor_guest_ids", AsyncMock(return_value=[])),
+        patch("app.modules.feed.service.view_last_seen", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.answered_times", AsyncMock(return_value={})),
+        patch("app.modules.feed.service.recently_seen_ids", AsyncMock(return_value=set())),
+        patch("app.modules.feed.service.category_activity_scores", AsyncMock(return_value={})),
     ):
         yield
 
@@ -541,10 +546,15 @@ async def test_build_feed_unseen_then_seen_unplayed_then_played() -> None:
     answered = {moments[2].id}
     page = await feed_page(moments, answered, 1, user_id=uuid4(), seen=seen)
     ids = [i["id"] for i in page["items"] if i["type"] == "moment"]
-    unseen = {str(m.id) for m in moments if m.id not in seen and m.id not in answered}
-    assert set(ids) == unseen
+    unseen = [str(m.id) for m in moments if m.id not in seen and m.id not in answered]
+    replay = {str(moments[0].id), str(moments[1].id)}
+    assert set(ids[: len(unseen)]) == set(unseen)
+    assert set(ids[len(unseen) :]) == replay
+    assert str(moments[2].id) not in ids
+    assert page["caughtUp"] is True
     tiers = {i["id"]: i.get("feedTier") for i in page["items"] if i["type"] == "moment"}
     assert tiers[str(moments[3].id)] == "fresh"
+    assert tiers[str(moments[0].id)] == "seen"
 
 
 @pytest.mark.asyncio
@@ -562,8 +572,9 @@ async def test_build_feed_keeps_skipped_live_cards_ahead_of_older_unseen() -> No
     page = await feed_page(moments, set(), 1, user_id=uuid4(), seen=seen)
     ids = [i["id"] for i in page["items"] if i["type"] == "moment"]
     assert ids[0] == str(moments[0].id)
-    assert str(moments[1].id) not in ids
-    assert {str(moments[2].id), str(moments[3].id)} <= set(ids)
+    assert {str(moments[2].id), str(moments[3].id)} <= set(ids[:3])
+    assert ids[-1] == str(moments[1].id)
+    assert page["items"][[i["id"] for i in page["items"]].index(str(moments[1].id))]["feedTier"] == "seen"
 
 
 @pytest.mark.asyncio
@@ -660,8 +671,9 @@ async def test_build_feed_marks_caught_up_after_this_users_new_moments() -> None
     assert sorted(moment_ids_of(page)) == sorted(str(m.id) for m in moments)
     assert page["caughtUp"] is True
     seen = await feed_page(moments, set(), 1, games=catalog_games()[:4], limit=10, seen={m.id for m in moments})
-    assert moment_ids_of(seen) == []
+    assert sorted(moment_ids_of(seen)) == sorted(str(m.id) for m in moments)
     assert seen["caughtUp"] is True
+    assert all(item.get("feedTier") == "seen" for item in seen["items"] if item["type"] == "moment")
     more = [moment(i) for i in range(24)]
     first = await feed_page(more, set(), 1, games=catalog_games()[:3], limit=8)
     assert first["caughtUp"] is False

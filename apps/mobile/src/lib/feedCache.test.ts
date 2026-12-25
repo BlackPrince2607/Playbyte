@@ -46,11 +46,16 @@ describe("feed cache freshness", () => {
     assert.equal(isUsableFeedCard({ ...poll, scoringMode: "correct_option" }), false);
   });
 
-  it("drops played and seen cards from a cached snapshot", () => {
+  it("drops played cards from a cached snapshot and keeps skipped cards", () => {
     const seen = { ...poll, id: "seen", feedTier: "seen" };
     const played = { ...poll, id: "played", myOptionId: "a", feedTier: "played" };
     const parsed = parseFeedSnapshot({ ...snapshot, items: [seen, played, poll], caughtUp: true }, "player-a", "en", now);
-    assert.deepEqual(parsed?.items, [poll]);
+    assert.deepEqual(parsed?.items, [seen, poll]);
     assert.equal(parsed?.caughtUp, true);
+  });
+
+  it("does not resurface the same cached card twice", () => {
+    const parsed = parseFeedSnapshot({ ...snapshot, items: [poll, { ...poll }] }, "player-a", "en", now);
+    assert.deepEqual(parsed?.items, [poll]);
   });
 });

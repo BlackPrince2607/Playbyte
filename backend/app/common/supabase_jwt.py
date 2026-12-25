@@ -177,7 +177,8 @@ def decode_supabase_subject(settings: Settings, token: str) -> str:
 
     from app.common.security import hash_token
 
-    return f"dev:{hash_token(token, settings.guest_token_secret)[:24]}"
+    salt = settings.supabase_jwt_secret or settings.admin_api_key or "maja-dev-auth"
+    return f"dev:{hash_token(token, salt)[:24]}"
 
 
 def clear_jwks_cache() -> None:

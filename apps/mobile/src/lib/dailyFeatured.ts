@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { FeedGame } from "../api";
 import { localDateString } from "./dailyStreak";
 import { canLaunchGame, listCatalogKeys, resolveFeedGame } from "./gameCatalog";
+import { dailyFeaturedEnabled } from "./runtimeSettings";
 
 const PLAYED_KEY = "maja_daily_featured_played";
 
@@ -12,15 +13,14 @@ function dayHash(day: string): number {
   return h;
 }
 
-/** Flip to `true` to bring back the feed “Today’s challenge” banner. */
-const DAILY_FEATURED_ENABLED = false;
+/** Default remains off until /v1/app-config enables flags.dailyFeaturedEnabled. */
 
 /**
  * Today's featured mini-game from the catalog (deterministic by local calendar day).
  * Falls back to null when the catalog is empty / unreachable, or already played today.
  */
 export async function getDailyFeaturedGame(now = new Date()): Promise<FeedGame | null> {
-  if (!DAILY_FEATURED_ENABLED) return null;
+  if (!dailyFeaturedEnabled()) return null;
   const day = localDateString(now);
   if (await hasPlayedDailyFeatured(day)) return null;
   const keys = await listCatalogKeys();

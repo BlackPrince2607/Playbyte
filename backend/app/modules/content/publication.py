@@ -107,12 +107,26 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
         )
         raise AppError("topic_inactive", "Expired or invalidated topics cannot create new cards.", 422)
 
-    from app.modules.content.demand import QUIZ_ONLY
+    from app.modules.runtime_config.store import current_config
+
+    publishing = current_config()["publishing"]
+    generation = current_config()["generation"]
+    language = (body.contentLang or "en").lower()
+    if language not in generation["languages"]:
+        raise AppError("language_disabled", "This language is not enabled for publishing.", 422)
+    if category and category not in generation["categories"]:
+        raise AppError("category_disabled", "This category is not enabled for publishing.", 422)
 
     tags = set(body.tags or [])
     is_quiz = body.scoringMode == "correct_option" or bool(tags & {"quiz", "trivia"})
-    if category in QUIZ_ONLY and not is_quiz:
+    if is_quiz and not publishing["allowTrivia"]:
+        raise AppError("trivia_disabled", "Trivia publishing is disabled.", 422)
+    if not is_quiz and not publishing["allowPolls"]:
+        raise AppError("polls_disabled", "Poll publishing is disabled.", 422)
+    if category in set(publishing["quizOnlyCategories"]) and not is_quiz:
         raise AppError("quiz_only", "This category accepts quiz content only.", 422)
+    if is_quiz and publishing["requireFourTriviaOptions"] and len(options) != 4:
+        raise AppError("trivia_options", "Trivia cards require exactly four options.", 422)
 
     minimum = policy.min_quality if policy else 0.5
     reason = None

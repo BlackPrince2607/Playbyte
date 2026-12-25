@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.auth import Actor, get_actor
+from app.common.auth import Actor, require_user
 from app.infrastructure.postgres.db import get_session
 from app.infrastructure.postgres.models import Report
 
@@ -19,7 +19,7 @@ class ReportIn(BaseModel):
 async def create_report(
     body: ReportIn,
     session: AsyncSession = Depends(get_session),
-    actor: Actor = Depends(get_actor),
+    actor: Actor = Depends(require_user),
 ) -> dict:
     row = Report(
         reporter_user_id=actor.user_id,

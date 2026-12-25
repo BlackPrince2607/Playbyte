@@ -36,8 +36,6 @@ _LAZY_POLL = re.compile(
     r"(?i)^\s*("
     r"who\s+is\s+your\s+favou?rite\b|"
     r"who'?s\s+your\s+favou?rite\b|"
-    r"which\s+(?:\w+\s+){0,4}do\s+you\s+(?:prefer|like|love)\b|"
-    r"do\s+you\s+like\s+.+\??\s*$|"
     r"what\s+is\s+your\s+favou?rite\b|"
     r"chai\s+or\s+coffee\s*\??\s*$|"
     r"sweet\s+or\s+spicy\s*\??\s*$|"
@@ -45,6 +43,12 @@ _LAZY_POLL = re.compile(
     r"(?:theatre|theater)\s+or\s+ott\s*\??\s*$|"
     r"which\s+story\s+are\s+you\s+following\s*\??"
     r")"
+)
+_GENERIC_PREFERENCE = re.compile(
+    r"(?i)^\s*(?:"
+    r"which\s+(?:\w+\s+){0,3}do\s+you\s+(?:prefer|like|love)|"
+    r"do\s+you\s+like\s+\w+(?:\s+\w+){0,2}"
+    r")\s*\??\s*$"
 )
 _LAZY_POLL_HI = re.compile(
     r"(आपका\s+(?:पसंदीदा|favourite)|क्या\s+आपको\s+.+\s+पसंद\s+है|चाय\s+या\s+कॉफ़ी|आज\s+कौन\s+सी\s+खबर\s+फॉलो)"
@@ -156,20 +160,9 @@ class Candidate:
 
 
 def configured_weights() -> QualityWeights:
-    raw = os.environ.get("CONTENT_QUALITY_WEIGHTS", "").strip()
-    weights = dict(DEFAULT_WEIGHTS)
-    if raw:
-        try:
-            parsed = json.loads(raw)
-        except json.JSONDecodeError:
-            parsed = {}
-        if isinstance(parsed, dict):
-            for key in weights:
-                if key in parsed:
-                    try:
-                        weights[key] = max(0.0, float(parsed[key]))
-                    except (TypeError, ValueError):
-                        pass
+    from app.modules.runtime_config.store import current_config
+
+    weights = dict(current_config()["quality"]["weights"])
     total = sum(weights.values())
     if total <= 0:
         weights = dict(DEFAULT_WEIGHTS)
@@ -178,14 +171,11 @@ def configured_weights() -> QualityWeights:
 
 
 def configured_thresholds() -> QualityThresholds:
-    def read(name: str, default: float) -> float:
-        try:
-            return float(os.environ.get(name, default))
-        except (TypeError, ValueError):
-            return default
+    from app.modules.runtime_config.store import current_config
 
-    approve = read("CONTENT_QUALITY_APPROVE_THRESHOLD", DEFAULT_APPROVE)
-    review = read("CONTENT_QUALITY_REVIEW_THRESHOLD", DEFAULT_REVIEW)
+    quality = current_config()["quality"]
+    approve = float(quality["approveThreshold"])
+    review = float(quality["reviewThreshold"])
     if review > approve:
         review = approve
     return QualityThresholds(approve=approve, review=review)
@@ -528,7 +518,7 @@ def evaluate_candidate(
         relevance_notes.append("This category accepts quiz content only.")
 
     if opinion:
-        if _LAZY_POLL.search(prompt) or _LAZY_POLL_HI.search(prompt):
+        if _LAZY_POLL.search(prompt) or _LAZY_POLL_HI.search(prompt) or _GENERIC_PREFERENCE.search(prompt):
             reasons.append("meaningless-poll")
             engagement -= 45
             engagement_notes.append("The poll is a generic preference question.")
