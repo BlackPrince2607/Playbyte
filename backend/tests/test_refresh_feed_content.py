@@ -732,6 +732,22 @@ def test_targeted_dispatch_claims_only_allowlisted_pools(
     assert ("cricket", "en") not in seen
 
 
+def test_targeted_dispatch_caps_large_allowlist_to_model_budget(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.jobs = []
+    pools = ",".join(f"{slug}:en" for slug in sorted(refresh.LIVE_CATEGORIES))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [str(SCRIPT), "--api-url", "https://local-test.invalid", "--pools", pools],
+    )
+    assert refresh.main() == 0
+    payload = api.payload("/generation-plan")
+    assert len(payload["pools"]) == 13
+    assert payload["maxCalls"] == 12
+
+
 def test_targeted_dispatch_rejects_unselected_planner_jobs(
     api: API, monkeypatch: pytest.MonkeyPatch
 ) -> None:
