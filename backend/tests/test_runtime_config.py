@@ -188,6 +188,21 @@ def test_runtime_inventory_targets_drive_planner_policy() -> None:
     reset_runtime_config_cache()
 
 
+def test_runtime_config_can_pause_one_category_language_pool() -> None:
+    cfg = validate_config({
+        "generation": {"disabledPools": ["word-puzzles:hi", "maths:en"]}
+    })
+    assert cfg["generation"]["disabledPools"] == ["maths:en", "word-puzzles:hi"]
+
+
+def test_runtime_config_rejects_unknown_disabled_generation_pool() -> None:
+    try:
+        validate_config({"generation": {"disabledPools": ["not-a-category:fr"]}})
+        raise AssertionError("expected RuntimeConfigError")
+    except RuntimeConfigError:
+        pass
+
+
 def test_schedule_cron_must_have_five_fields() -> None:
     cfg = default_config()
     cfg["generation"]["scheduleCron"] = "hourly"
