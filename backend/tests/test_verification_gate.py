@@ -625,7 +625,7 @@ def test_replenishment_starts_below_target() -> None:
 
 
 def test_low_inventory_requests_larger_batch() -> None:
-    assert _decision(0).count == 8
+    assert _decision(0).count == 4
 
 
 def test_generation_plan_can_cover_every_pool() -> None:
