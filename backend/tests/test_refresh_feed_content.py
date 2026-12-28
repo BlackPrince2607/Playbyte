@@ -959,6 +959,38 @@ def test_generation_retries_a_short_pool_with_a_changed_focus(monkeypatch: pytes
     assert "Retry 2" in str(calls[1].get("retryFocus") or "")
 
 
+def test_feed_generation_enforces_one_shared_model_call_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[dict[str, str]]] = []
+
+    def fake_call(messages):
+        calls.append(messages)
+        return {"candidates": []}
+
+    def exhaust_budget(slug, need, **kwargs):
+        call_model = kwargs["call_model"]
+        for _ in range(20):
+            call_model([])
+        return []
+
+    monkeypatch.setattr(agent, "call_openai", fake_call)
+    monkeypatch.setattr(agent, "agent_candidates", exhaust_budget)
+    errors: dict[tuple[str, str], str] = {}
+    rows = refresh.plan_agent_batch(
+        [],
+        per_category=1,
+        window_ends=datetime.now(UTC) + timedelta(hours=2),
+        window_hours=1,
+        jobs=[job(), job("hi")],
+        errors=errors,
+    )
+    assert rows == []
+    assert len(calls) == 12
+    assert errors[("indian-foods", "en")].startswith("RuntimeError: Refresh model-call budget exhausted")
+    assert errors[("indian-foods", "hi")].startswith("Model-call budget exhausted")
+
+
 def test_scheduled_refresh_stops_when_runtime_schedule_is_disabled(
     api: API, monkeypatch: pytest.MonkeyPatch
 ) -> None:
