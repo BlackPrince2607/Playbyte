@@ -27,7 +27,7 @@ from app.infrastructure.postgres.models import (
     UserInterest,
 )
 from app.infrastructure.storage.objects import get_object_storage
-from app.modules.runtime_config.difficulty import apply_runtime_game_config
+from app.modules.feed.availability import game_available, moment_available
 from app.modules.content.freshness import (
     ConceptIndex,
     ContentRecord,
@@ -44,7 +44,6 @@ from app.modules.feed.eligibility import (
     select_eligible_games,
 )
 from app.modules.feed.exposure import actor_guest_ids, concept_history, exposed_moments
-from app.modules.feed.availability import game_available, moment_available
 from app.modules.feed.game_interests import game_matches_interests
 from app.modules.feed.ranking import (
     FeedCursor,
@@ -55,6 +54,7 @@ from app.modules.feed.ranking import (
     weighted_score,
 )
 from app.modules.feed.word_puzzles import word_puzzle_allowed
+from app.modules.runtime_config.difficulty import apply_runtime_game_config
 from app.modules.social.service import EMPTY_ENGAGEMENT, engagement_for, game_engagement_for
 
 # Random score added per request: reshuffles moments within the same tier (interest match is +100,
