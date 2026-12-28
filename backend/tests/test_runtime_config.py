@@ -219,16 +219,34 @@ def test_generation_budget_and_schedule_defaults_match_feed_policy() -> None:
     assert cfg["generation"]["scheduleCron"] == "0 */4 * * *"
 
 
-def test_generation_budget_rejects_values_above_feed_policy() -> None:
-    for key, value in (("maxBatchPerCall", 5), ("maxModelCallsPerRun", 13)):
+def test_generation_budget_clamps_legacy_values_to_feed_policy() -> None:
+    cfg = default_config()
+    cfg["generation"]["maxBatchPerCall"] = 8
+    cfg["generation"]["maxModelCallsPerRun"] = 24
+    cfg["inventory"]["generationBatchSize"] = 10
+
+    validated = validate_config(cfg)
+
+    assert validated["generation"]["maxBatchPerCall"] == 4
+    assert validated["generation"]["maxModelCallsPerRun"] == 12
+    assert validated["inventory"]["generationBatchSize"] == 4
+
+
+def test_generation_budget_still_rejects_invalid_types_and_values_below_minimum() -> None:
+    for section, key, value in (
+        ("generation", "maxBatchPerCall", 0),
+        ("generation", "maxModelCallsPerRun", -1),
+        ("inventory", "generationBatchSize", 0),
+        ("generation", "maxBatchPerCall", True),
+        ("generation", "maxModelCallsPerRun", "12"),
+    ):
         cfg = default_config()
-        cfg["generation"][key] = value
+        cfg[section][key] = value
         try:
             validate_config(cfg)
-            raise AssertionError(f"expected RuntimeConfigError for {key}")
+            raise AssertionError(f"expected RuntimeConfigError for {section}.{key}")
         except RuntimeConfigError:
             pass
-
 
 def test_schedule_cron_must_have_five_fields() -> None:
     cfg = default_config()

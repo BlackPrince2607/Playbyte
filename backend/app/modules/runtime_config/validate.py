@@ -29,6 +29,15 @@ def _int(value: Any, label: str, *, minimum: int, maximum: int) -> int:
     return value
 
 
+def _capped_int(value: Any, label: str, *, minimum: int, maximum: int) -> int:
+    """Apply a hard safety cap while remaining compatible with older stored configs."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise RuntimeConfigError(f"{label} must be an integer")
+    if value < minimum:
+        raise RuntimeConfigError(f"{label} must be at least {minimum}")
+    return min(value, maximum)
+
+
 def _float(value: Any, label: str, *, minimum: float, maximum: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise RuntimeConfigError(f"{label} must be a number")
@@ -130,8 +139,8 @@ def validate_config(raw: dict[str, Any] | None) -> dict[str, Any]:
         gen["disabledPools"] = [
             f"{category}:{language}" for category, language in sorted(disabled or ())
         ]
-    gen["maxBatchPerCall"] = _int(gen.get("maxBatchPerCall"), "generation.maxBatchPerCall", minimum=1, maximum=4)
-    gen["maxModelCallsPerRun"] = _int(gen.get("maxModelCallsPerRun"), "generation.maxModelCallsPerRun", minimum=1, maximum=12)
+    gen["maxBatchPerCall"] = _capped_int(gen.get("maxBatchPerCall"), "generation.maxBatchPerCall", minimum=1, maximum=4)
+    gen["maxModelCallsPerRun"] = _capped_int(gen.get("maxModelCallsPerRun"), "generation.maxModelCallsPerRun", minimum=1, maximum=12)
     if not isinstance(gen.get("scheduleCron"), str) or not gen["scheduleCron"].strip():
         raise RuntimeConfigError("generation.scheduleCron must be a cron string")
     gen["scheduleCron"] = gen["scheduleCron"].strip()
@@ -171,7 +180,7 @@ def validate_config(raw: dict[str, Any] | None) -> dict[str, Any]:
     inventory["maxInventory"] = _int(inventory.get("maxInventory"), "inventory.maxInventory", minimum=1, maximum=200)
     if not inventory["minInventory"] <= inventory["targetInventory"] <= inventory["maxInventory"]:
         raise RuntimeConfigError("inventory requires min <= target <= max")
-    inventory["generationBatchSize"] = _int(inventory.get("generationBatchSize"), "inventory.generationBatchSize", minimum=1, maximum=4)
+    inventory["generationBatchSize"] = _capped_int(inventory.get("generationBatchSize"), "inventory.generationBatchSize", minimum=1, maximum=4)
     inventory["cooldownHours"] = _int(inventory.get("cooldownHours"), "inventory.cooldownHours", minimum=0, maximum=72)
 
     languages = cfg["languages"]
