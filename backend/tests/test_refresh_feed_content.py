@@ -51,6 +51,7 @@ class API:
         ]
         self.fail_live: str | None = None
         self.fail_finish = False
+        self.fail_finish_run: str | None = None
         self.fail_plan = False
         self.fail_retire = False
         self.fail_create_once = False
@@ -99,8 +100,8 @@ class API:
                 "config": {
                     "generation": {
                         "scheduleEnabled": False,
-                        "scheduleCron": "0 */2 * * *",
-                        "maxBatchPerCall": 8,
+                        "scheduleCron": "0 */4 * * *",
+                        "maxBatchPerCall": 4,
                     }
                 }
             }
@@ -130,7 +131,10 @@ class API:
             return {"jobs": jobs}
         if path.endswith("/finish"):
             assert body
-            if self.fail_finish and "/generation-runs/" in path:
+            if (
+                "/generation-runs/" in path
+                and (self.fail_finish or (self.fail_finish_run and self.fail_finish_run in path))
+            ):
                 raise RuntimeError("finish unavailable")
             return {"status": body["status"]}
         if method == "GET" and path.endswith("/content/game-inventory"):
@@ -206,6 +210,95 @@ def test_full_success_uses_claimed_job_id_and_retires_only_expired(api: API) -> 
     assert api.transitioned("expired") == ["closed", "retired"]
 
 
+def test_candidate_rejection_does_not_fail_a_fully_filled_pool(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from app.modules.content import quality
+
+    rejected_prompt = "A street vendor adds lemon to poha. What would you add next?"
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [
+        poll(EN), poll(rejected_prompt)
+    ])
+    original_evaluate = quality.evaluate_candidate
+
+    def evaluate_with_one_rejection(candidate):
+        if candidate.prompt == rejected_prompt:
+            return SimpleNamespace(
+                outcome="rejected",
+                overall_score=20,
+                rejection_reasons=["test-quality-rejection"],
+                to_dict=lambda: {"outcome": "rejected"},
+            )
+        return original_evaluate(candidate)
+
+    monkeypatch.setattr(quality, "evaluate_candidate", evaluate_with_one_rejection)
+
+    # The requested pool receives its full one-card target. A rejected extra
+    # candidate is recorded, but must not prevent safe retirement of expired cards.
+    assert refresh.main() == 0
+    assert len(api.created) == 1
+    assert api.payload("/job-en/finish")["status"] == "published"
+    assert api.transitioned("new-1") == ["ready", "live"]
+    assert api.transitioned("expired") == ["closed", "retired"]
+
+
+def test_candidate_rejections_do_not_fail_a_filled_generation_pool(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from app.modules.content import quality
+
+    rejected_prompt = "A street vendor adds lemon to poha. What would you add next?"
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [
+        poll(EN), poll(rejected_prompt)
+    ])
+    original_evaluate = quality.evaluate_candidate
+
+    def evaluate_with_one_rejection(candidate):
+        if candidate.prompt == rejected_prompt:
+            return SimpleNamespace(
+                outcome="rejected",
+                overall_score=20,
+                rejection_reasons=["test-quality-rejection"],
+                to_dict=lambda: {"outcome": "rejected"},
+            )
+        return original_evaluate(candidate)
+
+    monkeypatch.setattr(quality, "evaluate_candidate", evaluate_with_one_rejection)
+    assert refresh.main() == 0
+    assert api.payload("/job-en/finish")["status"] == "published"
+    assert api.transitioned("new-1") == ["ready", "live"]
+    assert api.transitioned("expired") == ["closed", "retired"]
+
+
+def test_failed_language_pool_does_not_block_healthy_pool_or_retire_its_feed(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.jobs = [job("en"), job("hi")]
+    api.history.append({
+        "id": "hindi-working", "status": "live", **poll("पुराने समोसे को कैसे परोसोगे?", lang="hi")
+    })
+
+    def generate(*args, errors=None, **kwargs):
+        if errors is not None:
+            errors[("indian-foods", "hi")] = "TimeoutError: Hindi model unavailable"
+        return [poll(EN)]
+
+    monkeypatch.setattr(refresh, "plan_agent_batch", generate)
+
+    # The workflow remains visibly partial (non-zero) for alerting, but the
+    # healthy English pool publishes and retires only its own expired content.
+    assert refresh.main() == 1
+    assert api.payload("/job-en/finish")["status"] == "published"
+    assert api.payload("/job-hi/finish")["status"] == "failed"
+    assert api.transitioned("new-1") == ["ready", "live"]
+    assert api.transitioned("expired") == ["closed", "retired"]
+    assert api.transitioned("hindi-working") == []
+
+
 def test_partial_transition_fails_job_and_keeps_prior_feed(api: API, monkeypatch: pytest.MonkeyPatch) -> None:
     api.jobs = [job(count=2)]
     api.fail_live = "new-2"
@@ -255,6 +348,31 @@ def test_generation_finish_failure_keeps_prior_feed(api: API) -> None:
     assert refresh.main() == 1
     assert api.payload("/request/finish")["status"] == "failed"
     assert api.transitioned("expired") == []
+
+
+def test_finish_ack_failure_preserves_only_that_pool(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.jobs = [job("en"), job("hi")]
+    api.fail_finish_run = "job-hi"
+    api.history.append({
+        "id": "hindi-working",
+        "status": "live",
+        **poll("पुराने समोसे को कैसे परोसोगे?", lang="hi"),
+    })
+    monkeypatch.setattr(
+        refresh,
+        "plan_agent_batch",
+        lambda *args, **kwargs: [
+            poll(EN),
+            poll("बारिश में समोसे के साथ कौन सी चटनी चुनोगे?", lang="hi"),
+        ],
+    )
+    assert refresh.main() == 1
+    assert api.payload("/job-en/finish")["status"] == "published"
+    assert api.transitioned("expired") == ["closed", "retired"]
+    assert api.transitioned("hindi-working") == []
+    assert api.transitioned("working") == []
 
 
 def test_game_upsert_runs_and_reports_partial_when_no_generation_jobs(
@@ -586,9 +704,9 @@ def test_targeted_dispatch_claims_only_allowlisted_pools(
     api: API, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     api.jobs = [
-        {"category": "maths", "language": "en", "count": 8, "runId": "job-maths"},
+        {"category": "maths", "language": "en", "count": 4, "runId": "job-maths"},
         {"category": "cricket", "language": "en", "count": 1, "runId": "job-cricket"},
-        {"category": "kpop", "language": "hi", "count": 7, "runId": "job-kpop"},
+        {"category": "kpop", "language": "hi", "count": 3, "runId": "job-kpop"},
     ]
     seen: list[tuple[str, str]] = []
 
@@ -612,6 +730,22 @@ def test_targeted_dispatch_claims_only_allowlisted_pools(
     assert seen == [("maths", "en"), ("kpop", "hi")]
     assert not any(path.endswith("/content/game-replenishment-plan") for _, path, _ in api.calls)
     assert ("cricket", "en") not in seen
+
+
+def test_targeted_dispatch_caps_large_allowlist_to_model_budget(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.jobs = []
+    pools = ",".join(f"{slug}:en" for slug in sorted(refresh.LIVE_CATEGORIES))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [str(SCRIPT), "--api-url", "https://local-test.invalid", "--pools", pools],
+    )
+    assert refresh.main() == 0
+    payload = api.payload("/generation-plan")
+    assert len(payload["pools"]) == 13
+    assert payload["maxCalls"] == 12
 
 
 def test_targeted_dispatch_rejects_unselected_planner_jobs(
@@ -822,6 +956,11 @@ def test_complete_pool_publishes_when_another_pool_is_short(
         "options": ["कुरकुरा रखो", "नरम रखो"],
     }
     api.jobs = [job(count=1), job("hi", count=1)]
+    api.history.append({
+        "id": "hindi-working",
+        "status": "live",
+        **poll("पुराने समोसे को कैसे परोसोगे?", lang="hi"),
+    })
     monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [poll(EN)])
     assert refresh.main() == 1
     assert api.transitioned("new-1") == ["ready", "live"]
@@ -829,7 +968,8 @@ def test_complete_pool_publishes_when_another_pool_is_short(
     assert api.payload("/job-hi/finish")["status"] == "failed"
     assert "retry=pending" in api.payload("/job-hi/finish")["notes"]
     assert api.transitioned("working") == []
-    assert api.transitioned("expired") == []
+    assert api.transitioned("expired") == ["closed", "retired"]
+    assert api.transitioned("hindi-working") == []
     assert hindi["contentLang"] == "hi"
 
 
@@ -862,6 +1002,38 @@ def test_generation_retries_a_short_pool_with_a_changed_focus(monkeypatch: pytes
     assert [row["prompt"] for row in rows] == [EN, second.prompt]
     assert len(calls) == 2
     assert "Retry 2" in str(calls[1].get("retryFocus") or "")
+
+
+def test_feed_generation_enforces_one_shared_model_call_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[dict[str, str]]] = []
+
+    def fake_call(messages):
+        calls.append(messages)
+        return {"candidates": []}
+
+    def exhaust_budget(slug, need, **kwargs):
+        call_model = kwargs["call_model"]
+        for _ in range(20):
+            call_model([])
+        return []
+
+    monkeypatch.setattr(agent, "call_openai", fake_call)
+    monkeypatch.setattr(agent, "agent_candidates", exhaust_budget)
+    errors: dict[tuple[str, str], str] = {}
+    rows = refresh.plan_agent_batch(
+        [],
+        per_category=1,
+        window_ends=datetime.now(UTC) + timedelta(hours=2),
+        window_hours=1,
+        jobs=[job(), job("hi")],
+        errors=errors,
+    )
+    assert rows == []
+    assert len(calls) == 12
+    assert errors[("indian-foods", "en")].startswith("RuntimeError: Refresh model-call budget exhausted")
+    assert errors[("indian-foods", "hi")].startswith("Model-call budget exhausted")
 
 
 def test_scheduled_refresh_stops_when_runtime_schedule_is_disabled(

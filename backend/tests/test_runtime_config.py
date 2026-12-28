@@ -1,6 +1,10 @@
 from app.modules.feed.availability import category_available, game_available
 from app.modules.runtime_config.defaults import default_config
-from app.modules.runtime_config.store import current_config, public_config, reset_runtime_config_cache
+from app.modules.runtime_config.store import (
+    current_config,
+    public_config,
+    reset_runtime_config_cache,
+)
 from app.modules.runtime_config.validate import RuntimeConfigError, validate_config
 
 
@@ -56,7 +60,12 @@ def test_game_disable_list_hides_a_single_game() -> None:
 def test_max_batch_per_call_caps_generation_count() -> None:
     from datetime import UTC, datetime
 
-    from app.modules.content.demand import DemandSignals, InventoryPolicy, InventorySnapshot, decide_generation
+    from app.modules.content.demand import (
+        DemandSignals,
+        InventoryPolicy,
+        InventorySnapshot,
+        decide_generation,
+    )
     from app.modules.runtime_config import store
 
     reset_runtime_config_cache()
@@ -186,6 +195,39 @@ def test_runtime_inventory_targets_drive_planner_policy() -> None:
     assert (policy.min_inventory, policy.target_inventory, policy.max_inventory) == (8, 16, 24)
     assert policy.category_priority == 1.5
     reset_runtime_config_cache()
+
+
+def test_runtime_config_can_pause_one_category_language_pool() -> None:
+    cfg = validate_config({
+        "generation": {"disabledPools": ["word-puzzles:hi", "maths:en"]}
+    })
+    assert cfg["generation"]["disabledPools"] == ["maths:en", "word-puzzles:hi"]
+
+
+def test_runtime_config_rejects_unknown_disabled_generation_pool() -> None:
+    try:
+        validate_config({"generation": {"disabledPools": ["not-a-category:fr"]}})
+        raise AssertionError("expected RuntimeConfigError")
+    except RuntimeConfigError:
+        pass
+
+
+def test_generation_budget_and_schedule_defaults_match_feed_policy() -> None:
+    cfg = default_config()
+    assert cfg["generation"]["maxBatchPerCall"] == 4
+    assert cfg["generation"]["maxModelCallsPerRun"] == 12
+    assert cfg["generation"]["scheduleCron"] == "0 */4 * * *"
+
+
+def test_generation_budget_rejects_values_above_feed_policy() -> None:
+    for key, value in (("maxBatchPerCall", 5), ("maxModelCallsPerRun", 13)):
+        cfg = default_config()
+        cfg["generation"][key] = value
+        try:
+            validate_config(cfg)
+            raise AssertionError(f"expected RuntimeConfigError for {key}")
+        except RuntimeConfigError:
+            pass
 
 
 def test_schedule_cron_must_have_five_fields() -> None:

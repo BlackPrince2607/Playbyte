@@ -134,8 +134,9 @@ def test_quiz_only_categories_stay_quiz_only() -> None:
 
 def test_generation_failure_does_not_retire_live_content() -> None:
     source = (ROOT / "scripts" / "refresh_feed_content.py").read_text(encoding="utf-8")
-    assert "if created:" in source
-    assert "Nothing published; keeping the" in source
+    assert "acknowledged_pools = {" in source
+    assert "key in acknowledged_pools" in source
+    assert "def finish_records(" in source
 
 
 def test_generation_limit_and_cooldown() -> None:
@@ -174,17 +175,19 @@ def test_concurrent_generation_is_skipped_while_a_job_is_running() -> None:
     assert "DROP TABLE" not in migration.upper()
 
 
-def test_refresh_runs_every_two_hours() -> None:
+def test_refresh_runs_every_four_hours() -> None:
     workflow = (ROOT / ".github" / "workflows" / "refresh-feed-content.yml").read_text(encoding="utf-8")
     active = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
-    assert "schedule:" not in active
-    assert 'cron: "0 */2 * * *"' not in active
+    assert "schedule:" in active
+    assert 'cron: "0 */4 * * *"' in active
+    assert "extra+=(--scheduled)" in active
     assert "workflow_dispatch:" in active
     assert "pools:" in active
     assert "ignore_cooldown:" in active
-    assert "sqlalchemy[asyncio]" in workflow
+    assert "uv sync --project backend" in workflow
+    assert "uv run --project backend python -u scripts/refresh_feed_content.py" in workflow
     refresh = (ROOT / "scripts" / "refresh_feed_content.py").read_text(encoding="utf-8")
-    assert 'plan_body: dict[str, Any] = {"maxCalls": min(limits)} if limits else {}' in refresh
+    assert 'plan_body: dict[str, Any] = {"maxCalls": min(min(limits), MAX_MODEL_CALLS_PER_RUN)} if limits else {}' in refresh
     assert "allowlistApplied" in refresh
 
 
@@ -201,14 +204,14 @@ def test_pool_allowlist_and_count_policy() -> None:
         raise AssertionError("unknown pool accepted")
     except ValueError:
         pass
-    validate_generation_count(available=0, count=8, policy=InventoryPolicy())
+    validate_generation_count(available=0, count=4, policy=InventoryPolicy())
     try:
-        validate_generation_count(available=0, count=9, policy=InventoryPolicy())
+        validate_generation_count(available=0, count=5, policy=InventoryPolicy())
         raise AssertionError("oversized batch accepted")
     except ValueError:
         pass
     try:
-        validate_generation_count(available=20, count=8, policy=InventoryPolicy())
+        validate_generation_count(available=20, count=5, policy=InventoryPolicy())
         raise AssertionError("count above max inventory accepted")
     except ValueError:
         pass

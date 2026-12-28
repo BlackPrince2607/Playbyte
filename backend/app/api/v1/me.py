@@ -1,6 +1,7 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Response as HttpResponse, UploadFile
+from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import Response as HttpResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,7 +28,12 @@ from app.modules.avatars.service import (
     store_avatar,
 )
 from app.modules.challenges.service import list_challenges, serialize_challenge
-from app.modules.feed.availability import category_available, category_row_available, moment_available, visible_interest_ids
+from app.modules.feed.availability import (
+    category_available,
+    category_row_available,
+    moment_available,
+    visible_interest_ids,
+)
 from app.modules.feed.stock import ensure_category_stock
 from app.modules.matchmaking import service as matchmaking
 from app.modules.privacy.service import export_download_url

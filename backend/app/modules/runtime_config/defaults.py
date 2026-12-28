@@ -5,7 +5,12 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from app.modules.content.demand import CATEGORIES, LANGUAGES, MAX_BATCH_PER_CALL, MAX_MODEL_CALLS_PER_RUN
+from app.modules.content.demand import (
+    CATEGORIES,
+    LANGUAGES,
+    MAX_BATCH_PER_CALL,
+    MAX_MODEL_CALLS_PER_RUN,
+)
 from app.modules.content.quality import DEFAULT_APPROVE, DEFAULT_REVIEW, DEFAULT_WEIGHTS
 from app.modules.feed.availability import DEFAULT_DISABLED_CATEGORIES
 
@@ -44,10 +49,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "generation": {
         "languages": list(LANGUAGES),
+        "disabledPools": [],
         "categories": list(CATEGORIES),
         "maxBatchPerCall": MAX_BATCH_PER_CALL,
         "maxModelCallsPerRun": MAX_MODEL_CALLS_PER_RUN,
-        "scheduleCron": "0 */2 * * *",
+        "scheduleCron": "0 */4 * * *",
         "scheduleEnabled": False,
         "promptSuffix": "",
         "promptOverrides": {},

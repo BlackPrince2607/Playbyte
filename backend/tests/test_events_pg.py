@@ -6,11 +6,12 @@ dropped and recreated from the models.
 
 import asyncio
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import Column, MetaData, Table, func, select, text
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.common.auth import Actor
@@ -30,7 +31,26 @@ pytestmark = [
     pytest.mark.skipif(not DB_URL, reason="TEST_DATABASE_URL not set"),
 ]
 
-TABLES = [User.__table__, ContentItem.__table__, GameEvent.__table__, ChoiceVote.__table__]
+# This analytics test exercises authenticated-user events only. The minimal
+# parent table exists solely to satisfy legacy nullable FK metadata; no guest
+# session rows, APIs, or behavior are used by these tests.
+_TEST_METADATA = MetaData()
+for _table in (User.__table__, ContentItem.__table__):
+    _table.to_metadata(_TEST_METADATA)
+Table(
+    "guest_sessions",
+    _TEST_METADATA,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+)
+for _table in (GameEvent.__table__, ChoiceVote.__table__):
+    _table.to_metadata(_TEST_METADATA)
+TABLES = [
+    _TEST_METADATA.tables["guest_sessions"],
+    _TEST_METADATA.tables[User.__tablename__],
+    _TEST_METADATA.tables[ContentItem.__tablename__],
+    _TEST_METADATA.tables[GameEvent.__tablename__],
+    _TEST_METADATA.tables[ChoiceVote.__tablename__],
+]
 PAIR = "choice.chai_coffee"
 
 
@@ -44,10 +64,10 @@ async def db():
         _url(DB_URL), pool_size=30, max_overflow=10, connect_args={"server_settings": {"lock_timeout": "15s"}}
     )
     async with engine.begin() as conn:
-        await conn.execute(text("DROP TABLE IF EXISTS choice_votes, game_events, content_items, users CASCADE"))
+        await conn.execute(text("DROP TABLE IF EXISTS choice_votes, game_events, content_items, users, guest_sessions CASCADE"))
         await conn.execute(text("DROP TYPE IF EXISTS user_status"))
         await conn.execute(text("CREATE TYPE user_status AS ENUM ('active', 'disabled', 'deleted')"))
-        await conn.run_sync(lambda c: ContentItem.metadata.create_all(c, tables=TABLES))
+        await conn.run_sync(lambda c: _TEST_METADATA.create_all(c, tables=TABLES))
     factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     async with factory() as s:
         s.add(ContentItem(id=PAIR, type="choice_pair", status="approved", attributes={"a": "Chai", "b": "Coffee", "split": 68}))

@@ -2136,6 +2136,7 @@ def agent_candidates(
     freshness_hours: int = DEFAULT_FRESHNESS_HOURS,
     memory: dict[str, Any] | None = None,
     drop_sink: list[dict[str, Any]] | None = None,
+    call_model: Any | None = None,
 ) -> list[Card]:
     """Ask OpenAI for English cards for one category. Raises MissingOpenAIKey when the key is absent.
 
@@ -2152,6 +2153,7 @@ def agent_candidates(
         freshness_hours=freshness_hours,
         memory=memory,
         drop_sink=drop_sink,
+        call_model=call_model,
     )
 
 
@@ -2165,6 +2167,7 @@ def agent_candidates_hi(
     freshness_hours: int = DEFAULT_FRESHNESS_HOURS,
     memory: dict[str, Any] | None = None,
     drop_sink: list[dict[str, Any]] | None = None,
+    call_model: Any | None = None,
 ) -> list[Card]:
     """Ask OpenAI for original Hindi cards for one category.
 
@@ -2181,6 +2184,7 @@ def agent_candidates_hi(
         freshness_hours=freshness_hours,
         memory=memory,
         drop_sink=drop_sink,
+        call_model=call_model,
     )
 
 
@@ -2195,6 +2199,7 @@ def _agent_candidates_for_lang(
     freshness_hours: int = DEFAULT_FRESHNESS_HOURS,
     memory: dict[str, Any] | None = None,
     drop_sink: list[dict[str, Any]] | None = None,
+    call_model: Any | None = None,
 ) -> list[Card]:
     rows = briefs_for(slug, briefs, now=datetime.now(UTC))
     request = max(need, int(need * 2.0))
@@ -2244,6 +2249,8 @@ def _agent_candidates_for_lang(
                 }
             )
 
+    caller = call_model or call_openai
+
     def _one_pass(extra_avoid: list[str], count: int) -> tuple[list[Card], list[str]]:
         pass_memory = dict(resolved_memory)
         pass_memory["avoidPrompts"] = extra_avoid[:120]
@@ -2256,7 +2263,7 @@ def _agent_candidates_for_lang(
                 slug, count, rows, avoid_prompts=extra_avoid, insights=insights, memory=pass_memory
             )
         )
-        raw = call_openai(messages)
+        raw = caller(messages)
         if not isinstance(raw, dict) or not isinstance(raw.get("candidates"), list):
             raise ValueError("Missing generation candidates array")
         batch, drop = validate_candidates(
@@ -2269,7 +2276,7 @@ def _agent_candidates_for_lang(
             content_lang=lang,
             history_prompts=[*pool_history, *rejected_history],
         )
-        batch, fact_drop = verify_quiz_facts(batch)
+        batch, fact_drop = verify_quiz_facts(batch, call_model=caller)
         if any(reason.startswith("verify-error:") for reason in fact_drop):
             raise RuntimeError(f"Quiz verification was incomplete for {lang}/{slug}")
         if fact_drop:
@@ -2278,44 +2285,9 @@ def _agent_candidates_for_lang(
         _record_drops(raw, drop)
         return batch, drop
 
+    # The orchestrator owns the single pool refill so every retry is visible
+    # to the shared run-wide model-call budget.
     cards, dropped = _one_pass(avoid, request)
-    if len(cards) < need:
-        shortfall = need - len(cards)
-        stronger_avoid = avoid + [c.prompt for c in cards]
-        resolved_memory["retryFocus"] = (
-            "Previous candidates were rejected or repetitive. Use different topics and formats. "
-            "Do not recycle saturated examples or swap only a name or number."
-        )
-        refill, refill_drop = _one_pass(stronger_avoid, max(shortfall + 2, int(shortfall * 1.5)))
-        dropped.extend(refill_drop)
-        have = {c.prompt for c in cards}
-        for card in refill:
-            if card.prompt in have:
-                continue
-            if any(near_duplicate_prompt(card.prompt, prev) for prev in have):
-                continue
-            cards.append(card)
-            have.add(card.prompt)
-            if len(cards) >= need:
-                break
-    if len(cards) < need:
-        shortfall = need - len(cards)
-        resolved_memory["retryFocus"] = (
-            "Second retry: change the topic cluster and the question format. "
-            "Prefer unused clusters from generationMemory. Invent a new angle."
-        )
-        refill, refill_drop = _one_pass(avoid + [c.prompt for c in cards], max(shortfall + 4, shortfall * 2))
-        dropped.extend(refill_drop)
-        have = {c.prompt for c in cards}
-        for card in refill:
-            if card.prompt in have:
-                continue
-            if any(near_duplicate_prompt(card.prompt, prev) for prev in have):
-                continue
-            cards.append(card)
-            have.add(card.prompt)
-            if len(cards) >= need:
-                break
     if dropped:
         summary = ", ".join(dropped[:12])
         extra = f" (+{len(dropped) - 12} more)" if len(dropped) > 12 else ""

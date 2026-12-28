@@ -835,8 +835,9 @@ def plan_agent_batch(
     drop_sink: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Fresh EN + HI agent cards per category. Separate pools — never localize EN into HI."""
+    from app.modules.content.demand import MAX_MODEL_CALLS_PER_RUN
     from app.modules.content.duplicates import duplicate_reason
-    from scripts.content_gen.agent import agent_candidates, agent_candidates_hi
+    from scripts.content_gen.agent import agent_candidates, agent_candidates_hi, call_openai
     from scripts.content_gen.catalog import ONBOARDING_SLUGS, event_cards
     from scripts.content_gen.generation_memory import memory_from_prompts, superficial_variation
     from scripts.content_gen.taxonomy import QUIZ_ONLY_SLUGS
@@ -851,9 +852,24 @@ def plan_agent_batch(
     history = [published_prompt(row) for row in previous if row.get("prompt")]
     now = datetime.now(UTC)
     planned: list[dict[str, Any]] = []
+    model_calls = 0
+
+    def budgeted_call(messages: list[dict[str, str]]) -> dict[str, Any]:
+        nonlocal model_calls
+        if model_calls >= MAX_MODEL_CALLS_PER_RUN:
+            raise RuntimeError(f"Refresh model-call budget exhausted ({MAX_MODEL_CALLS_PER_RUN})")
+        model_calls += 1
+        print(f"MODEL CALL {model_calls}/{MAX_MODEL_CALLS_PER_RUN}", flush=True)
+        return call_openai(messages)
+
     for job in requested:
         slug, lang = pool(job)
         need = int(job["count"])
+        if model_calls >= MAX_MODEL_CALLS_PER_RUN and slug != "word-puzzles":
+            if errors is not None:
+                errors[(slug, lang)] = f"Model-call budget exhausted ({MAX_MODEL_CALLS_PER_RUN})"
+            print(f"DEFER {lang}/{slug}: refresh model-call budget exhausted", flush=True)
+            continue
         cat_insights = by_category.get(slug) or {}
         pool_prompts = [
             str(row["prompt"]) for row in previous
@@ -890,6 +906,7 @@ def plan_agent_batch(
                     freshness_hours=freshness_hours,
                     memory=pass_memory,
                     drop_sink=drop_sink,
+                    call_model=budgeted_call,
                 )
                 if lang == "en":
                     proposed = [*proposed, *event_cards(slug, now=now)]
@@ -1152,19 +1169,24 @@ class RefreshOutcome:
         self.previous: list[dict[str, Any]] = []
 
 
-def finish_records(outcome: RefreshOutcome, *, api_url: str, headers: dict[str, str]) -> bool:
+def finish_records(
+    outcome: RefreshOutcome, *, api_url: str, headers: dict[str, str]
+) -> tuple[set[tuple[str, str]], bool]:
+    """Finish every claimed job and return acknowledged pools plus overall finish status."""
     published = Counter(pool(row) for row in outcome.published)
-    ok = not outcome.errors
+    acknowledged: set[tuple[str, str]] = set()
+    failed: set[tuple[str, str]] = set()
+    all_ok = True
     for job in outcome.jobs:
         key = pool(job)
         actual = published[key]
         requested = int(job["count"])
         rejected = outcome.rejected[key]
         error = outcome.generation_errors.get(key)
-        status = "published" if actual == requested and not rejected and not error else (
+        # Candidate-level rejections are acceptable when the pool still fills its target.
+        status = "published" if actual >= requested and not error else (
             "partial" if actual else "failed"
         )
-        ok &= status == "published"
         notes = f"requested={requested} shortfall={max(0, requested - actual)} reason={job.get('reason')}"
         if error:
             notes += f" generation_error={error}"
@@ -1181,10 +1203,16 @@ def finish_records(outcome: RefreshOutcome, *, api_url: str, headers: dict[str, 
             )
             if result.get("status") != status:
                 raise RuntimeError(f"Unacknowledged status {status}: {result}")
+            if status == "published":
+                acknowledged.add(key)
+            else:
+                failed.add(key)
+                all_ok = False
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL generation job finish {job['runId']}: {exc}", flush=True)
-            ok = False
-    return ok
+            failed.add(key)
+            all_ok = False
+    return acknowledged - failed, all_ok
 
 
 def finish_cms_requests(
@@ -1231,7 +1259,7 @@ def main() -> int:
     parser.add_argument("--api-url", default="https://majaa-production.up.railway.app")
     parser.add_argument("--admin-key", default="dev-admin-key")
     parser.add_argument("--count", type=int, help=argparse.SUPPRESS)  # legacy options in internal runbooks
-    parser.add_argument("--per-category", type=int, default=8, help="Dry-run target per category and language")
+    parser.add_argument("--per-category", type=int, default=4, help="Dry-run target per category and language (maximum 4)")
     parser.add_argument(
         "--window-hours",
         type=float,
@@ -1258,8 +1286,10 @@ def main() -> int:
         help="Mark this run as scheduled. Scheduled runs stop unless runtime scheduleEnabled is true.",
     )
     args = parser.parse_args()
-    if args.per_category < 1:
-        parser.error("--per-category must be positive")
+    from app.modules.content.demand import MAX_BATCH_PER_CALL
+
+    if not 1 <= args.per_category <= MAX_BATCH_PER_CALL:
+        parser.error(f"--per-category must be between 1 and {MAX_BATCH_PER_CALL}")
     if args.pools:
         parse_pool_allowlist(args.pools)
 
@@ -1299,23 +1329,48 @@ def main() -> int:
     for error in outcome.errors:
         print(f"FAIL refresh: {error}", flush=True)
 
-    ok = not (outcome.errors or outcome.generation_errors or outcome.rejected)
-    if not args.dry_run:
-        records_ok = finish_records(outcome, api_url=api_url, headers=headers)
+    # Candidate-level rejections are an expected quality-control outcome. They
+    # must remain visible in run metrics, but should not fail an otherwise complete
+    # refresh when every claimed pool reached its publication target. Pool
+    # shortfalls are recorded above as errors and still keep the previous feed.
+    ok = not (outcome.errors or outcome.generation_errors)
+    if args.dry_run:
+        acknowledged_pools = {
+            key for key, target in outcome.targets.items()
+            if published[key] >= target and key not in outcome.generation_errors
+        }
+    else:
+        acknowledged_pools, records_ok = finish_records(
+            outcome, api_url=api_url, headers=headers
+        )
         ok = records_ok and ok
 
     retired = 0
     created = len(outcome.published)
-    if created:
-        if ok and not args.skip_retire:
-            eligible = retirement_candidates(outcome.previous, outcome.published)
-            retired = retire_moments(eligible, api_url=api_url, headers=headers, dry_run=args.dry_run)
-            ok = retired == len(eligible)
-        elif not ok:
-            print("Refresh incomplete; leaving previously published feed untouched.", flush=True)
-    elif outcome.staged:
-        print("Refresh incomplete; leaving previously published feed untouched.", flush=True)
-    elif outcome.previous:
+    published_by_pool = Counter(pool(row) for row in outcome.published)
+    # Complete pools can move forward independently. A failed category/language
+    # pool keeps its previous feed, while healthy pools may retire only their own
+    # expired or superseded cards.
+    complete_pools = {
+        key
+        for key, target in outcome.targets.items()
+        if published_by_pool[key] >= target
+        and key not in outcome.generation_errors
+        and key in acknowledged_pools
+    }
+    if created and not args.skip_retire and complete_pools:
+        healthy_previous = [row for row in outcome.previous if pool(row) in complete_pools]
+        healthy_published = [row for row in outcome.published if pool(row) in complete_pools]
+        eligible = retirement_candidates(healthy_previous, healthy_published)
+        retired = retire_moments(eligible, api_url=api_url, headers=headers, dry_run=args.dry_run)
+        if retired != len(eligible):
+            outcome.errors.append(f"Retirement incomplete: retired {retired}/{len(eligible)}")
+            ok = False
+    if len(complete_pools) < len(outcome.targets):
+        failed = sorted(outcome.targets.keys() - complete_pools)
+        detail = ", ".join(f"{lang}/{slug}" for slug, lang in failed)
+        print(f"Partial refresh; healthy pools updated, preserving previous content for: {detail}.", flush=True)
+    elif not created and outcome.previous:
         print(f"Nothing published; keeping the {len(outcome.previous)} prior moments.")
     if not args.dry_run:
         ok = finish_cms_requests(outcome, api_url=api_url, headers=headers, ok=ok)
@@ -1370,19 +1425,21 @@ def refresh(
     if args.dry_run:
         outcome.targets = {(slug, lang): args.per_category for slug in LIVE_CATEGORIES for lang in ("en", "hi")}
     else:
+        from app.modules.content.demand import MAX_MODEL_CALLS_PER_RUN
+
         ingest_topics(api_url=api_url, headers=headers, now=starts)
         limits = [
             request["details"]["maxCalls"] for request in outcome.requests
             if request.get("kind") in {"plan", "refresh"}
             and (request.get("details") or {}).get("maxCalls") is not None
         ]
-        plan_body: dict[str, Any] = {"maxCalls": min(limits)} if limits else {}
+        plan_body: dict[str, Any] = {"maxCalls": min(min(limits), MAX_MODEL_CALLS_PER_RUN)} if limits else {}
         allowlist = parse_pool_allowlist(getattr(args, "pools", None))
         if allowlist is not None:
             if not api_supports_pool_allowlist(api_url=api_url):
                 raise RuntimeError("Deployed API cannot target an explicit pool allowlist")
             plan_body["pools"] = allowlist
-            plan_body["maxCalls"] = len(allowlist)
+            plan_body["maxCalls"] = min(len(allowlist), MAX_MODEL_CALLS_PER_RUN)
         if getattr(args, "ignore_cooldown", False):
             if not api_supports_ignore_cooldown(api_url=api_url):
                 raise RuntimeError("Deployed API cannot ignore generation cooldown for this refresh")

@@ -279,11 +279,11 @@ def test_incomplete_refresh_keeps_prior_feed_and_does_not_touch_views(
     monkeypatch,
 ) -> None:
     source = (ROOT / "scripts" / "refresh_feed_content.py").read_text(encoding="utf-8")
-    assert "Refresh incomplete; leaving previously published feed untouched." in source
+    assert "finish_records(" in source
+    assert "acknowledged_pools" in source
+    # Retirement is restricted to pools with a successful generation-finish acknowledgement.
+    assert "key in acknowledged_pools" in source
     assert "retired" in source
-    # The incomplete path must skip retirement. Existing shortfall tests cover the
-    # live transitions; this lock keeps the safety branch from being removed.
-    assert "elif not ok:" in source
     assert "stage_moment" in source
     assert "leaving incomplete pools unpublished" in source
 

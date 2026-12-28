@@ -119,8 +119,19 @@ def validate_config(raw: dict[str, Any] | None) -> dict[str, Any]:
     gen["categories"] = _str_list(gen.get("categories"), "generation.categories")
     if not gen["categories"]:
         raise RuntimeConfigError("generation.categories cannot be empty")
-    gen["maxBatchPerCall"] = _int(gen.get("maxBatchPerCall"), "generation.maxBatchPerCall", minimum=1, maximum=20)
-    gen["maxModelCallsPerRun"] = _int(gen.get("maxModelCallsPerRun"), "generation.maxModelCallsPerRun", minimum=1, maximum=52)
+    gen["disabledPools"] = _str_list(gen.get("disabledPools"), "generation.disabledPools")
+    if gen["disabledPools"]:
+        from app.modules.content.demand import normalize_pool_allowlist
+
+        try:
+            disabled = normalize_pool_allowlist(gen["disabledPools"])
+        except ValueError as exc:
+            raise RuntimeConfigError(f"generation.disabledPools: {exc}") from exc
+        gen["disabledPools"] = [
+            f"{category}:{language}" for category, language in sorted(disabled or ())
+        ]
+    gen["maxBatchPerCall"] = _int(gen.get("maxBatchPerCall"), "generation.maxBatchPerCall", minimum=1, maximum=4)
+    gen["maxModelCallsPerRun"] = _int(gen.get("maxModelCallsPerRun"), "generation.maxModelCallsPerRun", minimum=1, maximum=12)
     if not isinstance(gen.get("scheduleCron"), str) or not gen["scheduleCron"].strip():
         raise RuntimeConfigError("generation.scheduleCron must be a cron string")
     gen["scheduleCron"] = gen["scheduleCron"].strip()
@@ -160,7 +171,7 @@ def validate_config(raw: dict[str, Any] | None) -> dict[str, Any]:
     inventory["maxInventory"] = _int(inventory.get("maxInventory"), "inventory.maxInventory", minimum=1, maximum=200)
     if not inventory["minInventory"] <= inventory["targetInventory"] <= inventory["maxInventory"]:
         raise RuntimeConfigError("inventory requires min <= target <= max")
-    inventory["generationBatchSize"] = _int(inventory.get("generationBatchSize"), "inventory.generationBatchSize", minimum=1, maximum=20)
+    inventory["generationBatchSize"] = _int(inventory.get("generationBatchSize"), "inventory.generationBatchSize", minimum=1, maximum=4)
     inventory["cooldownHours"] = _int(inventory.get("cooldownHours"), "inventory.cooldownHours", minimum=0, maximum=72)
 
     languages = cfg["languages"]

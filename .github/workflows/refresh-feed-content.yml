@@ -1,13 +1,10 @@
 name: Refresh feed content
 
 on:
-  # Scheduled refresh is paused until explicit approval.
-  # scheduleEnabled and scheduleCron live in runtime config, but this workflow
-  # stays workflow_dispatch only. A later approved schedule must pass --scheduled
-  # so a disabled runtime flag cannot start generation.
-  # Restore later with:
-  #   schedule:
-  #     - cron: "0 */2 * * *"
+  # The recurring trigger is safe-by-default: the script passes --scheduled,
+  # and the backend refuses to claim jobs unless runtime scheduleEnabled is true.
+  schedule:
+    - cron: "0 */4 * * *"
   workflow_dispatch:
     inputs:
       pools:
@@ -30,15 +27,16 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v4
         with:
           python-version: "3.12"
 
-      - name: Install refresh dependencies
-        run: python -m pip install "Pillow>=11,<13" "sqlalchemy[asyncio]>=2.0.36"
+      - name: Install backend runtime dependencies
+        run: uv sync --project backend
 
       - name: Refresh feed and game inventory
         env:
@@ -60,7 +58,10 @@ jobs:
           if [ "$REFRESH_IGNORE_COOLDOWN" = "true" ]; then
             extra+=(--ignore-cooldown)
           fi
-          python -u scripts/refresh_feed_content.py \
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            extra+=(--scheduled)
+          fi
+          uv run --project backend python -u scripts/refresh_feed_content.py \
             --api-url "$MAJA_API_URL" \
             --admin-key "$MAJA_ADMIN_KEY" \
             --window-hours 4 \
