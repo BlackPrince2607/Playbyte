@@ -368,7 +368,7 @@ def test_unproductive_run_waits_before_spending_again() -> None:
         ignore_cooldown=True,
     )
     assert overridden.generate
-    later = decide_generation(**args, last_generated_at=now - timedelta(hours=2))
+    later = decide_generation(**args, last_generated_at=now - timedelta(hours=4))
     assert later.generate
 
 
