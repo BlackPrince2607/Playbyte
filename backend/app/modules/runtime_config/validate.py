@@ -120,15 +120,16 @@ def validate_config(raw: dict[str, Any] | None) -> dict[str, Any]:
     if not gen["categories"]:
         raise RuntimeConfigError("generation.categories cannot be empty")
     gen["disabledPools"] = _str_list(gen.get("disabledPools"), "generation.disabledPools")
-    from app.modules.content.demand import normalize_pool_allowlist
+    if gen["disabledPools"]:
+        from app.modules.content.demand import normalize_pool_allowlist
 
-    try:
-        disabled = normalize_pool_allowlist(gen["disabledPools"])
-    except ValueError as exc:
-        raise RuntimeConfigError(f"generation.disabledPools: {exc}") from exc
-    gen["disabledPools"] = [
-        f"{category}:{language}" for category, language in sorted(disabled or ())
-    ]
+        try:
+            disabled = normalize_pool_allowlist(gen["disabledPools"])
+        except ValueError as exc:
+            raise RuntimeConfigError(f"generation.disabledPools: {exc}") from exc
+        gen["disabledPools"] = [
+            f"{category}:{language}" for category, language in sorted(disabled or ())
+        ]
     gen["maxBatchPerCall"] = _int(gen.get("maxBatchPerCall"), "generation.maxBatchPerCall", minimum=1, maximum=20)
     gen["maxModelCallsPerRun"] = _int(gen.get("maxModelCallsPerRun"), "generation.maxModelCallsPerRun", minimum=1, maximum=52)
     if not isinstance(gen.get("scheduleCron"), str) or not gen["scheduleCron"].strip():
