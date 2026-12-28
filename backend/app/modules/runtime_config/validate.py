@@ -130,8 +130,8 @@ def validate_config(raw: dict[str, Any] | None) -> dict[str, Any]:
         gen["disabledPools"] = [
             f"{category}:{language}" for category, language in sorted(disabled or ())
         ]
-    gen["maxBatchPerCall"] = _int(gen.get("maxBatchPerCall"), "generation.maxBatchPerCall", minimum=1, maximum=20)
-    gen["maxModelCallsPerRun"] = _int(gen.get("maxModelCallsPerRun"), "generation.maxModelCallsPerRun", minimum=1, maximum=52)
+    gen["maxBatchPerCall"] = _int(gen.get("maxBatchPerCall"), "generation.maxBatchPerCall", minimum=1, maximum=4)
+    gen["maxModelCallsPerRun"] = _int(gen.get("maxModelCallsPerRun"), "generation.maxModelCallsPerRun", minimum=1, maximum=12)
     if not isinstance(gen.get("scheduleCron"), str) or not gen["scheduleCron"].strip():
         raise RuntimeConfigError("generation.scheduleCron must be a cron string")
     gen["scheduleCron"] = gen["scheduleCron"].strip()
