@@ -184,7 +184,8 @@ def test_refresh_runs_every_four_hours() -> None:
     assert "workflow_dispatch:" in active
     assert "pools:" in active
     assert "ignore_cooldown:" in active
-    assert "sqlalchemy[asyncio]" in workflow
+    assert "uv sync --project backend" in workflow
+    assert "uv run --project backend python -u scripts/refresh_feed_content.py" in workflow
     refresh = (ROOT / "scripts" / "refresh_feed_content.py").read_text(encoding="utf-8")
     assert 'plan_body: dict[str, Any] = {"maxCalls": min(min(limits), MAX_MODEL_CALLS_PER_RUN)} if limits else {}' in refresh
     assert "allowlistApplied" in refresh
