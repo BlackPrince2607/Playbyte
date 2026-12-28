@@ -31,8 +31,10 @@ The workflow fails before generation if any required secret is absent.
 - Scheduled runs are checked by both the script and backend planner.
 - Concurrent refreshes are serialized by GitHub Actions and generation claims are protected by backend locking.
 - Candidate-level quality rejections are recorded but do not fail a pool that still reaches its target.
-- Any pool shortfall, generation failure, publication transition failure, or run-record finalization failure keeps the previous live feed in place.
-- Retirement happens only after all requested pool targets and publication/finalization checks succeed.
+- Category/language pools are independent: a generation or publication failure in one pool must not block another pool from publishing.
+- A failed pool retains its existing live cards; successful pools may retire only their own expired or superseded cards.
+- The overall workflow remains non-green when any pool fails, so failures remain visible to monitoring and operators.
+- Retirement happens only for a pool whose requested target was fully published.
 - Targeted manual pool runs do not replenish game inventory.
 
 ## Validation and rollout
@@ -44,6 +46,20 @@ The workflow fails before generation if any required secret is absent.
 5. Run a full staging refresh and mini-game replenishment.
 6. Confirm scheduled invocation returns a clean no-op while `scheduleEnabled=false`.
 7. Enable the runtime flag only after the above checks and production API compatibility checks pass.
+
+## Pool isolation and user feed continuity
+
+Generation is shared inventory work, not a separate model call for every user. The backend uses user interest selections and per-category/language inventory and engagement signals to decide what shared content to replenish. Feed delivery then selects eligible content for each user according to their interests, language, exposure, and feed rules.
+
+If a specific category/language pool is failing:
+
+1. Keep the pool's current live cards available; do not retire them because another pool failed.
+2. Pause only the affected generation scope using the runtime `generation.categories` and/or `generation.languages` allowlists. These are global category and language allowlists, not a single category-language pair switch.
+3. Keep healthy pools running and publishing independently.
+4. Fix the failing adapter, prompt, taxonomy, verification, or API contract and test it on staging.
+5. Restore the category/language to the runtime allowlist and verify inventory recovery.
+
+Do not lower quality or factual-verification gates just to make a pool green. If a pool has too little eligible content, report that gap and preserve its existing content rather than silently substituting unrelated content.
 
 ## Failure response
 
