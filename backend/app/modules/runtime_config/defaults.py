@@ -5,7 +5,12 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from app.modules.content.demand import CATEGORIES, LANGUAGES, MAX_BATCH_PER_CALL, MAX_MODEL_CALLS_PER_RUN
+from app.modules.content.demand import (
+    CATEGORIES,
+    LANGUAGES,
+    MAX_BATCH_PER_CALL,
+    MAX_MODEL_CALLS_PER_RUN,
+)
 from app.modules.content.quality import DEFAULT_APPROVE, DEFAULT_REVIEW, DEFAULT_WEIGHTS
 from app.modules.feed.availability import DEFAULT_DISABLED_CATEGORIES
 
