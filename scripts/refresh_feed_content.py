@@ -1259,7 +1259,7 @@ def main() -> int:
     parser.add_argument("--api-url", default="https://majaa-production.up.railway.app")
     parser.add_argument("--admin-key", default="dev-admin-key")
     parser.add_argument("--count", type=int, help=argparse.SUPPRESS)  # legacy options in internal runbooks
-    parser.add_argument("--per-category", type=int, default=8, help="Dry-run target per category and language")
+    parser.add_argument("--per-category", type=int, default=4, help="Dry-run target per category and language (maximum 4)")
     parser.add_argument(
         "--window-hours",
         type=float,
@@ -1286,8 +1286,10 @@ def main() -> int:
         help="Mark this run as scheduled. Scheduled runs stop unless runtime scheduleEnabled is true.",
     )
     args = parser.parse_args()
-    if args.per_category < 1:
-        parser.error("--per-category must be positive")
+    from app.modules.content.demand import MAX_BATCH_PER_CALL
+
+    if not 1 <= args.per_category <= MAX_BATCH_PER_CALL:
+        parser.error(f"--per-category must be between 1 and {MAX_BATCH_PER_CALL}")
     if args.pools:
         parse_pool_allowlist(args.pools)
 
