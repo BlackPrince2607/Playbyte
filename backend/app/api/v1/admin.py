@@ -777,7 +777,7 @@ class GenerationPoolIn(BaseModel):
 
 
 class GenerationPlanIn(BaseModel):
-    maxCalls: int | None = Field(default=None, ge=0, le=52)
+    maxCalls: int | None = Field(default=None, ge=0, le=12)
     pools: list[GenerationPoolIn] | None = None
     ignoreCooldown: bool = False
     trigger: Literal["manual", "scheduled"] = "manual"
