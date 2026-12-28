@@ -414,7 +414,7 @@ async def claim_generation_plan(
     ]
     if allowlist is not None:
         decisions = [decision for decision in decisions if (decision.category, decision.language) in allowlist]
-    limit = max_calls if max_calls is not None else None
+    configured_limit = int(cfg["generation"]["maxModelCallsPerRun"])\n    limit = min(max_calls, configured_limit) if max_calls is not None else configured_limit
 
     def last_attempt(decision: GenerationDecision) -> float:
         last = _last_run(data["runs"], decision.category, decision.language)
