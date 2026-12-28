@@ -44,6 +44,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "generation": {
         "languages": list(LANGUAGES),
+        "disabledPools": [],
         "categories": list(CATEGORIES),
         "maxBatchPerCall": MAX_BATCH_PER_CALL,
         "maxModelCallsPerRun": MAX_MODEL_CALLS_PER_RUN,
