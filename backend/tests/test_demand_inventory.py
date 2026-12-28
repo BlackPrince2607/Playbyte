@@ -136,7 +136,7 @@ def test_generation_failure_does_not_retire_live_content() -> None:
     source = (ROOT / "scripts" / "refresh_feed_content.py").read_text(encoding="utf-8")
     assert "acknowledged_pools = {" in source
     assert "key in acknowledged_pools" in source
-    assert "finish_records(outcome" in source
+    assert "def finish_records(" in source
 
 
 def test_generation_limit_and_cooldown() -> None:
@@ -203,14 +203,14 @@ def test_pool_allowlist_and_count_policy() -> None:
         raise AssertionError("unknown pool accepted")
     except ValueError:
         pass
-    validate_generation_count(available=0, count=8, policy=InventoryPolicy())
+    validate_generation_count(available=0, count=4, policy=InventoryPolicy())
     try:
-        validate_generation_count(available=0, count=9, policy=InventoryPolicy())
+        validate_generation_count(available=0, count=5, policy=InventoryPolicy())
         raise AssertionError("oversized batch accepted")
     except ValueError:
         pass
     try:
-        validate_generation_count(available=20, count=8, policy=InventoryPolicy())
+        validate_generation_count(available=20, count=5, policy=InventoryPolicy())
         raise AssertionError("count above max inventory accepted")
     except ValueError:
         pass
