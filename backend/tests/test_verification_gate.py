@@ -226,7 +226,7 @@ def test_bundled_identification_games_match_reference() -> None:
     assert verify_game_item(new).status == REVIEW_REQUIRED
 
 
-def test_below_target_refill_retries_after_two_hours() -> None:
+def test_below_target_refill_retries_on_four_hour_cadence() -> None:
     from datetime import UTC, datetime, timedelta
 
     now = datetime(2026, 12, 22, 12, tzinfo=UTC)
@@ -235,7 +235,7 @@ def test_below_target_refill_retries_after_two_hours() -> None:
         InventorySnapshot(category="cricket", language="hi", active_eligible=9, unseen=9),
         InventoryPolicy(),
         now=now,
-        last_generated_at=now - timedelta(hours=2, minutes=5),
+        last_generated_at=now - timedelta(hours=4, minutes=5),
         inventory_at_last_generation=9,
     )
     assert decision.generate and decision.reason == "below-target"
@@ -315,7 +315,9 @@ def test_hindi_replenishment_covers_every_category() -> None:
     ]
     assert all(decision.generate and decision.language == "hi" and decision.count > 0 for decision in decisions)
     planned = plan_generation(decisions)
-    assert {(decision.category, decision.language) for decision in planned} == {(slug, "hi") for slug in CATEGORIES}
+    assert len(planned) == MAX_MODEL_CALLS_PER_RUN == 12
+    assert len({decision.category for decision in planned}) == 12
+    assert all(decision.language == "hi" for decision in planned)
     for slug in CATEGORIES:
         profile = profile_for(slug, "hi")
         assert profile["hindiVoice"] and profile["topicBoundaries"] and profile["interestingTopicClusters"]
@@ -640,8 +642,7 @@ def test_generation_plan_can_cover_every_pool() -> None:
                     now=datetime(2026, 12, 22, tzinfo=UTC),
                 )
             )
-    assert len(plan_generation(decisions)) == 26
-    assert MAX_MODEL_CALLS_PER_RUN == 26
+    assert len(plan_generation(decisions)) == MAX_MODEL_CALLS_PER_RUN == 12
 
 
 def test_inventory_policy_limits_are_preserved() -> None:
