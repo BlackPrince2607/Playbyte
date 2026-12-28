@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import MetaData, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.common.auth import Actor
@@ -30,7 +30,23 @@ pytestmark = [
     pytest.mark.skipif(not DB_URL, reason="TEST_DATABASE_URL not set"),
 ]
 
-TABLES = [User.__table__, ContentItem.__table__, GameEvent.__table__, ChoiceVote.__table__]
+# This analytics test exercises authenticated-user events only. Build an isolated
+# schema copy without legacy guest-session foreign keys; do not create or depend
+# on a guest_sessions table in the test database.
+_TEST_METADATA = MetaData()
+for _table in (User.__table__, ContentItem.__table__, GameEvent.__table__, ChoiceVote.__table__):
+    _table.to_metadata(_TEST_METADATA)
+for _name in ("game_events", "choice_votes"):
+    _table = _TEST_METADATA.tables[_name]
+    for _constraint in list(_table.foreign_key_constraints):
+        if any(element.target_fullname.startswith("guest_sessions.") for element in _constraint.elements):
+            _table.constraints.remove(_constraint)
+TABLES = [
+    _TEST_METADATA.tables[User.__tablename__],
+    _TEST_METADATA.tables[ContentItem.__tablename__],
+    _TEST_METADATA.tables[GameEvent.__tablename__],
+    _TEST_METADATA.tables[ChoiceVote.__tablename__],
+]
 PAIR = "choice.chai_coffee"
 
 
