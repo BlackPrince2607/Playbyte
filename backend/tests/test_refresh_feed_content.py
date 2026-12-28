@@ -704,9 +704,9 @@ def test_targeted_dispatch_claims_only_allowlisted_pools(
     api: API, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     api.jobs = [
-        {"category": "maths", "language": "en", "count": 8, "runId": "job-maths"},
+        {"category": "maths", "language": "en", "count": 4, "runId": "job-maths"},
         {"category": "cricket", "language": "en", "count": 1, "runId": "job-cricket"},
-        {"category": "kpop", "language": "hi", "count": 7, "runId": "job-kpop"},
+        {"category": "kpop", "language": "hi", "count": 3, "runId": "job-kpop"},
     ]
     seen: list[tuple[str, str]] = []
 
