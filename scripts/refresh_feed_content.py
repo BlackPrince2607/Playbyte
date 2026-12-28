@@ -1154,11 +1154,12 @@ class RefreshOutcome:
 
 def finish_records(
     outcome: RefreshOutcome, *, api_url: str, headers: dict[str, str]
-) -> set[tuple[str, str]]:
-    """Finish every claimed job and return only pools whose publication was acknowledged."""
+) -> tuple[set[tuple[str, str]], bool]:
+    """Finish every claimed job and return acknowledged pools plus overall finish status."""
     published = Counter(pool(row) for row in outcome.published)
     acknowledged: set[tuple[str, str]] = set()
     failed: set[tuple[str, str]] = set()
+    all_ok = True
     for job in outcome.jobs:
         key = pool(job)
         actual = published[key]
@@ -1189,10 +1190,12 @@ def finish_records(
                 acknowledged.add(key)
             else:
                 failed.add(key)
+                all_ok = False
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL generation job finish {job['runId']}: {exc}", flush=True)
             failed.add(key)
-    return acknowledged - failed
+            all_ok = False
+    return acknowledged - failed, all_ok
 
 
 def finish_cms_requests(
@@ -1312,10 +1315,16 @@ def main() -> int:
     # refresh when every claimed pool reached its publication target. Pool
     # shortfalls are recorded above as errors and still keep the previous feed.
     ok = not (outcome.errors or outcome.generation_errors)
-    acknowledged_pools = {
-        key for key, target in outcome.targets.items()
-        if published[key] >= target and key not in outcome.generation_errors
-    } if args.dry_run else finish_records(outcome, api_url=api_url, headers=headers)
+    if args.dry_run:
+        acknowledged_pools = {
+            key for key, target in outcome.targets.items()
+            if published[key] >= target and key not in outcome.generation_errors
+        }
+    else:
+        acknowledged_pools, records_ok = finish_records(
+            outcome, api_url=api_url, headers=headers
+        )
+        ok = records_ok and ok
 
     retired = 0
     created = len(outcome.published)
