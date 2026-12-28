@@ -27,7 +27,6 @@ from app.infrastructure.postgres.models import (
     UserInterest,
 )
 from app.infrastructure.storage.objects import get_object_storage
-from app.modules.feed.availability import game_available, moment_available
 from app.modules.content.freshness import (
     ConceptIndex,
     ContentRecord,
@@ -37,6 +36,7 @@ from app.modules.content.freshness import (
     view_suppresses,
 )
 from app.modules.crowd.volume import volume_state
+from app.modules.feed.availability import game_available, moment_available
 from app.modules.feed.eligibility import (
     exhausted_game_keys,
     game_identity,
