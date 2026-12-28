@@ -175,7 +175,7 @@ def test_concurrent_generation_is_skipped_while_a_job_is_running() -> None:
     assert "DROP TABLE" not in migration.upper()
 
 
-def test_refresh_runs_every_two_hours() -> None:
+def test_refresh_runs_every_four_hours() -> None:
     workflow = (ROOT / ".github" / "workflows" / "refresh-feed-content.yml").read_text(encoding="utf-8")
     active = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
     assert "schedule:" in active
