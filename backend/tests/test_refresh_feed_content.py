@@ -1054,3 +1054,43 @@ def test_bad_trailer_host_or_id_is_not_playable() -> None:
     assert news_trends.youtube_id(f"https://youtu.be/{video_id}?t=3") == video_id
     assert news_trends.youtube_id(f"https://notyoutube.com/watch?v={video_id}") is None
     assert news_trends.youtube_id(f"https://youtu.be/{video_id}extra") is None
+
+
+
+def test_req_reports_endpoint_when_response_read_times_out(monkeypatch, capsys) -> None:
+    def timeout(*args, **kwargs):
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(refresh.urllib.request, "urlopen", timeout)
+
+    with pytest.raises(RuntimeError, match=r"GET /v1/admin/moments/history timed out"):
+        refresh.req(
+            "GET",
+            "https://example.test/v1/admin/moments/history",
+            headers={"Accept": "application/json"},
+        )
+
+    output = capsys.readouterr().out
+    assert "API GET /v1/admin/moments/history (attempt 1/3)" in output
+
+
+def test_req_does_not_retry_post_after_timeout(monkeypatch, capsys) -> None:
+    calls = 0
+
+    def timeout(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(refresh.urllib.request, "urlopen", timeout)
+
+    with pytest.raises(RuntimeError, match=r"POST /v1/admin/content/generation-plan timed out"):
+        refresh.req(
+            "POST",
+            "https://example.test/v1/admin/content/generation-plan",
+            headers={"Content-Type": "application/json"},
+            body={"maxCalls": 1},
+        )
+
+    assert calls == 1
+    assert "attempt 1/1" in capsys.readouterr().out
