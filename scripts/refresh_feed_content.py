@@ -835,8 +835,9 @@ def plan_agent_batch(
     drop_sink: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Fresh EN + HI agent cards per category. Separate pools — never localize EN into HI."""
+    from app.modules.content.demand import MAX_MODEL_CALLS_PER_RUN
     from app.modules.content.duplicates import duplicate_reason
-    from scripts.content_gen.agent import agent_candidates, agent_candidates_hi
+    from scripts.content_gen.agent import agent_candidates, agent_candidates_hi, call_openai
     from scripts.content_gen.catalog import ONBOARDING_SLUGS, event_cards
     from scripts.content_gen.generation_memory import memory_from_prompts, superficial_variation
     from scripts.content_gen.taxonomy import QUIZ_ONLY_SLUGS
@@ -851,9 +852,24 @@ def plan_agent_batch(
     history = [published_prompt(row) for row in previous if row.get("prompt")]
     now = datetime.now(UTC)
     planned: list[dict[str, Any]] = []
+    model_calls = 0
+
+    def budgeted_call(messages: list[dict[str, str]]) -> dict[str, Any]:
+        nonlocal model_calls
+        if model_calls >= MAX_MODEL_CALLS_PER_RUN:
+            raise RuntimeError(f"Refresh model-call budget exhausted ({MAX_MODEL_CALLS_PER_RUN})")
+        model_calls += 1
+        print(f"MODEL CALL {model_calls}/{MAX_MODEL_CALLS_PER_RUN}", flush=True)
+        return call_openai(messages)
+
     for job in requested:
         slug, lang = pool(job)
         need = int(job["count"])
+        if model_calls >= MAX_MODEL_CALLS_PER_RUN and slug != "word-puzzles":
+            if errors is not None:
+                errors[(slug, lang)] = f"Model-call budget exhausted ({MAX_MODEL_CALLS_PER_RUN})"
+            print(f"DEFER {lang}/{slug}: refresh model-call budget exhausted", flush=True)
+            continue
         cat_insights = by_category.get(slug) or {}
         pool_prompts = [
             str(row["prompt"]) for row in previous
@@ -890,6 +906,7 @@ def plan_agent_batch(
                     freshness_hours=freshness_hours,
                     memory=pass_memory,
                     drop_sink=drop_sink,
+                    call_model=budgeted_call,
                 )
                 if lang == "en":
                     proposed = [*proposed, *event_cards(slug, now=now)]
