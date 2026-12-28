@@ -99,8 +99,8 @@ class API:
                 "config": {
                     "generation": {
                         "scheduleEnabled": False,
-                        "scheduleCron": "0 */2 * * *",
-                        "maxBatchPerCall": 8,
+                        "scheduleCron": "0 */4 * * *",
+                        "maxBatchPerCall": 4,
                     }
                 }
             }
