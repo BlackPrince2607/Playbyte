@@ -1161,7 +1161,9 @@ def finish_records(outcome: RefreshOutcome, *, api_url: str, headers: dict[str, 
         requested = int(job["count"])
         rejected = outcome.rejected[key]
         error = outcome.generation_errors.get(key)
-        status = "published" if actual == requested and not rejected and not error else (
+        # Rejections are candidate-level quality outcomes, not a pool failure
+        # when enough other candidates were accepted to fill the requested target.
+        status = "published" if actual >= requested and not error else (
             "partial" if actual else "failed"
         )
         ok &= status == "published"
@@ -1310,16 +1312,28 @@ def main() -> int:
 
     retired = 0
     created = len(outcome.published)
-    if created:
-        if ok and not args.skip_retire:
-            eligible = retirement_candidates(outcome.previous, outcome.published)
-            retired = retire_moments(eligible, api_url=api_url, headers=headers, dry_run=args.dry_run)
-            ok = retired == len(eligible)
-        elif not ok:
-            print("Refresh incomplete; leaving previously published feed untouched.", flush=True)
-    elif outcome.staged:
-        print("Refresh incomplete; leaving previously published feed untouched.", flush=True)
-    elif outcome.previous:
+    published_by_pool = Counter(pool(row) for row in outcome.published)
+    # Complete pools can move forward independently. A failed category/language
+    # pool keeps its previous feed, while healthy pools may retire only their own
+    # expired or superseded cards.
+    complete_pools = {
+        key
+        for key, target in outcome.targets.items()
+        if published_by_pool[key] >= target and key not in outcome.generation_errors
+    }
+    if created and not args.skip_retire and complete_pools:
+        healthy_previous = [row for row in outcome.previous if pool(row) in complete_pools]
+        healthy_published = [row for row in outcome.published if pool(row) in complete_pools]
+        eligible = retirement_candidates(healthy_previous, healthy_published)
+        retired = retire_moments(eligible, api_url=api_url, headers=headers, dry_run=args.dry_run)
+        if retired != len(eligible):
+            outcome.errors.append(f"Retirement incomplete: retired {retired}/{len(eligible)}")
+            ok = False
+    if len(complete_pools) < len(outcome.targets):
+        failed = sorted(outcome.targets.keys() - complete_pools)
+        detail = ", ".join(f"{lang}/{slug}" for slug, lang in failed)
+        print(f"Partial refresh; healthy pools updated, preserving previous content for: {detail}.", flush=True)
+    elif not created and outcome.previous:
         print(f"Nothing published; keeping the {len(outcome.previous)} prior moments.")
     if not args.dry_run:
         ok = finish_cms_requests(outcome, api_url=api_url, headers=headers, ok=ok)
