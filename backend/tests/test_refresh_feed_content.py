@@ -206,6 +206,40 @@ def test_full_success_uses_claimed_job_id_and_retires_only_expired(api: API) -> 
     assert api.transitioned("expired") == ["closed", "retired"]
 
 
+def test_candidate_rejection_does_not_fail_a_fully_filled_pool(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from app.modules.content import quality
+
+    rejected_prompt = "A street vendor adds lemon to poha. What would you add next?"
+    monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [
+        poll(EN), poll(rejected_prompt)
+    ])
+    original_evaluate = quality.evaluate_candidate
+
+    def evaluate_with_one_rejection(candidate):
+        if candidate.prompt == rejected_prompt:
+            return SimpleNamespace(
+                outcome="rejected",
+                overall_score=20,
+                rejection_reasons=["test-quality-rejection"],
+                to_dict=lambda: {"outcome": "rejected"},
+            )
+        return original_evaluate(candidate)
+
+    monkeypatch.setattr(quality, "evaluate_candidate", evaluate_with_one_rejection)
+
+    # The requested pool receives its full one-card target. A rejected extra
+    # candidate is recorded, but must not prevent safe retirement of expired cards.
+    assert refresh.main() == 0
+    assert len(api.created) == 1
+    assert api.payload("/job-en/finish")["status"] == "published"
+    assert api.transitioned("new-1") == ["ready", "live"]
+    assert api.transitioned("expired") == ["closed", "retired"]
+
+
 def test_partial_transition_fails_job_and_keeps_prior_feed(api: API, monkeypatch: pytest.MonkeyPatch) -> None:
     api.jobs = [job(count=2)]
     api.fail_live = "new-2"
