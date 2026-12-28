@@ -4,7 +4,7 @@ on:
   # The recurring trigger is safe-by-default: the script passes --scheduled,
   # and the backend refuses to claim jobs unless runtime scheduleEnabled is true.
   schedule:
-    - cron: "0 */2 * * *"
+    - cron: "0 */4 * * *"
   workflow_dispatch:
     inputs:
       pools:
