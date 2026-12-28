@@ -41,6 +41,9 @@ for _name in ("game_events", "choice_votes"):
     for _constraint in list(_table.foreign_key_constraints):
         if any(element.target_fullname.startswith("guest_sessions.") for element in _constraint.elements):
             _table.constraints.remove(_constraint)
+    for _column in _table.columns:
+        if _column.name == "guest_session_id":
+            _column.foreign_keys.clear()
 TABLES = [
     _TEST_METADATA.tables[User.__tablename__],
     _TEST_METADATA.tables[ContentItem.__tablename__],
