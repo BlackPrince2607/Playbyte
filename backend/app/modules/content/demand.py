@@ -30,10 +30,10 @@ QUIZ_ONLY = frozenset({"word-puzzles", "math-puzzles", "maths"})
 
 # Approximate gpt-4o-mini cost for one category/language generation call.
 ESTIMATED_COST_PER_CALL_USD = 0.01
-# 13 categories × 2 languages = 26 pools. One run can consider every pool.
-MAX_MODEL_CALLS_PER_RUN = 26
-# Largest number of cards requested from one category/language generation call.
-MAX_BATCH_PER_CALL = 8
+# Rotate across 26 category/language pools while limiting spend per refresh.
+MAX_MODEL_CALLS_PER_RUN = 12
+# Keep each generation request small so quality checks can reject weak candidates safely.
+MAX_BATCH_PER_CALL = 4
 
 
 @dataclass(frozen=True)
@@ -193,18 +193,18 @@ def decide_generation(
 
     if not skip_cooldown and last_generated_at is not None and last_run_unproductive:
         # The previous attempt published nothing, usually because candidates failed
-        # verification or quality checks. Wait for the next two-hour refresh instead
+        # verification or quality checks. Wait for the next four-hour refresh instead
         # of paying for another attempt that is likely to fail the same way.
         last = last_generated_at if last_generated_at.tzinfo else last_generated_at.replace(tzinfo=UTC)
-        if now - last < timedelta(minutes=110):
+        if now - last < timedelta(minutes=230):
             return skip("cooldown-after-unproductive-run")
 
     if not skip_cooldown and last_generated_at is not None and reason not in {"below-minimum", "new-trend"}:
         last = last_generated_at if last_generated_at.tzinfo else last_generated_at.replace(tzinfo=UTC)
         wait = policy.cooldown_hours
         if reason == "below-target":
-            # Refill below the target on the next two-hour refresh.
-            wait = min(wait, 2)
+            # Refill below target on the next four-hour refresh.
+            wait = min(wait, 4)
         if now - last < timedelta(hours=wait) - timedelta(minutes=10):
             unchanged = inventory_at_last_generation is None or abs(available - inventory_at_last_generation) <= 1
             if unchanged:
