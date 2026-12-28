@@ -134,8 +134,9 @@ def test_quiz_only_categories_stay_quiz_only() -> None:
 
 def test_generation_failure_does_not_retire_live_content() -> None:
     source = (ROOT / "scripts" / "refresh_feed_content.py").read_text(encoding="utf-8")
-    assert "if created:" in source
-    assert "Nothing published; keeping the" in source
+    assert "acknowledged_pools = {" in source
+    assert "key in acknowledged_pools" in source
+    assert "finish_records(outcome" in source
 
 
 def test_generation_limit_and_cooldown() -> None:
@@ -177,8 +178,9 @@ def test_concurrent_generation_is_skipped_while_a_job_is_running() -> None:
 def test_refresh_runs_every_two_hours() -> None:
     workflow = (ROOT / ".github" / "workflows" / "refresh-feed-content.yml").read_text(encoding="utf-8")
     active = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
-    assert "schedule:" not in active
-    assert 'cron: "0 */2 * * *"' not in active
+    assert "schedule:" in active
+    assert 'cron: "0 */4 * * *"' in active
+    assert "extra+=(--scheduled)" in active
     assert "workflow_dispatch:" in active
     assert "pools:" in active
     assert "ignore_cooldown:" in active
