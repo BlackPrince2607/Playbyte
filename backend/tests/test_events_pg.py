@@ -63,7 +63,7 @@ async def db():
         await conn.execute(text("DROP TABLE IF EXISTS choice_votes, game_events, content_items, users CASCADE"))
         await conn.execute(text("DROP TYPE IF EXISTS user_status"))
         await conn.execute(text("CREATE TYPE user_status AS ENUM ('active', 'disabled', 'deleted')"))
-        await conn.run_sync(lambda c: ContentItem.metadata.create_all(c, tables=TABLES))
+        await conn.run_sync(lambda c: _TEST_METADATA.create_all(c, tables=TABLES))
     factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     async with factory() as s:
         s.add(ContentItem(id=PAIR, type="choice_pair", status="approved", attributes={"a": "Chai", "b": "Coffee", "split": 68}))
