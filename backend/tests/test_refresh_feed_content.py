@@ -51,6 +51,7 @@ class API:
         ]
         self.fail_live: str | None = None
         self.fail_finish = False
+        self.fail_finish_run: str | None = None
         self.fail_plan = False
         self.fail_retire = False
         self.fail_create_once = False
@@ -130,7 +131,10 @@ class API:
             return {"jobs": jobs}
         if path.endswith("/finish"):
             assert body
-            if self.fail_finish and "/generation-runs/" in path:
+            if (
+                "/generation-runs/" in path
+                and (self.fail_finish or (self.fail_finish_run and self.fail_finish_run in path))
+            ):
                 raise RuntimeError("finish unavailable")
             return {"status": body["status"]}
         if method == "GET" and path.endswith("/content/game-inventory"):
@@ -344,6 +348,31 @@ def test_generation_finish_failure_keeps_prior_feed(api: API) -> None:
     assert refresh.main() == 1
     assert api.payload("/request/finish")["status"] == "failed"
     assert api.transitioned("expired") == []
+
+
+def test_finish_ack_failure_preserves_only_that_pool(
+    api: API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.jobs = [job("en"), job("hi")]
+    api.fail_finish_run = "job-hi"
+    api.history.append({
+        "id": "hindi-working",
+        "status": "live",
+        **poll("पुराने समोसे को कैसे परोसोगे?", lang="hi"),
+    })
+    monkeypatch.setattr(
+        refresh,
+        "plan_agent_batch",
+        lambda *args, **kwargs: [
+            poll(EN),
+            poll("बारिश में समोसे के साथ कौन सी चटनी चुनोगे?", lang="hi"),
+        ],
+    )
+    assert refresh.main() == 1
+    assert api.payload("/job-en/finish")["status"] == "published"
+    assert api.transitioned("expired") == ["closed", "retired"]
+    assert api.transitioned("hindi-working") == []
+    assert api.transitioned("working") == []
 
 
 def test_game_upsert_runs_and_reports_partial_when_no_generation_jobs(
