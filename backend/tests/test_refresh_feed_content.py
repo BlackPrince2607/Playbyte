@@ -911,6 +911,11 @@ def test_complete_pool_publishes_when_another_pool_is_short(
         "options": ["कुरकुरा रखो", "नरम रखो"],
     }
     api.jobs = [job(count=1), job("hi", count=1)]
+    api.history.append({
+        "id": "hindi-working",
+        "status": "live",
+        **poll("पुराने समोसे को कैसे परोसोगे?", lang="hi"),
+    })
     monkeypatch.setattr(refresh, "plan_agent_batch", lambda *args, **kwargs: [poll(EN)])
     assert refresh.main() == 1
     assert api.transitioned("new-1") == ["ready", "live"]
@@ -918,7 +923,8 @@ def test_complete_pool_publishes_when_another_pool_is_short(
     assert api.payload("/job-hi/finish")["status"] == "failed"
     assert "retry=pending" in api.payload("/job-hi/finish")["notes"]
     assert api.transitioned("working") == []
-    assert api.transitioned("expired") == []
+    assert api.transitioned("expired") == ["closed", "retired"]
+    assert api.transitioned("hindi-working") == []
     assert hindi["contentLang"] == "hi"
 
 
