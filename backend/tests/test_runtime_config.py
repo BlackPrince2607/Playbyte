@@ -212,6 +212,24 @@ def test_runtime_config_rejects_unknown_disabled_generation_pool() -> None:
         pass
 
 
+def test_generation_budget_and_schedule_defaults_match_feed_policy() -> None:
+    cfg = default_config()
+    assert cfg["generation"]["maxBatchPerCall"] == 4
+    assert cfg["generation"]["maxModelCallsPerRun"] == 12
+    assert cfg["generation"]["scheduleCron"] == "0 */4 * * *"
+
+
+def test_generation_budget_rejects_values_above_feed_policy() -> None:
+    for key, value in (("maxBatchPerCall", 5), ("maxModelCallsPerRun", 13)):
+        cfg = default_config()
+        cfg["generation"][key] = value
+        try:
+            validate_config(cfg)
+            raise AssertionError(f"expected RuntimeConfigError for {key}")
+        except RuntimeConfigError:
+            pass
+
+
 def test_schedule_cron_must_have_five_fields() -> None:
     cfg = default_config()
     cfg["generation"]["scheduleCron"] = "hourly"
