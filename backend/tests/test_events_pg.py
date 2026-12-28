@@ -10,7 +10,8 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import MetaData, func, select, text
+from sqlalchemy import Column, MetaData, Table, func, select, text
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.common.auth import Actor
@@ -30,21 +31,21 @@ pytestmark = [
     pytest.mark.skipif(not DB_URL, reason="TEST_DATABASE_URL not set"),
 ]
 
-# This analytics test exercises authenticated-user events only. Build an isolated
-# schema copy without legacy guest-session foreign keys; do not create or depend
-# on a guest_sessions table in the test database.
+# This analytics test exercises authenticated-user events only. The minimal
+# parent table exists solely to satisfy legacy nullable FK metadata; no guest
+# session rows, APIs, or behavior are used by these tests.
 _TEST_METADATA = MetaData()
-for _table in (User.__table__, ContentItem.__table__, GameEvent.__table__, ChoiceVote.__table__):
+for _table in (User.__table__, ContentItem.__table__):
     _table.to_metadata(_TEST_METADATA)
-for _name in ("game_events", "choice_votes"):
-    _table = _TEST_METADATA.tables[_name]
-    for _constraint in list(_table.foreign_key_constraints):
-        if any(element.target_fullname.startswith("guest_sessions.") for element in _constraint.elements):
-            _table.constraints.remove(_constraint)
-    for _column in _table.columns:
-        if _column.name == "guest_session_id":
-            _column.foreign_keys.clear()
+Table(
+    "guest_sessions",
+    _TEST_METADATA,
+    Column("id", PGUUID(as_uuid=True), primary_key=True),
+)
+for _table in (GameEvent.__table__, ChoiceVote.__table__):
+    _table.to_metadata(_TEST_METADATA)
 TABLES = [
+    _TEST_METADATA.tables["guest_sessions"],
     _TEST_METADATA.tables[User.__tablename__],
     _TEST_METADATA.tables[ContentItem.__tablename__],
     _TEST_METADATA.tables[GameEvent.__tablename__],
@@ -63,7 +64,7 @@ async def db():
         _url(DB_URL), pool_size=30, max_overflow=10, connect_args={"server_settings": {"lock_timeout": "15s"}}
     )
     async with engine.begin() as conn:
-        await conn.execute(text("DROP TABLE IF EXISTS choice_votes, game_events, content_items, users CASCADE"))
+        await conn.execute(text("DROP TABLE IF EXISTS choice_votes, game_events, content_items, users, guest_sessions CASCADE"))
         await conn.execute(text("DROP TYPE IF EXISTS user_status"))
         await conn.execute(text("CREATE TYPE user_status AS ENUM ('active', 'disabled', 'deleted')"))
         await conn.run_sync(lambda c: _TEST_METADATA.create_all(c, tables=TABLES))
