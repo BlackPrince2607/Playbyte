@@ -404,10 +404,13 @@ async def claim_generation_plan(
     decisions = build_decisions(data, ignore_cooldown=ignore_cooldown)
     allowed_categories = set(cfg["generation"]["categories"])
     allowed_languages = set(cfg["generation"]["languages"])
+    disabled_pools = set(cfg["generation"]["disabledPools"])
     decisions = [
         decision
         for decision in decisions
-        if decision.category in allowed_categories and decision.language in allowed_languages
+        if decision.category in allowed_categories
+        and decision.language in allowed_languages
+        and f"{decision.category}:{decision.language}" not in disabled_pools
     ]
     if allowlist is not None:
         decisions = [decision for decision in decisions if (decision.category, decision.language) in allowlist]
