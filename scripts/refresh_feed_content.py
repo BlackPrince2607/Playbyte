@@ -1423,19 +1423,21 @@ def refresh(
     if args.dry_run:
         outcome.targets = {(slug, lang): args.per_category for slug in LIVE_CATEGORIES for lang in ("en", "hi")}
     else:
+        from app.modules.content.demand import MAX_MODEL_CALLS_PER_RUN
+
         ingest_topics(api_url=api_url, headers=headers, now=starts)
         limits = [
             request["details"]["maxCalls"] for request in outcome.requests
             if request.get("kind") in {"plan", "refresh"}
             and (request.get("details") or {}).get("maxCalls") is not None
         ]
-        plan_body: dict[str, Any] = {"maxCalls": min(limits)} if limits else {}
+        plan_body: dict[str, Any] = {"maxCalls": min(min(limits), MAX_MODEL_CALLS_PER_RUN)} if limits else {}
         allowlist = parse_pool_allowlist(getattr(args, "pools", None))
         if allowlist is not None:
             if not api_supports_pool_allowlist(api_url=api_url):
                 raise RuntimeError("Deployed API cannot target an explicit pool allowlist")
             plan_body["pools"] = allowlist
-            plan_body["maxCalls"] = len(allowlist)
+            plan_body["maxCalls"] = min(len(allowlist), MAX_MODEL_CALLS_PER_RUN)
         if getattr(args, "ignore_cooldown", False):
             if not api_supports_ignore_cooldown(api_url=api_url):
                 raise RuntimeError("Deployed API cannot ignore generation cooldown for this refresh")
