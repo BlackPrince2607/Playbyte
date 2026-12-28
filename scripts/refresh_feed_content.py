@@ -66,6 +66,10 @@ def req(method: str, url: str, *, headers: dict[str, str], body: dict | None = N
             last_error = RuntimeError(f"{method} {url} -> {exc.code}: {detail}")
             if method.upper() != "GET" or exc.code not in {502, 503, 504} or attempt == attempts - 1:
                 raise last_error from exc
+        except TimeoutError as exc:
+            # A read timeout is not a transient response: do not retry it and amplify
+            # load on an already-slow API. Preserve the exact endpoint in the run log.
+            raise RuntimeError(f"{method} {url} -> read timed out after 60s; request was not retried") from exc
         except urllib.error.URLError as exc:
             last_error = RuntimeError(f"{method} {url} -> {exc.reason}")
             if method.upper() != "GET" or attempt == attempts - 1:
