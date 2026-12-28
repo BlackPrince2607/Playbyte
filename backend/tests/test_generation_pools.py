@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from app.modules.content.demand import (
     CATEGORIES,
     LANGUAGES,
+    MAX_MODEL_CALLS_PER_RUN,
     DemandSignals,
     InventoryPolicy,
     InventorySnapshot,
@@ -37,9 +38,8 @@ def test_every_category_language_pool_is_checked_for_generation() -> None:
             assert decision.reason == "below-minimum"
             decisions.append(decision)
     planned = plan_generation(decisions)
-    assert {(row.category, row.language) for row in planned} == {
-        (category, language) for category in CATEGORIES for language in LANGUAGES
-    }
+    assert len(planned) == MAX_MODEL_CALLS_PER_RUN == 12
+    assert len({(row.category, row.language) for row in planned}) == 12
     assert hidden <= set(CATEGORIES)
 
 
