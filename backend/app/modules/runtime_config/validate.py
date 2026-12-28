@@ -171,7 +171,7 @@ def validate_config(raw: dict[str, Any] | None) -> dict[str, Any]:
     inventory["maxInventory"] = _int(inventory.get("maxInventory"), "inventory.maxInventory", minimum=1, maximum=200)
     if not inventory["minInventory"] <= inventory["targetInventory"] <= inventory["maxInventory"]:
         raise RuntimeConfigError("inventory requires min <= target <= max")
-    inventory["generationBatchSize"] = _int(inventory.get("generationBatchSize"), "inventory.generationBatchSize", minimum=1, maximum=20)
+    inventory["generationBatchSize"] = _int(inventory.get("generationBatchSize"), "inventory.generationBatchSize", minimum=1, maximum=4)
     inventory["cooldownHours"] = _int(inventory.get("cooldownHours"), "inventory.cooldownHours", minimum=0, maximum=72)
 
     languages = cfg["languages"]
