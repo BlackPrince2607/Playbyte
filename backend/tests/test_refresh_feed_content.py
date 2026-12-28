@@ -1054,3 +1054,21 @@ def test_bad_trailer_host_or_id_is_not_playable() -> None:
     assert news_trends.youtube_id(f"https://youtu.be/{video_id}?t=3") == video_id
     assert news_trends.youtube_id(f"https://notyoutube.com/watch?v={video_id}") is None
     assert news_trends.youtube_id(f"https://youtu.be/{video_id}extra") is None
+
+
+def test_read_timeout_identifies_endpoint_and_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+
+    def timeout(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(refresh.urllib.request, "urlopen", timeout)
+    with pytest.raises(RuntimeError, match=r"GET https://api\.example/v1/admin/moments/history.*not retried"):
+        refresh.req(
+            "GET",
+            "https://api.example/v1/admin/moments/history",
+            headers={},
+        )
+    assert calls == 1
