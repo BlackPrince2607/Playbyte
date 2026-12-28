@@ -1152,21 +1152,23 @@ class RefreshOutcome:
         self.previous: list[dict[str, Any]] = []
 
 
-def finish_records(outcome: RefreshOutcome, *, api_url: str, headers: dict[str, str]) -> bool:
+def finish_records(
+    outcome: RefreshOutcome, *, api_url: str, headers: dict[str, str]
+) -> set[tuple[str, str]]:
+    """Finish every claimed job and return only pools whose publication was acknowledged."""
     published = Counter(pool(row) for row in outcome.published)
-    ok = not outcome.errors
+    acknowledged: set[tuple[str, str]] = set()
+    failed: set[tuple[str, str]] = set()
     for job in outcome.jobs:
         key = pool(job)
         actual = published[key]
         requested = int(job["count"])
         rejected = outcome.rejected[key]
         error = outcome.generation_errors.get(key)
-        # Rejections are candidate-level quality outcomes, not a pool failure
-        # when enough other candidates were accepted to fill the requested target.
+        # Candidate-level rejections are acceptable when the pool still fills its target.
         status = "published" if actual >= requested and not error else (
             "partial" if actual else "failed"
         )
-        ok &= status == "published"
         notes = f"requested={requested} shortfall={max(0, requested - actual)} reason={job.get('reason')}"
         if error:
             notes += f" generation_error={error}"
@@ -1183,10 +1185,14 @@ def finish_records(outcome: RefreshOutcome, *, api_url: str, headers: dict[str, 
             )
             if result.get("status") != status:
                 raise RuntimeError(f"Unacknowledged status {status}: {result}")
+            if status == "published":
+                acknowledged.add(key)
+            else:
+                failed.add(key)
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL generation job finish {job['runId']}: {exc}", flush=True)
-            ok = False
-    return ok
+            failed.add(key)
+    return acknowledged - failed
 
 
 def finish_cms_requests(
@@ -1306,9 +1312,10 @@ def main() -> int:
     # refresh when every claimed pool reached its publication target. Pool
     # shortfalls are recorded above as errors and still keep the previous feed.
     ok = not (outcome.errors or outcome.generation_errors)
-    if not args.dry_run:
-        records_ok = finish_records(outcome, api_url=api_url, headers=headers)
-        ok = records_ok and ok
+    acknowledged_pools = {
+        key for key, target in outcome.targets.items()
+        if published[key] >= target and key not in outcome.generation_errors
+    } if args.dry_run else finish_records(outcome, api_url=api_url, headers=headers)
 
     retired = 0
     created = len(outcome.published)
@@ -1319,7 +1326,9 @@ def main() -> int:
     complete_pools = {
         key
         for key, target in outcome.targets.items()
-        if published_by_pool[key] >= target and key not in outcome.generation_errors
+        if published_by_pool[key] >= target
+        and key not in outcome.generation_errors
+        and key in acknowledged_pools
     }
     if created and not args.skip_retire and complete_pools:
         healthy_previous = [row for row in outcome.previous if pool(row) in complete_pools]
