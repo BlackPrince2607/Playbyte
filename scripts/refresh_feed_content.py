@@ -1299,7 +1299,11 @@ def main() -> int:
     for error in outcome.errors:
         print(f"FAIL refresh: {error}", flush=True)
 
-    ok = not (outcome.errors or outcome.generation_errors or outcome.rejected)
+    # Candidate-level rejections are an expected quality-control outcome. They
+    # must remain visible in run metrics, but should not fail an otherwise complete
+    # refresh when every claimed pool reached its publication target. Pool
+    # shortfalls are recorded above as errors and still keep the previous feed.
+    ok = not (outcome.errors or outcome.generation_errors)
     if not args.dry_run:
         records_ok = finish_records(outcome, api_url=api_url, headers=headers)
         ok = records_ok and ok
