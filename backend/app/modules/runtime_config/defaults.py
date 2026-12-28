@@ -53,7 +53,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "categories": list(CATEGORIES),
         "maxBatchPerCall": MAX_BATCH_PER_CALL,
         "maxModelCallsPerRun": MAX_MODEL_CALLS_PER_RUN,
-        "scheduleCron": "0 */2 * * *",
+        "scheduleCron": "0 */4 * * *",
         "scheduleEnabled": False,
         "promptSuffix": "",
         "promptOverrides": {},
