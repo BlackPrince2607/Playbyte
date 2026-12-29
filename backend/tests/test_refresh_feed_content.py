@@ -1004,6 +1004,43 @@ def test_generation_retries_a_short_pool_with_a_changed_focus(monkeypatch: pytes
     assert "Retry 2" in str(calls[1].get("retryFocus") or "")
 
 
+def test_generation_retries_cannot_starve_later_claimed_pools(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[dict[str, str]]] = []
+
+    def fake_call(messages):
+        calls.append(messages)
+        return {"candidates": []}
+
+    def generate(slug, need, **kwargs):
+        kwargs["call_model"]([])
+        return []
+
+    monkeypatch.setattr(agent, "call_openai", fake_call)
+    monkeypatch.setattr(agent, "agent_candidates", generate)
+    monkeypatch.setattr(agent, "agent_candidates_hi", generate)
+    jobs = [
+        {"category": slug, "language": "en", "count": 1, "runId": f"job-{slug}"}
+        for slug in (
+            "bollywood", "mythology", "tv-serials", "cricket", "indian-foods",
+            "football", "general-knowledge", "kpop", "boys-girls",
+            "math-puzzles", "memory-games", "word-puzzles",
+        )
+    ]
+    errors: dict[tuple[str, str], str] = {}
+    rows = refresh.plan_agent_batch(
+        [],
+        per_category=1,
+        window_ends=datetime.now(UTC) + timedelta(hours=2),
+        window_hours=1,
+        jobs=jobs,
+        errors=errors,
+    )
+
+    assert rows == []
+    assert len(calls) == 12
+    assert errors == {}
+
+
 def test_feed_generation_enforces_one_shared_model_call_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
