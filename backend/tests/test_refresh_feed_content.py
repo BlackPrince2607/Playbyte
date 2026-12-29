@@ -917,6 +917,7 @@ def test_quality_review_hold_tries_the_next_candidate(
     assert [row["prompt"] for row in api.created] == [spare]
     assert api.payload("/job-en/finish")["status"] == "published"
     assert api.payload("/job-en/finish")["rejected"] == 0
+    assert "held=1" in str(api.payload("/job-en/finish").get("notes") or "")
     assert api.transitioned("working") == []
 
 
@@ -1086,7 +1087,7 @@ def test_scheduled_refresh_stops_when_runtime_schedule_is_disabled(
         "argv",
         [str(SCRIPT), "--api-url", "https://local-test.invalid", "--scheduled"],
     )
-    assert refresh.main() == 0
+    assert refresh.main() == 1
     assert not any(path.endswith("/generation-plan") for _, path, _ in api.calls)
 
 
@@ -1112,7 +1113,7 @@ def test_read_timeout_identifies_endpoint_and_is_not_retried(
     with pytest.raises(
         RuntimeError,
         match=r"GET https://api\.example/v1/admin/moments/history timed out after \d+\.\ds "
-        r"\(socket timeout 60s; response read/connect\); request was not retried",
+        r"\(socket timeout 120s; response read/connect\); request was not retried",
     ):
         refresh.req(
             "GET",
@@ -1154,7 +1155,8 @@ def test_post_timeout_is_single_attempt(
     monkeypatch.setattr(refresh.urllib.request, "urlopen", timeout)
     with pytest.raises(
         RuntimeError,
-        match=r"POST https://api\.example/v1/admin/content/generation-plan timed out after .*not retried",
+        match=r"POST https://api\.example/v1/admin/content/generation-plan timed out after .* "
+        r"\(socket timeout 60s; response read/connect\); request was not retried",
     ):
         refresh.req(
             "POST",

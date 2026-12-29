@@ -144,6 +144,36 @@ def marked_answers(options: list[Any]) -> list[str]:
     return [_label(option) for option in options if _correct(option)]
 
 
+def answer_aliases(options: list[Any]) -> list[str]:
+    """Explicit alternate forms of the marked answer, such as an English alias for a Hindi card."""
+    aliases: list[str] = []
+    for option in options:
+        if not _correct(option):
+            continue
+        values: list[Any] = []
+        if isinstance(option, dict):
+            values.extend([option.get("englishAlias"), option.get("answerEn"), option.get("englishAnswer")])
+            raw_aliases = option.get("aliases")
+            if isinstance(raw_aliases, list):
+                values.extend(raw_aliases)
+            elif isinstance(raw_aliases, str):
+                values.append(raw_aliases)
+        else:
+            values.extend(
+                [
+                    getattr(option, "english_alias", None),
+                    getattr(option, "englishAlias", None),
+                    getattr(option, "aliases", None),
+                ]
+            )
+        for value in values:
+            if isinstance(value, list):
+                aliases.extend(str(item).strip() for item in value if str(item).strip())
+            elif isinstance(value, str) and value.strip():
+                aliases.append(value.strip())
+    return list(dict.fromkeys(aliases))
+
+
 def host_is_reliable(url: str) -> bool:
     try:
         parsed = urllib.parse.urlparse(url)
@@ -742,6 +772,24 @@ def deterministic_math(prompt: str, options: list[Any]) -> VerificationResult | 
         others = [value for value in numbers if value not in squares]
         if len(others) == 1 and len(squares) >= 3 and answer is not None:
             expected = float(others[0])
+    leftover = re.search(
+        r"(?i)(?:has|have)\s+(\d+).{0,40}?(?:eat|ate|eaten)\s+(\d+).{0,40}?(?:left|remain)",
+        text,
+    )
+    if expected is None and leftover:
+        expected = float(leftover.group(1)) - float(leftover.group(2))
+    absent = re.search(
+        r"(?i)(\d+)\s+students?.{0,40}?(\d+)\s+(?:are\s+)?absent.{0,40}?present",
+        text,
+    )
+    if expected is None and absent:
+        expected = float(absent.group(1)) - float(absent.group(2))
+    hindi_left = re.search(
+        r"(\d+).{0,24}में से\s*(\d+).{0,24}(?:खा|निकाल).{0,24}(?:बचे|बचीं|बची|बाकी|शेष)",
+        text,
+    )
+    if expected is None and hindi_left:
+        expected = float(hindi_left.group(1)) - float(hindi_left.group(2))
     if expected is None:
         return None
     evidence = [Evidence("deterministic:arithmetic", f"Computed result: {expected:g}", f"{expected:g}")]
@@ -993,7 +1041,12 @@ def verify_moment(
         return curated
 
     marked = marked_answers(options)[0]
-    submitted = check_submitted_evidence(evidence, marked, fetch=fetch)
+    submitted = check_submitted_evidence(
+        evidence,
+        marked,
+        fetch=fetch,
+        accepted_answers=answer_aliases(options),
+    )
     if submitted:
         if submitted.status == VERIFIED and explanation is not None and explanation.strip() and _norm(marked) not in _norm(explanation) and len(explanation.strip()) >= 8:
             # An explanation that never refers to the answer does not by itself

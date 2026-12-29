@@ -253,6 +253,23 @@ def withhold_hidden_generation(
     return withheld
 
 
+def select_fair_jobs(decisions: list[GenerationDecision], max_calls: int) -> list[GenerationDecision]:
+    """Give each category one call before any category receives a second language slot."""
+    remaining = [decision for decision in decisions if decision.generate]
+    planned: list[GenerationDecision] = []
+    seen_categories: set[str] = set()
+    limit = max(0, max_calls)
+    while remaining and len(planned) < limit:
+        index = next((i for i, decision in enumerate(remaining) if decision.category not in seen_categories), None)
+        if index is None:
+            seen_categories.clear()
+            index = 0
+        pick = remaining.pop(index)
+        planned.append(pick)
+        seen_categories.add(pick.category)
+    return planned
+
+
 def plan_generation(
     decisions: list[GenerationDecision],
     *,
@@ -272,7 +289,7 @@ def plan_generation(
             decision.language,
         )
     )
-    return wanted[: max(0, max_calls)]
+    return select_fair_jobs(wanted, max_calls)
 
 
 def normalize_pool_allowlist(pools: Any) -> frozenset[tuple[str, str]] | None:

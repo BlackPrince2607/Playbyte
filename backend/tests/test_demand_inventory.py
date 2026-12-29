@@ -13,6 +13,7 @@ from app.modules.content.demand import (
     decide_generation,
     normalize_pool_allowlist,
     plan_generation,
+    select_fair_jobs,
     validate_generation_count,
 )
 from app.modules.feed.game_interests import game_matches_interests
@@ -207,6 +208,9 @@ def test_pool_allowlist_and_count_policy() -> None:
         raise AssertionError("unknown pool accepted")
     except ValueError:
         pass
+    crowded = [decide(category, language, 0) for category in CATEGORIES for language in LANGUAGES]
+    fair = select_fair_jobs([decision for decision in crowded if decision.category not in {"maths", "math-puzzles", "word-puzzles"}], 12)
+    assert len({decision.category for decision in fair}) == 10
     validate_generation_count(available=0, count=4, policy=InventoryPolicy())
     try:
         validate_generation_count(available=0, count=5, policy=InventoryPolicy())

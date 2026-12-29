@@ -37,6 +37,7 @@ from app.modules.content.demand import (
     available_inventory,
     decide_generation,
     normalize_pool_allowlist,
+    select_fair_jobs,
     validate_generation_count,
     withhold_hidden_generation,
 )
@@ -432,11 +433,8 @@ async def claim_generation_plan(
     # Least recently attempted shortages go first so a failing category cannot occupy every run.
     decisions.sort(key=lambda decision: (0 if decision.reason == "below-minimum" else 1, last_attempt(decision), -decision.priority))
     ordered = list(decisions)
-    if limit is None:
-        # Preserve rotation order inside the call budget.
-        planned = [decision for decision in ordered if decision.generate][: int(cfg["generation"]["maxModelCallsPerRun"])]
-    else:
-        planned = [decision for decision in ordered if decision.generate][:limit]
+    budget = int(cfg["generation"]["maxModelCallsPerRun"]) if limit is None else limit
+    planned = select_fair_jobs(ordered, budget)
     for decision in planned:
         policy = data["policies"][decision.category]
         try:

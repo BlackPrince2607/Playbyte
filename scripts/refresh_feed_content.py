@@ -70,7 +70,7 @@ def req(method: str, url: str, *, headers: dict[str, str], body: dict | None = N
     data = None if body is None else json.dumps(body).encode()
     attempts = 3 if method.upper() == "GET" else 1
     last_error: Exception | None = None
-    timeout_seconds = 60
+    timeout_seconds = 120 if method.upper() == "GET" else 60
     endpoint = urllib.parse.urlsplit(url)
     endpoint_label = f"{endpoint.path}" + (f"?{endpoint.query}" if endpoint.query else "")
     for attempt in range(attempts):
@@ -681,6 +681,7 @@ def recovered_draft_issue(
             concept_key=moment.get("conceptKey"),
             explanation=moment.get("explanation"),
             verification_status=moment.get("verificationStatus"),
+            evidence=moment.get("evidence") if isinstance(moment.get("evidence"), list) else None,
             history=others,
         )
     )
@@ -1211,6 +1212,7 @@ class RefreshOutcome:
         self.published: list[dict[str, Any]] = []
         self.staged: list[dict[str, Any]] = []
         self.rejected: Counter[tuple[str, str]] = Counter()
+        self.held: Counter[tuple[str, str]] = Counter()
         self.generation_errors: dict[tuple[str, str], str] = {}
         self.errors: list[str] = []
         self.previous: list[dict[str, Any]] = []
@@ -1229,6 +1231,7 @@ def finish_records(
         actual = published[key]
         requested = int(job["count"])
         rejected = outcome.rejected[key]
+        held = outcome.held[key]
         error = outcome.generation_errors.get(key)
         # Candidate-level rejections are acceptable when the pool still fills its target.
         status = "published" if actual >= requested and not error else (
@@ -1241,6 +1244,8 @@ def finish_records(
             notes += " retry=pending"
         if rejected:
             notes += f" rejected={rejected}"
+        if held:
+            notes += f" held={held}"
         try:
             result = req(
                 "POST",
@@ -1351,7 +1356,8 @@ def main() -> int:
         generation = ((runtime.get("config") or {}).get("generation") or {}) if isinstance(runtime, dict) else {}
         if not generation.get("scheduleEnabled"):
             print("Scheduled generation is disabled by runtime config.", flush=True)
-            return 0
+            print("Publication: published=0 rejected=0 requested=0 retired=0 result=incomplete dry_run=False", flush=True)
+            return 1
         print(
             f"Scheduled generation enabled; runtime cron {generation.get('scheduleCron') or 'unset'}.",
             flush=True,
@@ -1423,7 +1429,7 @@ def main() -> int:
         ok = finish_cms_requests(outcome, api_url=api_url, headers=headers, ok=ok)
     print(
         f"Publication: published={created} rejected={sum(outcome.rejected.values())} "
-        f"requested={sum(outcome.targets.values())} retired={retired} "
+        f"held={sum(outcome.held.values())} requested={sum(outcome.targets.values())} retired={retired} "
         f"result={'success' if ok else 'incomplete'} dry_run={args.dry_run}",
         flush=True,
     )
@@ -1813,6 +1819,7 @@ def refresh(
                 concept_key=moment.get("conceptKey"),
                 explanation=moment.get("explanation"),
                 verification_status=moment.get("verificationStatus"),
+                evidence=moment.get("evidence") if isinstance(moment.get("evidence"), list) else None,
                 self_reported_score=moment.get("qualityScore"),
             )
         )
@@ -1874,6 +1881,7 @@ def refresh(
             dry_run=args.dry_run,
         )
         if staged_id == "review":
+            outcome.held[key] += 1
             print(
                 f"HOLD quality_review {key[1]}/{key[0]}: {str(moment.get('prompt') or '')[:60]}",
                 flush=True,

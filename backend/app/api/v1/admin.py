@@ -50,6 +50,8 @@ class OptionIn(BaseModel):
     imageKey: str | None = Field(default=None, validation_alias=AliasChoices("imageKey", "image_key"))
     isCorrect: bool = Field(default=False, validation_alias=AliasChoices("isCorrect", "is_correct"))
     sortOrder: int | None = None
+    aliases: list[str] | None = None
+    englishAlias: str | None = Field(default=None, validation_alias=AliasChoices("englishAlias", "english_alias", "answerEn"))
 
 
 class MomentCreateIn(BaseModel):

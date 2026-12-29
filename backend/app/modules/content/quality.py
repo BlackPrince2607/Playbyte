@@ -151,6 +151,7 @@ class Candidate:
     concept_key: str | None = None
     explanation: str | None = None
     verification_status: str | None = None
+    evidence: list[dict[str, Any]] | None = None
     self_reported_score: float | None = None
     topic_expired: bool = False
     allow_multiple_correct: bool = False
@@ -264,6 +265,14 @@ def arithmetic_issue(prompt: str, options: list[dict[str, Any]]) -> tuple[str | 
     correct = [opt for opt in options if opt.get("isCorrect")]
     if len(correct) != 1:
         return None, False
+    from app.modules.content.verification import REJECTED, VERIFIED, deterministic_math
+
+    math = deterministic_math(prompt, options)
+    if math is not None:
+        if math.status == REJECTED:
+            return math.reason or "incorrect-answer", True
+        if math.status == VERIFIED:
+            return None, True
     marked = _number(str(correct[0].get("label") or ""))
     expected: float | None = None
     expr = _EXPR.search(prompt or "")
@@ -461,6 +470,8 @@ def evaluate_candidate(
                 content_format=fmt,
                 content_type=candidate.content_type,
                 tags=list(candidate.tags or []),
+                evidence=candidate.evidence,
+                explanation=candidate.explanation,
             )
             if puzzle_decision.status == REJECTED and puzzle_decision.method == "deterministic-puzzle":
                 reasons.append(puzzle_decision.reason or "broken-puzzle")
