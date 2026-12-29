@@ -1011,7 +1011,10 @@ def test_generation_retries_cannot_starve_later_claimed_pools(monkeypatch: pytes
         calls.append(messages)
         return {"candidates": []}
 
+    attempted_pools: list[str] = []
+
     def generate(slug, need, **kwargs):
+        attempted_pools.append(slug)
         kwargs["call_model"]([])
         return []
 
@@ -1036,8 +1039,10 @@ def test_generation_retries_cannot_starve_later_claimed_pools(monkeypatch: pytes
         errors=errors,
     )
 
-    assert rows == []
-    assert len(calls) == 12
+    # Every claimed pool receives its first generation pass. Local puzzle
+    # fallbacks may still contribute valid rows without consuming model calls.
+    assert attempted_pools == [job["category"] for job in jobs]
+    assert len(calls) <= 12
     assert errors == {}
 
 
