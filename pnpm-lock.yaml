@@ -11,7 +11,7 @@ overrides:
   brace-expansion@>=1.0.0 <1.1.20: 1.1.20
   brace-expansion@>=5.0.0 <5.0.11: 5.0.11
   compression@<1.8.2: 1.8.2
-  node-forge@<=1.4.0: 1.4.1
+  node-forge@<=1.4.5: 1.4.6
   postcss@>=8.0.0 <=8.5.17: 8.5.18
   source-map-js@>=1.0.0 <1.2.2: 1.2.2
   websocket-driver@<0.8.3: 0.8.3
@@ -4023,8 +4023,8 @@ packages:
     resolution: {integrity: sha512-kXs9Go0cah0qHVV2v389IXQLdLCeE1xfFtjOAF+iobu0OIoG1pje8At2vMHyaPMiPMnG/LWP50twML21eMcAag==}
     engines: {node: '>= 0.4'}
 
-  node-forge@1.4.1:
-    resolution: {integrity: sha512-w5/MfWaeMrpR/5ba6fZyAUTLSuE6aYz7H/3cYrqwZEmf5eQS3IaaLgJt4MBv7HglGFWmV22K8h4U18RJQmw/ow==}
+  node-forge@1.4.6:
+    resolution: {integrity: sha512-TfSckJ2cQVc0278DYavJwgd0CZPs7RJQa+2C4djhAgfkw7WFUnSN6XxappCOylq55VBJKKI+7sHM5IdolkXjDg==}
     engines: {node: '>= 6.13.0'}
 
   node-int64@0.4.0:
@@ -5735,7 +5735,7 @@ snapshots:
       glob: 13.0.6
       lan-network: 0.2.1
       multitars: 1.0.2
-      node-forge: 1.4.1
+      node-forge: 1.4.6
       npm-package-arg: 11.0.3
       ora: 3.4.0
       picomatch: 4.0.7
@@ -5771,7 +5771,7 @@ snapshots:
 
   '@expo/code-signing-certificates@0.0.6':
     dependencies:
-      node-forge: 1.4.1
+      node-forge: 1.4.6
 
   '@expo/config-plugins@57.0.10(typescript@6.0.3)':
     dependencies:
@@ -9714,7 +9714,7 @@ snapshots:
       object.entries: 1.1.9
       semver: 6.3.1
 
-  node-forge@1.4.1: {}
+  node-forge@1.4.6: {}
 
   node-int64@0.4.0: {}
 
