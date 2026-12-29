@@ -1114,3 +1114,5 @@ def test_read_timeout_identifies_endpoint_and_is_not_retried(monkeypatch: pytest
             headers={},
         )
     assert calls == 1
+
+# CI trigger: verify all pull-request checks on the updated branch head.
