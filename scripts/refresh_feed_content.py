@@ -866,8 +866,9 @@ def plan_agent_batch(
         print(f"MODEL CALL {model_calls}/{MAX_MODEL_CALLS_PER_RUN}", flush=True)
         return call_openai(messages)
 
-    for job in requested:
+    for job_index, job in enumerate(requested):
         slug, lang = pool(job)
+        remaining_jobs = len(requested) - job_index - 1
         need = int(job["count"])
         if model_calls >= MAX_MODEL_CALLS_PER_RUN and slug != "word-puzzles":
             if errors is not None:
@@ -893,6 +894,16 @@ def plan_agent_batch(
         kept_prompts: list[str] = []
         # Bounded retries: a short pool gets another pass with a new topic/format focus.
         for attempt in range(1, 3):
+            # Reserve one first-pass model call for every remaining claimed pool.
+            # A retry must never consume the budget needed to give another pool
+            # its initial generation attempt.
+            if attempt > 1 and model_calls >= MAX_MODEL_CALLS_PER_RUN - remaining_jobs:
+                print(
+                    f"DEFER retry {lang}/{slug}: preserving model-call budget for "
+                    f"{remaining_jobs} remaining pool(s)",
+                    flush=True,
+                )
+                break
             pass_memory = dict(memory)
             pass_avoid = [*avoid, *kept_prompts]
             if attempt > 1:
