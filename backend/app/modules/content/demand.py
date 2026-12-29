@@ -229,12 +229,40 @@ def decide_generation(
     )
 
 
+def withhold_hidden_generation(
+    decisions: list[GenerationDecision],
+    hidden_categories: set[str] | frozenset[str],
+    *,
+    allow_hidden: bool = False,
+) -> list[GenerationDecision]:
+    """Keep hidden categories out of the default generation budget.
+
+    Empty hidden pools otherwise sort as below-minimum and occupy every run.
+    An explicit pool allowlist can still request them.
+    """
+    if allow_hidden or not hidden_categories:
+        return decisions
+    withheld: list[GenerationDecision] = []
+    for decision in decisions:
+        if decision.category in hidden_categories and decision.generate:
+            decision.generate = False
+            decision.count = 0
+            decision.reason = "category-hidden"
+            decision.estimated_cost_usd = 0.0
+        withheld.append(decision)
+    return withheld
+
+
 def plan_generation(
     decisions: list[GenerationDecision],
     *,
     max_calls: int = MAX_MODEL_CALLS_PER_RUN,
+    include_hidden: bool = False,
 ) -> list[GenerationDecision]:
     """Bound model usage. Categories below minimum are kept ahead of optional demand work."""
+    from app.modules.feed.availability import disabled_category_slugs
+
+    withhold_hidden_generation(decisions, disabled_category_slugs(), allow_hidden=include_hidden)
     wanted = [decision for decision in decisions if decision.generate]
     wanted.sort(
         key=lambda decision: (

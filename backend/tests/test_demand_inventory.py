@@ -50,7 +50,10 @@ def test_all_13_categories_keep_a_minimum_in_both_languages() -> None:
     ]
     assert all(decision.generate and decision.reason == "below-minimum" for decision in decisions)
     planned = plan_generation(decisions, max_calls=len(decisions))
-    assert category_has_baseline(planned, snapshots, {category: 6 for category in CATEGORIES})
+    hidden = {"maths", "math-puzzles", "word-puzzles"}
+    visible = [item for item in snapshots if item.category not in hidden]
+    assert category_has_baseline(planned, visible, {category: 6 for category in CATEGORIES})
+    assert not any(decision.category in hidden for decision in planned)
 
 
 def test_english_and_hindi_inventory_are_independent() -> None:

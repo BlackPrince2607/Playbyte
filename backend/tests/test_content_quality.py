@@ -116,6 +116,14 @@ def test_poor_quality_poll_is_rejected() -> None:
     result = evaluate_candidate(poll("Who is your favourite actor?", ["Shah Rukh Khan", "Aamir Khan"]))
     assert "meaningless-poll" in result.rejection_reasons
     assert result.outcome == "rejected"
+    generic = evaluate_candidate(
+        poll("Homemade comfort: What would you choose?", ["Khichdi", "Dal rice"], category="indian-foods", content_format="this_or_that")
+    )
+    assert "meaningless-poll" in generic.rejection_reasons
+    hindi = evaluate_candidate(
+        poll("किसके साथ खेलना चाहोगे?", ["रोहित", "विराट"], category="football", content_format="this_or_that", language="hi")
+    )
+    assert "meaningless-poll" in hindi.rejection_reasons
     pair = evaluate_game_item(
         {
             "id": "choice.live.en.abc",

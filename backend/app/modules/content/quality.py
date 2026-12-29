@@ -39,7 +39,8 @@ _LAZY_POLL = re.compile(
     r"sweet\s+or\s+spicy\s*\??\s*$|"
     r"android\s+or\s+(?:iphone|ios)\s*\??\s*$|"
     r"(?:theatre|theater)\s+or\s+ott\s*\??\s*$|"
-    r"which\s+story\s+are\s+you\s+following\s*\??"
+    r"which\s+story\s+are\s+you\s+following\s*\??|"
+    r".{0,40}what\s+would\s+you\s+(?:choose|pick)\s*\??"
     r")"
 )
 _GENERIC_PREFERENCE = re.compile(
@@ -49,7 +50,8 @@ _GENERIC_PREFERENCE = re.compile(
     r")\s*\??\s*$"
 )
 _LAZY_POLL_HI = re.compile(
-    r"(आपका\s+(?:पसंदीदा|favourite)|क्या\s+आपको\s+.+\s+पसंद\s+है|चाय\s+या\s+कॉफ़ी|आज\s+कौन\s+सी\s+खबर\s+फॉलो)"
+    r"(आपका\s+(?:पसंदीदा|favourite)|क्या\s+आपको\s+.+\s+पसंद\s+है|चाय\s+या\s+कॉफ़ी|आज\s+कौन\s+सी\s+खबर\s+फॉलो|"
+    r"आप\s+क्या\s+चुनेंगे|किसके\s+साथ\s+खेलना\s+चाहोगे)"
 )
 _AI_PHRASE = re.compile(
     r"(?i)\b(as an ai|delve into|it is important to note|in today's fast-paced|unlock the|tapestry|"

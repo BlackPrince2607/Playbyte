@@ -819,12 +819,63 @@ def _fetch(url: str, timeout: float = 8.0) -> str | None:
     return " ".join(html.unescape(text).split())
 
 
+def _accepted_needles(answer: str, accepted_answers: list[str] | None) -> list[str]:
+    needles = [_norm(answer)]
+    for value in accepted_answers or []:
+        normalized = _norm(value)
+        if normalized and normalized not in needles:
+            needles.append(normalized)
+    return [needle for needle in needles if needle]
+
+
+def repair_evidence_excerpts(
+    evidence: list[Any] | None,
+    answer: str,
+    *,
+    accepted_answers: list[str] | None = None,
+    fetch: Callable[[str], str | None] | None = None,
+) -> list[Any] | None:
+    """Replace a paraphrased excerpt with a retrieved sentence that actually supports the answer."""
+    if not isinstance(evidence, list):
+        return evidence
+    fetch = fetch or _fetch
+    needles = _accepted_needles(answer, accepted_answers)
+    repaired: list[Any] = []
+    for entry in evidence:
+        if not isinstance(entry, dict):
+            repaired.append(entry)
+            continue
+        url = str(entry.get("source") or entry.get("url") or "").strip()
+        excerpt = " ".join(str(entry.get("excerpt") or "").split())
+        if not url or not host_is_reliable(url):
+            repaired.append(entry)
+            continue
+        page = fetch(url)
+        if page is None or (excerpt and _norm(excerpt) in _norm(page)):
+            repaired.append(entry)
+            continue
+        replacement = None
+        for sentence in re.split(r"(?<=[.!?।])\s+", page):
+            cleaned = " ".join(sentence.split())
+            if len(cleaned) < 12:
+                continue
+            if any(needle in _norm(cleaned) for needle in needles):
+                replacement = cleaned
+                break
+        if replacement:
+            repaired.append({**entry, "excerpt": replacement})
+        else:
+            repaired.append(entry)
+    return repaired
+
+
 def check_submitted_evidence(
     evidence: list[Any] | None,
     answer: str,
     *,
     fetch: Callable[[str], str | None] | None = None,
     content_type: str = "trivia",
+    accepted_answers: list[str] | None = None,
 ) -> VerificationResult | None:
     """Validate evidence supplied with content by retrieving the cited pages."""
     if not evidence:
@@ -863,7 +914,8 @@ def check_submitted_evidence(
         if negated:
             problems.append("evidence-negates-answer")
             continue
-        if _norm(answer) and _norm(answer) in _norm(excerpt):
+        needles = _accepted_needles(answer, accepted_answers)
+        if needles and any(needle in _norm(excerpt) for needle in needles):
             supported.append(item)
         else:
             problems.append("evidence-does-not-support-answer")
@@ -1228,7 +1280,14 @@ def verify_game_item(
         answer = str(item.get("answer") or "").strip()
         if not answer:
             return _result(REJECTED, "structure", item_type, "missing-answer")
-        submitted = check_submitted_evidence(evidence, answer, fetch=fetch, content_type=item_type)
+        aliases = [str(alias).strip() for alias in item.get("aliases") or [] if str(alias).strip()]
+        submitted = check_submitted_evidence(
+            evidence,
+            answer,
+            fetch=fetch,
+            content_type=item_type,
+            accepted_answers=aliases,
+        )
         if submitted:
             return submitted
         try:

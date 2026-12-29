@@ -222,6 +222,51 @@ def test_verified_factual_candidate_can_pass_when_source_supports_answer() -> No
     assert item["contentConceptId"].startswith("game:food:")
 
 
+def test_paraphrased_game_excerpt_is_repaired_from_the_retrieved_page() -> None:
+    page = "Hyderabad is famous for Hyderabadi biryani, a layered rice dish."
+    raw = prepare_generated_item(
+        "food",
+        "en-IN",
+        {
+            "conceptKey": "hyderabadi-biryani-paraphrase",
+            "answer": "Hyderabadi biryani",
+            "hints": ["A layered rice dish", "Often served with raita"],
+            "categories": ["food", "india"],
+            "media": [{"kind": "emoji", "value": "🍚🍗"}],
+            "evidence": [
+                {
+                    "source": "https://en.wikipedia.org/wiki/Hyderabadi_biryani",
+                    "excerpt": "This city is well known for a famous layered rice meal.",
+                }
+            ],
+        },
+    )
+    item, reasons = gate_game_candidate(raw, [], fetch=lambda url: page)
+    assert reasons == []
+    assert item is not None
+    assert "Hyderabadi biryani" in item["source"]["evidence"][0]["excerpt"]
+
+
+def test_hindi_game_answer_can_verify_through_an_english_alias() -> None:
+    page = "Sachin Tendulkar is an Indian former international cricketer."
+    raw = prepare_generated_item(
+        "cricketer",
+        "hi-IN",
+        {
+            "conceptKey": "sachin-tendulkar",
+            "answer": "सचिन तेंदुलकर",
+            "aliases": ["Sachin Tendulkar"],
+            "hints": ["मुंबई के बल्लेबाज़", "लंबे समय तक भारतीय टीम में रहे"],
+            "categories": ["cricket", "india"],
+            "media": [{"kind": "emoji", "value": "🏏"}],
+            "evidence": [{"source": "https://en.wikipedia.org/wiki/Sachin_Tendulkar", "excerpt": page}],
+        },
+    )
+    item, reasons = gate_game_candidate(raw, [], fetch=lambda url: page)
+    assert reasons == []
+    assert item is not None
+
+
 def test_health_labels() -> None:
     assert inventory_health(20, 12) == "healthy"
     assert inventory_health(4, 12) == "low"

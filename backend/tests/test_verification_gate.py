@@ -315,8 +315,9 @@ def test_hindi_replenishment_covers_every_category() -> None:
     ]
     assert all(decision.generate and decision.language == "hi" and decision.count > 0 for decision in decisions)
     planned = plan_generation(decisions)
-    assert len(planned) == MAX_MODEL_CALLS_PER_RUN == 12
-    assert len({decision.category for decision in planned}) == 12
+    visible_hi = [slug for slug in CATEGORIES if slug not in {"maths", "math-puzzles", "word-puzzles"}]
+    assert len(planned) == len(visible_hi) == 10
+    assert {decision.category for decision in planned} == set(visible_hi)
     assert all(decision.language == "hi" for decision in planned)
     for slug in CATEGORIES:
         profile = profile_for(slug, "hi")

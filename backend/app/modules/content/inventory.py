@@ -38,6 +38,7 @@ from app.modules.content.demand import (
     decide_generation,
     normalize_pool_allowlist,
     validate_generation_count,
+    withhold_hidden_generation,
 )
 from app.modules.content.topics import PUBLICATION_LOCK_KEY
 
@@ -414,6 +415,10 @@ async def claim_generation_plan(
     ]
     if allowlist is not None:
         decisions = [decision for decision in decisions if (decision.category, decision.language) in allowlist]
+    else:
+        from app.modules.feed.availability import disabled_category_slugs
+
+        withhold_hidden_generation(decisions, disabled_category_slugs())
     configured_limit = int(cfg["generation"]["maxModelCallsPerRun"])
     limit = min(max_calls, configured_limit) if max_calls is not None else configured_limit
 
@@ -504,9 +509,12 @@ async def inventory_report(session: AsyncSession) -> dict:
     from app.modules.feed.availability import disabled_category_slugs
 
     data = await collect_inventory(session)
-    decisions = {(d.category, d.language): d for d in build_decisions(data)}
-    runs: list[GenerationRun] = data["runs"]
     hidden = disabled_category_slugs()
+    decisions = {
+        (d.category, d.language): d
+        for d in withhold_hidden_generation(build_decisions(data), hidden)
+    }
+    runs: list[GenerationRun] = data["runs"]
     pending_holds: dict[tuple[str, str], int] = {}
     for rejection in data.get("pendingReviews") or []:
         key = (str(rejection.category or ""), str(rejection.language or "en"))

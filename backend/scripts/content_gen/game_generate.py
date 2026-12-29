@@ -36,7 +36,7 @@ def generate_game_candidates(pack_id: str, locale: str, count: int, existing_ans
     language = "Hindi" if locale.lower().startswith("hi") else "English"
     factual = pack_id in FACTUAL_AI_PACKS
     evidence_rule = (
-        "Each factual item must include evidence: [{source: https URL on an allowed reference site, excerpt: a sentence copied from that page that contains the answer}]."
+        "Each factual item must include evidence: [{source: https URL on wikipedia.org, britannica.com, or another allowed reference site, excerpt: copy one exact sentence from that page that contains the answer or a listed alias}]. Do not paraphrase the excerpt. For Hindi answers, include the English name in aliases."
         if factual
         else "Do not invent factual claims that the clue cannot support."
     )

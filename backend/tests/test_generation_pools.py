@@ -41,6 +41,8 @@ def test_every_category_language_pool_is_checked_for_generation() -> None:
     assert len(planned) == MAX_MODEL_CALLS_PER_RUN == 12
     assert len({(row.category, row.language) for row in planned}) == 12
     assert hidden <= set(CATEGORIES)
+    assert not any(row.category in hidden for row in planned)
+    assert all(row.reason == "category-hidden" for row in decisions if row.category in hidden)
 
 
 def test_empty_pool_recovery_ignores_cooldown_and_unproductive_wait() -> None:
