@@ -32,6 +32,30 @@ QUIZ_ONLY = frozenset({"word-puzzles", "math-puzzles", "maths"})
 ESTIMATED_COST_PER_CALL_USD = 0.01
 # Rotate across 26 category/language pools while limiting spend per refresh.
 MAX_MODEL_CALLS_PER_RUN = 12
+
+
+def split_model_call_budget(model_call_budget: int) -> tuple[int, int]:
+    """Split one run budget into explicit generation and verification caps.
+
+    A knowledge pool needs one generation call and may need one fact-check call.
+    The two caps are independent so verification cannot consume a later pool's
+    generation slot, and generation retries cannot consume verification capacity.
+    """
+    budget = max(0, int(model_call_budget))
+    if budget <= 1:
+        return budget, 0
+    generation = budget // 2
+    return generation, budget - generation
+
+
+def generation_job_slots(model_call_budget: int) -> int:
+    """Claim only as many pools as both budgets can serve."""
+    generation, verification = split_model_call_budget(model_call_budget)
+    if verification <= 0:
+        return generation
+    return min(generation, verification)
+
+
 # Keep each generation request small so quality checks can reject weak candidates safely.
 MAX_BATCH_PER_CALL = 4
 
@@ -289,7 +313,7 @@ def plan_generation(
             decision.language,
         )
     )
-    return select_fair_jobs(wanted, max_calls)
+    return select_fair_jobs(wanted, generation_job_slots(max_calls))
 
 
 def normalize_pool_allowlist(pools: Any) -> frozenset[tuple[str, str]] | None:

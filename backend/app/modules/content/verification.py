@@ -27,7 +27,7 @@ from typing import Any
 
 from app.modules.content.factual import factual_issue
 
-RULE_VERSION = "maja-verification-2026-12-22"
+RULE_VERSION = "maja-verification-2026-12-29"
 
 VERIFIED = "verified"
 REVIEW_REQUIRED = "review_required"
@@ -1086,10 +1086,12 @@ def verify_moment(
 
 
 _PUZZLE_PROMPT = re.compile(
-    r"(?i)(?:unscramble|complete the word|finish the word|different group|odd one out|"
-    r"hidden word|riddle:|clue:|linked to|अक्षर जोड़कर|खाली जगह|शब्द पूरा|"
-    r"पहेली:|संकेत:|छिपा शब्द|अलग समूह|जुड़ा शब्द)"
+    r"(?i)(?:unscramble|complete the word|finish the word|hidden word|"
+    r"अक्षर जोड़कर|खाली जगह|शब्द पूरा|छिपा शब्द)"
 )
+_STRUCTURAL_PUZZLE_FORMATS = frozenset({
+    "anagrams", "missing_letters", "word_completion", "hidden_words",
+})
 _STEM = re.compile(r"(?i)(?:finish the word|शब्द पूरा करो)\s*[:：]\s*([A-Za-z\u0900-\u097F]+)")
 _HIDDEN = re.compile(r"(?i)(?:find the hidden word|छिपा शब्द ढूँढो)\s*[:：]\s*(.+)$")
 
@@ -1103,10 +1105,10 @@ def invented_word_puzzle(
 ) -> VerificationResult | None:
     """Logically valid invented puzzles do not need an external source."""
     text = prompt or ""
-    if not (_PUZZLE_PROMPT.search(text) or (content_type or "") in {
-        "anagrams", "missing_letters", "word_completion", "clues", "associations",
-        "odd_one_out", "hidden_words", "riddles", "synonyms",
-    } or "word-puzzle" in set(tags or [])):
+    # Only structurally checkable puzzles can be verified without a source.
+    # Clues, riddles, and odd-one-out cards state a marked answer, but four
+    # distinct options do not prove that answer.
+    if not (_PUZZLE_PROMPT.search(text) or (content_type or "") in _STRUCTURAL_PUZZLE_FORMATS):
         return None
     labels = [_label(option) for option in options]
     marked = marked_answers(options)
@@ -1139,16 +1141,9 @@ def invented_word_puzzle(
             "",
             [Evidence("deterministic:hidden", "Only the marked answer appears in the letter string.", answer)],
         )
-    if re.search(r"(?i)unscramble|complete the word|खाली जगह|अक्षर जोड़कर", text):
-        # Structural anagram and blank checks already ran. An unmatched pattern stays in review.
-        return None
-    return _result(
-        VERIFIED,
-        "deterministic-puzzle",
-        "word-puzzle",
-        "",
-        [Evidence("deterministic:invented", "The invented puzzle has one marked answer and four distinct options.", answer)],
-    )
+    # Structural anagram, blank, stem, and hidden-word checks already ran.
+    # An unmatched pattern stays in review instead of being marked verified.
+    return None
 
 
 def _letters_only(text: str) -> str:

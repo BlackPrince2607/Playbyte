@@ -36,8 +36,10 @@ from app.modules.content.demand import (
     InventorySnapshot,
     available_inventory,
     decide_generation,
+    generation_job_slots,
     normalize_pool_allowlist,
     select_fair_jobs,
+    split_model_call_budget,
     validate_generation_count,
     withhold_hidden_generation,
 )
@@ -434,7 +436,8 @@ async def claim_generation_plan(
     decisions.sort(key=lambda decision: (0 if decision.reason == "below-minimum" else 1, last_attempt(decision), -decision.priority))
     ordered = list(decisions)
     budget = int(cfg["generation"]["maxModelCallsPerRun"]) if limit is None else limit
-    planned = select_fair_jobs(ordered, budget)
+    generation_budget, verification_budget = split_model_call_budget(budget)
+    planned = select_fair_jobs(ordered, generation_job_slots(budget))
     for decision in planned:
         policy = data["policies"][decision.category]
         try:
@@ -479,7 +482,17 @@ async def claim_generation_plan(
         "jobs": jobs,
         "decisions": [decision_payload(decision) for decision in decisions],
         "estimatedCostUsd": round(sum(job["estimatedCostUsd"] for job in jobs), 4),
-        "modelCalls": len(jobs),
+        "modelCalls": budget,
+        "generationCallBudget": generation_budget,
+        "verificationCallBudget": verification_budget,
+        "claimedJobs": len(jobs),
+        "unclaimedPools": [
+            {"category": decision.category, "language": decision.language, "reason": "model-budget"}
+            for decision in decisions
+            if decision.generate and (decision.category, decision.language) not in {
+                (job["category"], job["language"]) for job in jobs
+            }
+        ],
         "allowlistApplied": allowlist is not None,
         "ignoreCooldownApplied": bool(ignore_cooldown),
         "requestedPools": [

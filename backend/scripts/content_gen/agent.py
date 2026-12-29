@@ -2168,6 +2168,7 @@ def agent_candidates(
     memory: dict[str, Any] | None = None,
     drop_sink: list[dict[str, Any]] | None = None,
     call_model: Any | None = None,
+    verify_model: Any | None = None,
 ) -> list[Card]:
     """Ask OpenAI for English cards for one category. Raises MissingOpenAIKey when the key is absent.
 
@@ -2185,6 +2186,7 @@ def agent_candidates(
         memory=memory,
         drop_sink=drop_sink,
         call_model=call_model,
+        verify_model=verify_model,
     )
 
 
@@ -2199,6 +2201,7 @@ def agent_candidates_hi(
     memory: dict[str, Any] | None = None,
     drop_sink: list[dict[str, Any]] | None = None,
     call_model: Any | None = None,
+    verify_model: Any | None = None,
 ) -> list[Card]:
     """Ask OpenAI for original Hindi cards for one category.
 
@@ -2216,6 +2219,7 @@ def agent_candidates_hi(
         memory=memory,
         drop_sink=drop_sink,
         call_model=call_model,
+        verify_model=verify_model,
     )
 
 
@@ -2231,6 +2235,7 @@ def _agent_candidates_for_lang(
     memory: dict[str, Any] | None = None,
     drop_sink: list[dict[str, Any]] | None = None,
     call_model: Any | None = None,
+    verify_model: Any | None = None,
 ) -> list[Card]:
     rows = briefs_for(slug, briefs, now=datetime.now(UTC))
     request = max(need, int(need * 2.0))
@@ -2281,6 +2286,7 @@ def _agent_candidates_for_lang(
             )
 
     caller = call_model or call_openai
+    verifier = verify_model or caller
 
     def _one_pass(extra_avoid: list[str], count: int) -> tuple[list[Card], list[str]]:
         pass_memory = dict(resolved_memory)
@@ -2307,7 +2313,7 @@ def _agent_candidates_for_lang(
             content_lang=lang,
             history_prompts=[*pool_history, *rejected_history],
         )
-        batch, fact_drop = verify_quiz_facts(batch, call_model=caller)
+        batch, fact_drop = verify_quiz_facts(batch, call_model=verifier)
         if any(reason.startswith("verify-error:") for reason in fact_drop):
             raise RuntimeError(f"Quiz verification was incomplete for {lang}/{slug}")
         if fact_drop:

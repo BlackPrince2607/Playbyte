@@ -533,16 +533,23 @@ def puzzle_metadata(card: Card, language: str) -> dict[str, Any]:
     }
 
 
+_STRUCTURAL_PUZZLE_FORMATS = frozenset({
+    "anagrams",
+    "missing_letters",
+    "word_completion",
+    "hidden_words",
+})
+
+
 def looks_like_word_puzzle(prompt: str, content_type: str | None = None, tags: list[str] | None = None) -> bool:
-    if (content_type or "") in PUZZLE_FORMATS:
-        return True
-    if set(tags or []) & {"word-puzzle"}:
+    """True only for puzzles whose answer can be checked from the prompt structure."""
+    del tags
+    if (content_type or "") in _STRUCTURAL_PUZZLE_FORMATS:
         return True
     return bool(
         re.search(
-            r"(?i)unscramble|complete the word|finish the word|odd one out|different group|"
-            r"hidden word|riddle:|clue:|linked to|अक्षर जोड़कर|खाली जगह|शब्द पूरा|"
-            r"पहेली:|संकेत:|छिपा शब्द|अलग समूह|जुड़ा शब्द",
+            r"(?i)unscramble|complete the word|finish the word|hidden word|"
+            r"अक्षर जोड़कर|खाली जगह|शब्द पूरा|छिपा शब्द",
             prompt or "",
         )
     )

@@ -872,7 +872,7 @@ def plan_agent_batch(
     drop_sink: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Fresh EN + HI agent cards per category. Separate pools — never localize EN into HI."""
-    from app.modules.content.demand import MAX_MODEL_CALLS_PER_RUN
+    from app.modules.content.demand import MAX_MODEL_CALLS_PER_RUN, split_model_call_budget
     from app.modules.content.duplicates import duplicate_reason
     from scripts.content_gen.agent import agent_candidates, agent_candidates_hi, call_openai
     from scripts.content_gen.catalog import ONBOARDING_SLUGS, event_cards
@@ -889,24 +889,52 @@ def plan_agent_batch(
     history = [published_prompt(row) for row in previous if row.get("prompt")]
     now = datetime.now(UTC)
     planned: list[dict[str, Any]] = []
-    model_calls = 0
+    generation_budget, verification_budget = split_model_call_budget(MAX_MODEL_CALLS_PER_RUN)
+    generation_calls = 0
+    verification_calls = 0
+    job_generation_calls = 0
+    job_verification_calls = 0
+    remaining_jobs = 0
+    print(
+        f"Model budget: generation={generation_budget} verification={verification_budget} "
+        f"total={MAX_MODEL_CALLS_PER_RUN}",
+        flush=True,
+    )
 
-    def budgeted_call(messages: list[dict[str, str]]) -> dict[str, Any]:
-        nonlocal model_calls
-        if model_calls >= MAX_MODEL_CALLS_PER_RUN:
-            raise RuntimeError(f"Refresh model-call budget exhausted ({MAX_MODEL_CALLS_PER_RUN})")
-        model_calls += 1
-        print(f"MODEL CALL {model_calls}/{MAX_MODEL_CALLS_PER_RUN}", flush=True)
+    def generation_call(messages: list[dict[str, str]]) -> dict[str, Any]:
+        nonlocal generation_calls, job_generation_calls
+        if generation_calls >= generation_budget:
+            raise RuntimeError(f"Refresh generation budget exhausted ({generation_budget})")
+        # Retries cannot consume the first-pass generation call reserved for a later pool.
+        if job_generation_calls >= 1 and generation_budget - generation_calls <= remaining_jobs:
+            raise RuntimeError(f"Refresh generation budget exhausted ({generation_budget})")
+        generation_calls += 1
+        job_generation_calls += 1
+        print(f"GENERATION CALL {generation_calls}/{generation_budget}", flush=True)
+        return call_openai(messages)
+
+    def verification_call(messages: list[dict[str, str]]) -> dict[str, Any]:
+        nonlocal verification_calls, job_verification_calls
+        if verification_calls >= verification_budget:
+            raise RuntimeError(f"Refresh verification budget exhausted ({verification_budget})")
+        # A retry fact-check cannot consume the verification call reserved for a later pool.
+        if job_verification_calls >= 1 and verification_budget - verification_calls <= remaining_jobs:
+            raise RuntimeError(f"Refresh verification budget exhausted ({verification_budget})")
+        verification_calls += 1
+        job_verification_calls += 1
+        print(f"VERIFICATION CALL {verification_calls}/{verification_budget}", flush=True)
         return call_openai(messages)
 
     for job_index, job in enumerate(requested):
         slug, lang = pool(job)
         remaining_jobs = len(requested) - job_index - 1
+        job_generation_calls = 0
+        job_verification_calls = 0
         need = int(job["count"])
-        if model_calls >= MAX_MODEL_CALLS_PER_RUN and slug != "word-puzzles":
+        if generation_calls >= generation_budget and slug != "word-puzzles":
             if errors is not None:
-                errors[(slug, lang)] = f"Model-call budget exhausted ({MAX_MODEL_CALLS_PER_RUN})"
-            print(f"DEFER {lang}/{slug}: refresh model-call budget exhausted", flush=True)
+                errors[(slug, lang)] = f"Generation budget exhausted ({generation_budget})"
+            print(f"DEFER {lang}/{slug}: refresh generation budget exhausted", flush=True)
             continue
         cat_insights = by_category.get(slug) or {}
         pool_prompts = [
@@ -930,9 +958,9 @@ def plan_agent_batch(
             # Reserve one first-pass model call for every remaining claimed pool.
             # A retry must never consume the budget needed to give another pool
             # its initial generation attempt.
-            if attempt > 1 and model_calls >= MAX_MODEL_CALLS_PER_RUN - remaining_jobs:
+            if attempt > 1 and generation_calls >= generation_budget - remaining_jobs:
                 print(
-                    f"DEFER retry {lang}/{slug}: preserving model-call budget for "
+                    f"DEFER retry {lang}/{slug}: preserving generation budget for "
                     f"{remaining_jobs} remaining pool(s)",
                     flush=True,
                 )
@@ -954,7 +982,8 @@ def plan_agent_batch(
                     freshness_hours=freshness_hours,
                     memory=pass_memory,
                     drop_sink=drop_sink,
-                    call_model=budgeted_call,
+                    call_model=generation_call,
+                    verify_model=verification_call,
                 )
                 if lang == "en":
                     proposed = [*proposed, *event_cards(slug, now=now)]
@@ -1017,6 +1046,11 @@ def plan_agent_batch(
             if added >= need:
                 break
         print(f"AGENT {lang}/{slug}: kept {added}/{need}", flush=True)
+    print(
+        f"Model budget used: generation={generation_calls}/{generation_budget} "
+        f"verification={verification_calls}/{verification_budget}",
+        flush=True,
+    )
     return planned
 
 
@@ -1204,6 +1238,12 @@ def claim_cms_requests(*, api_url: str, headers: dict[str, str]) -> list[dict[st
     return requests
 
 
+def publication_split(rows: list[dict[str, Any]]) -> tuple[int, int]:
+    """Count newly published cards separately from cards that were already live."""
+    recovered = sum(1 for row in rows if str(row.get("_originStatus") or "") == "live")
+    return len(rows) - recovered, recovered
+
+
 class RefreshOutcome:
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
@@ -1237,7 +1277,12 @@ def finish_records(
         status = "published" if actual >= requested and not error else (
             "partial" if actual else "failed"
         )
-        notes = f"requested={requested} shortfall={max(0, requested - actual)} reason={job.get('reason')}"
+        pool_rows = [row for row in outcome.published if pool(row) == key]
+        new_count, recovered_count = publication_split(pool_rows)
+        notes = (
+            f"requested={requested} shortfall={max(0, requested - actual)} reason={job.get('reason')} "
+            f"published={new_count} recovered={recovered_count}"
+        )
         if error:
             notes += f" generation_error={error}"
         if status != "published":
@@ -1356,7 +1401,7 @@ def main() -> int:
         generation = ((runtime.get("config") or {}).get("generation") or {}) if isinstance(runtime, dict) else {}
         if not generation.get("scheduleEnabled"):
             print("Scheduled generation is disabled by runtime config.", flush=True)
-            print("Publication: published=0 rejected=0 requested=0 retired=0 result=incomplete dry_run=False", flush=True)
+            print("Publication: published=0 recovered=0 rejected=0 requested=0 retired=0 result=incomplete dry_run=False", flush=True)
             return 1
         print(
             f"Scheduled generation enabled; runtime cron {generation.get('scheduleCron') or 'unset'}.",
@@ -1400,6 +1445,7 @@ def main() -> int:
 
     retired = 0
     created = len(outcome.published)
+    new_published, recovered_published = publication_split(outcome.published)
     published_by_pool = Counter(pool(row) for row in outcome.published)
     # Complete pools can move forward independently. A failed category/language
     # pool keeps its previous feed, while healthy pools may retire only their own
@@ -1428,7 +1474,7 @@ def main() -> int:
     if not args.dry_run:
         ok = finish_cms_requests(outcome, api_url=api_url, headers=headers, ok=ok)
     print(
-        f"Publication: published={created} rejected={sum(outcome.rejected.values())} "
+        f"Publication: published={new_published} recovered={recovered_published} rejected={sum(outcome.rejected.values())} "
         f"held={sum(outcome.held.values())} requested={sum(outcome.targets.values())} retired={retired} "
         f"result={'success' if ok else 'incomplete'} dry_run={args.dry_run}",
         flush=True,
@@ -1492,7 +1538,8 @@ def refresh(
             if not api_supports_pool_allowlist(api_url=api_url):
                 raise RuntimeError("Deployed API cannot target an explicit pool allowlist")
             plan_body["pools"] = allowlist
-            plan_body["maxCalls"] = min(len(allowlist), MAX_MODEL_CALLS_PER_RUN)
+            # Each claimed pool may need one generation call and one verification call.
+            plan_body["maxCalls"] = min(MAX_MODEL_CALLS_PER_RUN, max(1, len(allowlist) * 2))
         if getattr(args, "ignore_cooldown", False):
             if not api_supports_ignore_cooldown(api_url=api_url):
                 raise RuntimeError("Deployed API cannot ignore generation cooldown for this refresh")
@@ -1508,6 +1555,14 @@ def refresh(
         jobs = plan.get("jobs")
         if not isinstance(jobs, list):
             raise RuntimeError("Generation planner did not return jobs")
+        print(
+            "Generation plan: "
+            f"jobs={len(jobs)} "
+            f"generationBudget={plan.get('generationCallBudget')} "
+            f"verificationBudget={plan.get('verificationCallBudget')} "
+            f"unclaimed={len(plan.get('unclaimedPools') or [])}",
+            flush=True,
+        )
         allowed = {(row["category"], row["language"]) for row in allowlist} if allowlist is not None else None
         if allowlist is not None and not plan.get("allowlistApplied"):
             raise RuntimeError("Generation planner did not apply the requested pool allowlist")
@@ -1638,6 +1693,7 @@ def refresh(
             "contentLang": key[1],
             "_stagedId": staged_id,
             "_stagedStatus": str(row.get("status") or detail.get("status") or "draft"),
+            "_originStatus": str(row.get("status") or detail.get("status") or "draft"),
         }
         published[key] += 1
         submitted.add((key[1], str(staged_row.get("prompt") or "").strip().lower()))
@@ -1686,6 +1742,7 @@ def refresh(
                 **raw,
                 "_stagedId": reuse_id,
                 "_stagedStatus": str(reuse.get("status") or "draft"),
+                "_originStatus": str(reuse.get("status") or "draft"),
             }
             published[key] += 1
             submitted.add((key[1], str(raw.get("prompt") or "").strip().lower()))
@@ -1890,7 +1947,12 @@ def refresh(
         if staged_id:
             submitted.add(submit_key)
             published[key] += 1
-            outcome.staged.append({**moment, "_stagedId": staged_id, "_stagedStatus": "draft"})
+            outcome.staged.append({
+                **moment,
+                "_stagedId": staged_id,
+                "_stagedStatus": "draft",
+                "_originStatus": "draft",
+            })
             history_prompts.append(published_prompt(moment))
         else:
             outcome.rejected[key] += 1
