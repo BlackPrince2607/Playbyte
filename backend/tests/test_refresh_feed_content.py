@@ -1004,6 +1004,48 @@ def test_generation_retries_a_short_pool_with_a_changed_focus(monkeypatch: pytes
     assert "Retry 2" in str(calls[1].get("retryFocus") or "")
 
 
+def test_generation_retries_cannot_starve_later_claimed_pools(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[dict[str, str]]] = []
+
+    def fake_call(messages):
+        calls.append(messages)
+        return {"candidates": []}
+
+    attempted_pools: list[str] = []
+
+    def generate(slug, need, **kwargs):
+        attempted_pools.append(slug)
+        kwargs["call_model"]([])
+        return []
+
+    monkeypatch.setattr(agent, "call_openai", fake_call)
+    monkeypatch.setattr(agent, "agent_candidates", generate)
+    monkeypatch.setattr(agent, "agent_candidates_hi", generate)
+    jobs = [
+        {"category": slug, "language": "en", "count": 1, "runId": f"job-{slug}"}
+        for slug in (
+            "bollywood", "mythology", "tv-serials", "cricket", "indian-foods",
+            "football", "general-knowledge", "kpop", "boys-girls",
+            "math-puzzles", "memory-games", "word-puzzles",
+        )
+    ]
+    errors: dict[tuple[str, str], str] = {}
+    refresh.plan_agent_batch(
+        [],
+        per_category=1,
+        window_ends=datetime.now(UTC) + timedelta(hours=2),
+        window_hours=1,
+        jobs=jobs,
+        errors=errors,
+    )
+
+    # Every claimed pool receives its first generation pass. Local puzzle
+    # fallbacks may still contribute valid rows without consuming model calls.
+    assert attempted_pools == [job["category"] for job in jobs]
+    assert len(calls) <= 12
+    assert errors == {}
+
+
 def test_feed_generation_enforces_one_shared_model_call_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1022,7 +1064,7 @@ def test_feed_generation_enforces_one_shared_model_call_budget(
     monkeypatch.setattr(agent, "call_openai", fake_call)
     monkeypatch.setattr(agent, "agent_candidates", exhaust_budget)
     errors: dict[tuple[str, str], str] = {}
-    refresh.plan_agent_batch(
+    rows = refresh.plan_agent_batch(
         [],
         per_category=1,
         window_ends=datetime.now(UTC) + timedelta(hours=2),
@@ -1030,6 +1072,7 @@ def test_feed_generation_enforces_one_shared_model_call_budget(
         jobs=[job(), job("hi")],
         errors=errors,
     )
+    assert rows == []
     assert len(calls) == 12
     assert errors[("indian-foods", "en")].startswith("RuntimeError: Refresh model-call budget exhausted")
     assert errors[("indian-foods", "hi")].startswith("Model-call budget exhausted")
@@ -1055,24 +1098,7 @@ def test_bad_trailer_host_or_id_is_not_playable() -> None:
     assert news_trends.youtube_id(f"https://youtu.be/{video_id}extra") is None
 
 
-def test_req_reports_endpoint_when_response_read_times_out(monkeypatch, capsys) -> None:
-    def timeout(*args, **kwargs):
-        raise TimeoutError("The read operation timed out")
-
-    monkeypatch.setattr(refresh.urllib.request, "urlopen", timeout)
-
-    with pytest.raises(RuntimeError, match=r"GET /v1/admin/moments/history timed out"):
-        refresh.req(
-            "GET",
-            "https://example.test/v1/admin/moments/history",
-            headers={"Accept": "application/json"},
-        )
-
-    output = capsys.readouterr().out
-    assert "API GET /v1/admin/moments/history (attempt 1/3)" in output
-
-
-def test_req_does_not_retry_post_after_timeout(monkeypatch, capsys) -> None:
+def test_read_timeout_identifies_endpoint_and_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = 0
 
     def timeout(*args, **kwargs):
@@ -1081,14 +1107,10 @@ def test_req_does_not_retry_post_after_timeout(monkeypatch, capsys) -> None:
         raise TimeoutError("The read operation timed out")
 
     monkeypatch.setattr(refresh.urllib.request, "urlopen", timeout)
-
-    with pytest.raises(RuntimeError, match=r"POST /v1/admin/content/generation-plan timed out"):
+    with pytest.raises(RuntimeError, match=r"GET https://api\.example/v1/admin/moments/history.*not retried"):
         refresh.req(
-            "POST",
-            "https://example.test/v1/admin/content/generation-plan",
-            headers={"Content-Type": "application/json"},
-            body={"maxCalls": 1},
+            "GET",
+            "https://api.example/v1/admin/moments/history",
+            headers={},
         )
-
     assert calls == 1
-    assert "attempt 1/1" in capsys.readouterr().out
