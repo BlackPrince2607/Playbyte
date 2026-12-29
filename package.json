@@ -31,7 +31,7 @@
       "zod@<4.6.6": "file:packages/zod-compat",
       "decode-uri-component@<=0.5.0": "file:packages/decode-uri-component-compat",
       "plist@<5.0.1": "file:packages/plist-compat",
-      "node-forge@<=1.4.5": "1.4.6"
+      "node-forge@<=1.4.5": "1.5.0"
     },
     "onlyBuiltDependencies": [
       "@shopify/react-native-skia",
