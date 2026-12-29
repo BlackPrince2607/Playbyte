@@ -139,7 +139,11 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
         if isinstance(opt, str):
             option_rows.append({"label": opt, "isCorrect": False})
         elif isinstance(opt, dict):
-            option_rows.append({"label": str(opt.get("label") or ""), "isCorrect": bool(opt.get("isCorrect"))})
+            row = {"label": str(opt.get("label") or ""), "isCorrect": bool(opt.get("isCorrect"))}
+            for key in ("aliases", "englishAlias", "answerEn", "englishAnswer"):
+                if opt.get(key):
+                    row[key] = opt[key]
+            option_rows.append(row)
     if concept is None:
         concept = shared_concept(None, body.prompt)
     if quality < minimum:
@@ -161,6 +165,7 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
                 concept_key=body.conceptKey,
                 explanation=body.explanation,
                 verification_status=body.verificationStatus,
+                evidence=getattr(body, "evidence", None),
                 self_reported_score=body.qualityScore,
                 topic_expired=topic is not None and not topic_can_produce_cards(topic.topic_status, topic.expires_at),
                 history=[],
@@ -218,6 +223,7 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
             concept_key=body.conceptKey,
             explanation=body.explanation,
             verification_status=body.verificationStatus,
+            evidence=getattr(body, "evidence", None),
             self_reported_score=body.qualityScore,
             topic_expired=topic is not None and not topic_can_produce_cards(topic.topic_status, topic.expires_at),
             history=history,
@@ -236,7 +242,10 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
             language=body.contentLang,
             prompt=body.prompt,
             stage="human-review",
-            reason="human-review:" + ",".join(evaluation.rejection_reasons or ["secondary-evaluation"]),
+            reason="human-review:" + ",".join(
+                evaluation.rejection_reasons
+                or [evaluation.verification_status if evaluation.verification_status not in {"", "not-required"} else "secondary-evaluation"]
+            ),
             quality_score=evaluation.overall_score / 100,
             details=quality_details,
             payload=body.model_dump(mode="json"),
@@ -265,8 +274,21 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
     if reason is None and source_issue:
         reason = source_issue
         stage = "factual"
-    from app.modules.content.verification import publication_block, verify_moment
+    from app.modules.content.verification import (
+        answer_aliases,
+        publication_block,
+        repair_evidence_excerpts,
+        verify_moment,
+    )
 
+    evidence = getattr(body, "evidence", None)
+    marked_answer = next((str(opt.get("label") or "") for opt in option_rows if opt.get("isCorrect")), "")
+    if factual and evidence and marked_answer:
+        evidence = repair_evidence_excerpts(
+            evidence,
+            marked_answer,
+            accepted_answers=answer_aliases(option_rows),
+        )
     verification = verify_moment(
         body.prompt,
         option_rows,
@@ -274,7 +296,7 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
         content_format=body.contentFormat,
         content_type=body.contentType,
         tags=list(body.tags or []),
-        evidence=getattr(body, "evidence", None),
+        evidence=evidence,
         explanation=body.explanation,
         claimed_status=body.verificationStatus,
     )

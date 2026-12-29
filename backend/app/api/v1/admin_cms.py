@@ -166,6 +166,29 @@ async def _review_rows(session: AsyncSession) -> list[dict[str, Any]]:
     ]
 
 
+async def _close_duplicate_reviews(session: AsyncSession, row: GenerationRejection, status: str) -> int:
+    """Close other open holds of the same prompt so a decision is not left half-applied."""
+    closed = 0
+    prompt = str(row.prompt or "").strip().lower()
+    language = row.language or "en"
+    for item in await _review_rows(session):
+        if str(item.get("id")) == str(row.id):
+            continue
+        if (item.get("review_status") or "pending") not in ed.OPEN_REVIEW_STATUSES:
+            continue
+        if item.get("category") != row.category or (item.get("language") or "en") != language:
+            continue
+        if str(item.get("prompt") or "").strip().lower() != prompt:
+            continue
+        sibling_id = item.get("id")
+        sibling = await session.get(GenerationRejection, sibling_id if isinstance(sibling_id, UUID) else UUID(str(sibling_id)))
+        if sibling is None:
+            continue
+        sibling.review_status = status
+        closed += 1
+    return closed
+
+
 async def _topic_map(session: AsyncSession) -> dict[str, dict[str, Any]]:
     return {str(row["id"]): row for row in await ed.load_topics(session)}
 
@@ -204,7 +227,19 @@ async def review_queue(
             or needle in " ".join(str(option.get("label") or "") for option in item["options"]).lower()
             or needle == item["id"].lower()
         ]
-    return {"items": items[offset : offset + limit], "total": len(items), "countsByStatus": counts}
+    collapsed: list[dict] = []
+    seen: dict[tuple[str | None, str, str], dict] = {}
+    for item in items:
+        key = (item.get("category"), str(item.get("language") or "en"), str(item.get("prompt") or "").strip().lower())
+        existing = seen.get(key)
+        if existing is not None:
+            existing["duplicateCount"] = int(existing.get("duplicateCount") or 1) + 1
+            existing.setdefault("duplicateIds", [existing["id"]]).append(item["id"])
+            continue
+        item = {**item, "duplicateCount": 1, "duplicateIds": [item["id"]]}
+        seen[key] = item
+        collapsed.append(item)
+    return {"items": collapsed[offset : offset + limit], "total": len(collapsed), "countsByStatus": counts}
 
 
 @router.get("/review/{rejection_id}")
@@ -327,12 +362,14 @@ async def review_action(
         result["momentId"] = created["id"]
         result["momentStatus"] = created["status"]
         new = {"reviewStatus": "approved", "momentId": created["id"], "momentStatus": created["status"]}
+        result["closedDuplicates"] = await _close_duplicate_reviews(session, row, "rejected")
 
     elif body.action == "reject":
         if not reason:
             raise AppError("invalid", "A rejection reason is required.", 422)
         row.review_status = "rejected"
         new = {"reviewStatus": "rejected"}
+        result["closedDuplicates"] = await _close_duplicate_reviews(session, row, "rejected")
 
     elif body.action == "flag_factual":
         if not reason:

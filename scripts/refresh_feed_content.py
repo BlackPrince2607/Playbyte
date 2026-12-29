@@ -23,7 +23,7 @@ import urllib.request
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,26 +51,49 @@ UNDERFILLED_POOLS = (
 )
 
 
+def _timeout_reason(reason: object) -> bool:
+    if isinstance(reason, TimeoutError):
+        return True
+    text = str(reason).lower()
+    return "timed out" in text or text.endswith("timeout") or "timeout" == text
+
+
+def _raise_timeout(method: str, url: str, *, started: float, timeout_seconds: int, cause: Exception) -> NoReturn:
+    elapsed = time.monotonic() - started
+    raise RuntimeError(
+        f"{method.upper()} {url} timed out after {elapsed:.1f}s "
+        f"(socket timeout {timeout_seconds}s; response read/connect); request was not retried"
+    ) from cause
+
+
 def req(method: str, url: str, *, headers: dict[str, str], body: dict | None = None) -> dict:
     data = None if body is None else json.dumps(body).encode()
     attempts = 3 if method.upper() == "GET" else 1
     last_error: Exception | None = None
+    timeout_seconds = 120 if method.upper() == "GET" else 60
+    endpoint = urllib.parse.urlsplit(url)
+    endpoint_label = f"{endpoint.path}" + (f"?{endpoint.query}" if endpoint.query else "")
     for attempt in range(attempts):
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
+        started = time.monotonic()
+        print(f"API {method.upper()} {endpoint_label} (attempt {attempt + 1}/{attempts})", flush=True)
         try:
-            with urllib.request.urlopen(request, timeout=60) as res:
+            with urllib.request.urlopen(request, timeout=timeout_seconds) as res:
                 raw = res.read().decode()
+                elapsed = time.monotonic() - started
+                print(f"API {method.upper()} {endpoint_label} completed in {elapsed:.1f}s ({res.status})", flush=True)
                 return json.loads(raw) if raw else {}
+        except TimeoutError as exc:
+            _raise_timeout(method, url, started=started, timeout_seconds=timeout_seconds, cause=exc)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(errors="replace")
             last_error = RuntimeError(f"{method} {url} -> {exc.code}: {detail}")
             if method.upper() != "GET" or exc.code not in {502, 503, 504} or attempt == attempts - 1:
                 raise last_error from exc
-        except TimeoutError as exc:
-            # A read timeout is not a transient response: do not retry it and amplify
-            # load on an already-slow API. Preserve the exact endpoint in the run log.
-            raise RuntimeError(f"{method} {url} -> read timed out after 60s; request was not retried") from exc
         except urllib.error.URLError as exc:
+            # urllib often wraps socket timeouts as URLError instead of TimeoutError.
+            if _timeout_reason(exc.reason):
+                _raise_timeout(method, url, started=started, timeout_seconds=timeout_seconds, cause=exc)
             last_error = RuntimeError(f"{method} {url} -> {exc.reason}")
             if method.upper() != "GET" or attempt == attempts - 1:
                 raise last_error from exc
@@ -82,13 +105,22 @@ def download_bytes(url: str) -> tuple[bytes, str]:
     from app.infrastructure.storage.validation import MAX_BYTES
 
     request = urllib.request.Request(url, headers={"User-Agent": "maja-refresh/1.0"})
-    with urllib.request.urlopen(request, timeout=45) as res:
-        limit = MAX_BYTES["moment-media"]
-        data = res.read(limit + 1)
-        if not data or len(data) > limit:
-            raise ValueError(f"Image exceeds the upload size limit ({limit} bytes) or is empty")
-        content_type = (res.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        return data, content_type
+    timeout_seconds = 45
+    started = time.monotonic()
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_seconds) as res:
+            limit = MAX_BYTES["moment-media"]
+            data = res.read(limit + 1)
+            if not data or len(data) > limit:
+                raise ValueError(f"Image exceeds the upload size limit ({limit} bytes) or is empty")
+            content_type = (res.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            return data, content_type
+    except TimeoutError as exc:
+        _raise_timeout("GET", url, started=started, timeout_seconds=timeout_seconds, cause=exc)
+    except urllib.error.URLError as exc:
+        if _timeout_reason(exc.reason):
+            _raise_timeout("GET", url, started=started, timeout_seconds=timeout_seconds, cause=exc)
+        raise
 
 
 def memegen_url(template: str, lines: list[str]) -> str:
@@ -649,6 +681,7 @@ def recovered_draft_issue(
             concept_key=moment.get("conceptKey"),
             explanation=moment.get("explanation"),
             verification_status=moment.get("verificationStatus"),
+            evidence=moment.get("evidence") if isinstance(moment.get("evidence"), list) else None,
             history=others,
         )
     )
@@ -1179,6 +1212,7 @@ class RefreshOutcome:
         self.published: list[dict[str, Any]] = []
         self.staged: list[dict[str, Any]] = []
         self.rejected: Counter[tuple[str, str]] = Counter()
+        self.held: Counter[tuple[str, str]] = Counter()
         self.generation_errors: dict[tuple[str, str], str] = {}
         self.errors: list[str] = []
         self.previous: list[dict[str, Any]] = []
@@ -1197,6 +1231,7 @@ def finish_records(
         actual = published[key]
         requested = int(job["count"])
         rejected = outcome.rejected[key]
+        held = outcome.held[key]
         error = outcome.generation_errors.get(key)
         # Candidate-level rejections are acceptable when the pool still fills its target.
         status = "published" if actual >= requested and not error else (
@@ -1209,6 +1244,8 @@ def finish_records(
             notes += " retry=pending"
         if rejected:
             notes += f" rejected={rejected}"
+        if held:
+            notes += f" held={held}"
         try:
             result = req(
                 "POST",
@@ -1319,7 +1356,8 @@ def main() -> int:
         generation = ((runtime.get("config") or {}).get("generation") or {}) if isinstance(runtime, dict) else {}
         if not generation.get("scheduleEnabled"):
             print("Scheduled generation is disabled by runtime config.", flush=True)
-            return 0
+            print("Publication: published=0 rejected=0 requested=0 retired=0 result=incomplete dry_run=False", flush=True)
+            return 1
         print(
             f"Scheduled generation enabled; runtime cron {generation.get('scheduleCron') or 'unset'}.",
             flush=True,
@@ -1391,7 +1429,7 @@ def main() -> int:
         ok = finish_cms_requests(outcome, api_url=api_url, headers=headers, ok=ok)
     print(
         f"Publication: published={created} rejected={sum(outcome.rejected.values())} "
-        f"requested={sum(outcome.targets.values())} retired={retired} "
+        f"held={sum(outcome.held.values())} requested={sum(outcome.targets.values())} retired={retired} "
         f"result={'success' if ok else 'incomplete'} dry_run={args.dry_run}",
         flush=True,
     )
@@ -1781,6 +1819,7 @@ def refresh(
                 concept_key=moment.get("conceptKey"),
                 explanation=moment.get("explanation"),
                 verification_status=moment.get("verificationStatus"),
+                evidence=moment.get("evidence") if isinstance(moment.get("evidence"), list) else None,
                 self_reported_score=moment.get("qualityScore"),
             )
         )
@@ -1842,6 +1881,7 @@ def refresh(
             dry_run=args.dry_run,
         )
         if staged_id == "review":
+            outcome.held[key] += 1
             print(
                 f"HOLD quality_review {key[1]}/{key[0]}: {str(moment.get('prompt') or '')[:60]}",
                 flush=True,

@@ -113,6 +113,26 @@ def test_hindi_question_without_evidence_is_held() -> None:
     assert supported.evidence and supported.evidence[0].source.startswith("https://")
 
 
+def test_word_problem_subtraction_is_verified_without_external_evidence() -> None:
+    leftover = quiz(
+        "If a box has 8 chocolates and you eat 3, how many are left?",
+        opts("5", "3", "8", "11"),
+    )
+    present = quiz(
+        "If there are 20 students in a class and 5 are absent, how many are present?",
+        opts("15", "20", "5", "25"),
+    )
+    wrong = quiz(
+        "If a box has 8 chocolates and you eat 3, how many are left?",
+        opts("8", "3", "5", "11"),
+    )
+    assert leftover.status == VERIFIED
+    assert present.status == VERIFIED
+    assert wrong.status == REJECTED
+    hindi = quiz("8 चॉकलेट में से 3 खा लीं, कितनी बचीं?", opts("5", "3", "8", "11"))
+    assert hindi.status == VERIFIED
+
+
 def test_brief_link_does_not_verify() -> None:
     result = quiz("How many runs did Sanju Samson score?", opts("67", "33", "102", "43"), claimed_status="source-verified")
     assert result.status != VERIFIED
@@ -176,6 +196,55 @@ def test_evidence_that_does_not_mention_answer_is_insufficient() -> None:
         fetch=lambda url: PAGE,
     )
     assert result is not None and result.status == REVIEW_REQUIRED
+
+
+def test_hindi_answer_verifies_with_explicit_english_alias_on_retrieved_page() -> None:
+    page = "Shah Rukh Khan played the lead in the film."
+    evidence = [{"source": "https://en.wikipedia.org/wiki/Example", "excerpt": "Shah Rukh Khan played the lead in the film."}]
+    held = quiz(
+        "किस अभिनेता ने मुख्य भूमिका निभाई?",
+        [
+            {"label": "शाहरुख खान", "isCorrect": True},
+            {"label": "आमिर खान", "isCorrect": False},
+            {"label": "सलमान खान", "isCorrect": False},
+            {"label": "अक्षय कुमार", "isCorrect": False},
+        ],
+        evidence=evidence,
+        fetch=lambda url: page,
+    )
+    assert held.status != VERIFIED
+    verified = quiz(
+        "किस अभिनेता ने मुख्य भूमिका निभाई?",
+        [
+            {"label": "शाहरुख खान", "isCorrect": True, "englishAlias": "Shah Rukh Khan"},
+            {"label": "आमिर खान", "isCorrect": False},
+            {"label": "सलमान खान", "isCorrect": False},
+            {"label": "अक्षय कुमार", "isCorrect": False},
+        ],
+        evidence=evidence,
+        fetch=lambda url: page,
+    )
+    assert verified.status == VERIFIED
+
+
+def test_evidence_repair_uses_only_the_retrieved_page() -> None:
+    from app.modules.content.verification import repair_evidence_excerpts
+
+    page = "The archive states Pav Bhaji originated in Mumbai as a mill-worker meal."
+    repaired = repair_evidence_excerpts(
+        [{"source": "https://en.wikipedia.org/wiki/Pav_Bhaji", "excerpt": "A paraphrased claim that is not on the page"}],
+        "Mumbai",
+        fetch=lambda url: page,
+    )
+    assert repaired is not None
+    assert repaired[0]["excerpt"] == "The archive states Pav Bhaji originated in Mumbai as a mill-worker meal."
+    unchanged = repair_evidence_excerpts(
+        [{"source": "https://en.wikipedia.org/wiki/Pav_Bhaji", "excerpt": "Invented sentence about Delhi"}],
+        "Delhi",
+        fetch=lambda url: page,
+    )
+    assert unchanged is not None
+    assert unchanged[0]["excerpt"] == "Invented sentence about Delhi"
 
 
 def test_confirmed_incorrect_english_match_question_is_rejected() -> None:
@@ -315,8 +384,9 @@ def test_hindi_replenishment_covers_every_category() -> None:
     ]
     assert all(decision.generate and decision.language == "hi" and decision.count > 0 for decision in decisions)
     planned = plan_generation(decisions)
-    assert len(planned) == MAX_MODEL_CALLS_PER_RUN == 12
-    assert len({decision.category for decision in planned}) == 12
+    visible_hi = [slug for slug in CATEGORIES if slug not in {"maths", "math-puzzles", "word-puzzles"}]
+    assert len(planned) == len(visible_hi) == 10
+    assert {decision.category for decision in planned} == set(visible_hi)
     assert all(decision.language == "hi" for decision in planned)
     for slug in CATEGORIES:
         profile = profile_for(slug, "hi")

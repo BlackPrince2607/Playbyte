@@ -285,12 +285,27 @@ async def record_rejection(
 
     try:
         async with SessionLocal() as log_session:
+            trimmed = (prompt or "")[:500] or None
+            if stage == "human-review" and (review_status or "pending") == "pending" and trimmed:
+                existing = await log_session.scalar(
+                    select(GenerationRejection.id)
+                    .where(
+                        GenerationRejection.stage == "human-review",
+                        GenerationRejection.review_status == "pending",
+                        GenerationRejection.category == category,
+                        GenerationRejection.language == language,
+                        GenerationRejection.prompt == trimmed,
+                    )
+                    .limit(1)
+                )
+                if existing is not None:
+                    return
             log_session.add(
                 GenerationRejection(
                     generation_run_id=run_id,
                     category=category,
                     language=language,
-                    prompt=(prompt or "")[:500] or None,
+                    prompt=trimmed,
                     stage=stage,
                     reason=reason[:500],
                     quality_score=quality_score,

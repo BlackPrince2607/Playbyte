@@ -13,6 +13,7 @@ from app.modules.content.demand import (
     decide_generation,
     normalize_pool_allowlist,
     plan_generation,
+    select_fair_jobs,
     validate_generation_count,
 )
 from app.modules.feed.game_interests import game_matches_interests
@@ -50,7 +51,10 @@ def test_all_13_categories_keep_a_minimum_in_both_languages() -> None:
     ]
     assert all(decision.generate and decision.reason == "below-minimum" for decision in decisions)
     planned = plan_generation(decisions, max_calls=len(decisions))
-    assert category_has_baseline(planned, snapshots, {category: 6 for category in CATEGORIES})
+    hidden = {"maths", "math-puzzles", "word-puzzles"}
+    visible = [item for item in snapshots if item.category not in hidden]
+    assert category_has_baseline(planned, visible, {category: 6 for category in CATEGORIES})
+    assert not any(decision.category in hidden for decision in planned)
 
 
 def test_english_and_hindi_inventory_are_independent() -> None:
@@ -204,6 +208,9 @@ def test_pool_allowlist_and_count_policy() -> None:
         raise AssertionError("unknown pool accepted")
     except ValueError:
         pass
+    crowded = [decide(category, language, 0) for category in CATEGORIES for language in LANGUAGES]
+    fair = select_fair_jobs([decision for decision in crowded if decision.category not in {"maths", "math-puzzles", "word-puzzles"}], 12)
+    assert len({decision.category for decision in fair}) == 10
     validate_generation_count(available=0, count=4, policy=InventoryPolicy())
     try:
         validate_generation_count(available=0, count=5, policy=InventoryPolicy())

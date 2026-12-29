@@ -15,6 +15,8 @@ import json
 import os
 import random
 import re
+import time
+import urllib.error
 import urllib.request
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -837,6 +839,7 @@ def _messages_hi(
         "{\"label\":\"पहला\",\"isCorrect\":true},{\"label\":\"दूसरा\",\"isCorrect\":false},"
         "{\"label\":\"तीसरा\",\"isCorrect\":false},{\"label\":\"चौथा\",\"isCorrect\":false}]}.",
         "For factual cards, evidence must cite a reliable page and quote the passage that states the marked answer. Do not invent sources.",
+        "Hindi answers need Hindi evidence, or an explicit englishAlias on the correct option when the cited page is English. The retrieved excerpt must contain the Hindi answer or that alias. Never invent aliases.",
         "Follow categoryProfile: its topic clusters, quality standards, strong examples, and repetition controls.",
         "prompt and every options[].label must contain Devanagari Hindi. Do NOT include promptHi, labelHi, or optionsHi.",
         f"Aim for about {need} strong candidates. Quality over quantity — return fewer rather than pad with weak cards.",
@@ -979,14 +982,34 @@ def call_openai(messages: list[dict[str, str]]) -> dict[str, Any]:
         "temperature": 0.85,
         "response_format": {"type": "json_object"},
     }
+    endpoint = f"{base}/chat/completions"
     req = urllib.request.Request(
-        f"{base}/chat/completions",
+        endpoint,
         data=json.dumps(body).encode(),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=180) as res:
-        payload = json.loads(res.read().decode())
+    timeout_seconds = 180
+    started = time.monotonic()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_seconds) as res:
+            payload = json.loads(res.read().decode())
+    except TimeoutError as exc:
+        elapsed = time.monotonic() - started
+        raise RuntimeError(
+            f"POST {endpoint} timed out after {elapsed:.1f}s "
+            f"(socket timeout {timeout_seconds}s); request was not retried"
+        ) from exc
+    except urllib.error.URLError as exc:
+        reason = exc.reason
+        timed_out = isinstance(reason, TimeoutError) or "timed out" in str(reason).lower()
+        if timed_out:
+            elapsed = time.monotonic() - started
+            raise RuntimeError(
+                f"POST {endpoint} timed out after {elapsed:.1f}s "
+                f"(socket timeout {timeout_seconds}s); request was not retried"
+            ) from exc
+        raise
     content = payload["choices"][0]["message"]["content"]
     parsed = json.loads(content)
     if not isinstance(parsed, dict):
@@ -1630,10 +1653,17 @@ def validate_candidates(
         if trend_expiry is not None:
             ends_at = min(ends_at, trend_expiry) if ends_at is not None else trend_expiry
         options = cleaned["options"]
-        mapped_options = [
-            {"label": str(opt["label"]).strip(), "isCorrect": bool(opt.get("isCorrect"))}
-            for opt in options
-        ]
+        mapped_options = []
+        for opt in options:
+            mapped = {"label": str(opt["label"]).strip(), "isCorrect": bool(opt.get("isCorrect"))}
+            alias = str(opt.get("englishAlias") or opt.get("answerEn") or "").strip()
+            if alias:
+                mapped["englishAlias"] = alias
+            raw_aliases = opt.get("aliases") if isinstance(opt.get("aliases"), list) else []
+            extra_aliases = [str(item).strip() for item in raw_aliases if str(item).strip()]
+            if extra_aliases:
+                mapped["aliases"] = extra_aliases
+            mapped_options.append(mapped)
         content_type = _candidate_content_type(cleaned) or str(cleaned.get("questionType") or "")
         card = Card(
             type=cleaned["type"],
@@ -1983,6 +2013,7 @@ def fill_evergreen(slug: str, cards: list[Card], need: int) -> list[Card]:
                 scoring_mode=card.scoring_mode,
                 tags=list(card.tags),
                 verification_status=None,
+                evidence=list(card.evidence or []),
             )
         )
         if verdict.outcome == "rejected":

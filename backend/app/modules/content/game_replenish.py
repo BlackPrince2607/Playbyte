@@ -21,6 +21,7 @@ from app.modules.content.validation import ContentValidationError, validate_item
 from app.modules.content.verification import (
     game_item_deliverable,
     publication_block,
+    repair_evidence_excerpts,
     verify_game_item,
 )
 
@@ -391,6 +392,17 @@ def gate_game_candidate(
     if raw.get("evidence") and "evidence" not in source:
         source["evidence"] = raw.get("evidence")
         item["source"] = source
+    evidence = source.get("evidence") if isinstance(source.get("evidence"), list) else item.get("evidence")
+    repaired = repair_evidence_excerpts(
+        evidence if isinstance(evidence, list) else None,
+        str(item.get("answer") or ""),
+        accepted_answers=[str(alias).strip() for alias in item.get("aliases") or [] if str(alias).strip()],
+        fetch=fetch,
+    )
+    if isinstance(repaired, list):
+        source["evidence"] = repaired
+        item["source"] = source
+        item["evidence"] = repaired
     decision = verify_game_item(item, peers=peers, fetch=fetch)
     blocked = publication_block(decision)
     if blocked:

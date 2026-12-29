@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 from app.modules.content.duplicates import PublishedPrompt, shared_concept
 from app.modules.content.lifecycle import concept_id
 from app.modules.content.quality import (
@@ -94,6 +96,34 @@ def test_incorrect_trivia_answer_is_rejected() -> None:
     )
     assert correct.verification_status == "verified"
     assert correct.outcome == "approved"
+    word_problem = evaluate_candidate(
+        quiz(
+            "If a box has 8 chocolates and you eat 3, how many are left?",
+            [("5", True), ("3", False), ("8", False), ("11", False)],
+            category="math-puzzles",
+            content_format="quiz",
+            tags=["quiz"],
+        )
+    )
+    assert word_problem.verification_status == "verified"
+    assert word_problem.outcome == "approved"
+
+
+def test_retrieved_evidence_lets_quality_approve_verified_trivia(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "app.modules.content.verification._fetch",
+        lambda url: "The report says Sanju Samson scored 67 off 33 in the match.",
+    )
+    evidenced = evaluate_candidate(
+        quiz(
+            "How many runs did Sanju Samson score?",
+            [("67", True), ("33", False), ("102", False), ("43", False)],
+            verification_status=None,
+            evidence=[{"source": "https://www.espncricinfo.com/match", "excerpt": "Sanju Samson scored 67 off 33"}],
+        )
+    )
+    assert evidenced.verification_status == "verified"
+    assert evidenced.outcome == "approved"
 
 
 def test_ambiguous_question_is_rejected() -> None:
@@ -116,6 +146,20 @@ def test_poor_quality_poll_is_rejected() -> None:
     result = evaluate_candidate(poll("Who is your favourite actor?", ["Shah Rukh Khan", "Aamir Khan"]))
     assert "meaningless-poll" in result.rejection_reasons
     assert result.outcome == "rejected"
+    generic = evaluate_candidate(
+        poll("Homemade comfort: What would you choose?", ["Khichdi", "Dal rice"], category="indian-foods", content_format="this_or_that")
+    )
+    assert "meaningless-poll" in generic.rejection_reasons
+    hindi = evaluate_candidate(
+        poll("किसके साथ खेलना चाहोगे?", ["रोहित", "विराट"], category="football", content_format="this_or_that", language="hi")
+    )
+    assert "meaningless-poll" in hindi.rejection_reasons
+    bare = evaluate_candidate(poll("What would you choose?", ["Tea", "Coffee"]))
+    assert "meaningless-poll" in bare.rejection_reasons
+    hindi_choice = evaluate_candidate(
+        poll("आप क्या चुनेंगे?", ["चाय", "कॉफ़ी"], language="hi")
+    )
+    assert "meaningless-poll" in hindi_choice.rejection_reasons
     pair = evaluate_game_item(
         {
             "id": "choice.live.en.abc",

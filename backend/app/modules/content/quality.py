@@ -39,7 +39,8 @@ _LAZY_POLL = re.compile(
     r"sweet\s+or\s+spicy\s*\??\s*$|"
     r"android\s+or\s+(?:iphone|ios)\s*\??\s*$|"
     r"(?:theatre|theater)\s+or\s+ott\s*\??\s*$|"
-    r"which\s+story\s+are\s+you\s+following\s*\??"
+    r"which\s+story\s+are\s+you\s+following\s*\??|"
+    r".{0,40}what\s+would\s+you\s+(?:choose|pick)\s*\??"
     r")"
 )
 _GENERIC_PREFERENCE = re.compile(
@@ -49,7 +50,8 @@ _GENERIC_PREFERENCE = re.compile(
     r")\s*\??\s*$"
 )
 _LAZY_POLL_HI = re.compile(
-    r"(आपका\s+(?:पसंदीदा|favourite)|क्या\s+आपको\s+.+\s+पसंद\s+है|चाय\s+या\s+कॉफ़ी|आज\s+कौन\s+सी\s+खबर\s+फॉलो)"
+    r"(आपका\s+(?:पसंदीदा|favourite)|क्या\s+आपको\s+.+\s+पसंद\s+है|चाय\s+या\s+कॉफ़ी|आज\s+कौन\s+सी\s+खबर\s+फॉलो|"
+    r"आप\s+क्या\s+चुनेंगे|किसके\s+साथ\s+खेलना\s+चाहोगे)"
 )
 _AI_PHRASE = re.compile(
     r"(?i)\b(as an ai|delve into|it is important to note|in today's fast-paced|unlock the|tapestry|"
@@ -149,6 +151,7 @@ class Candidate:
     concept_key: str | None = None
     explanation: str | None = None
     verification_status: str | None = None
+    evidence: list[dict[str, Any]] | None = None
     self_reported_score: float | None = None
     topic_expired: bool = False
     allow_multiple_correct: bool = False
@@ -262,6 +265,14 @@ def arithmetic_issue(prompt: str, options: list[dict[str, Any]]) -> tuple[str | 
     correct = [opt for opt in options if opt.get("isCorrect")]
     if len(correct) != 1:
         return None, False
+    from app.modules.content.verification import REJECTED, VERIFIED, deterministic_math
+
+    math = deterministic_math(prompt, options)
+    if math is not None:
+        if math.status == REJECTED:
+            return math.reason or "incorrect-answer", True
+        if math.status == VERIFIED:
+            return None, True
     marked = _number(str(correct[0].get("label") or ""))
     expected: float | None = None
     expr = _EXPR.search(prompt or "")
@@ -459,6 +470,8 @@ def evaluate_candidate(
                 content_format=fmt,
                 content_type=candidate.content_type,
                 tags=list(candidate.tags or []),
+                evidence=candidate.evidence,
+                explanation=candidate.explanation,
             )
             if puzzle_decision.status == REJECTED and puzzle_decision.method == "deterministic-puzzle":
                 reasons.append(puzzle_decision.reason or "broken-puzzle")

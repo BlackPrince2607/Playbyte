@@ -62,6 +62,7 @@ type ReviewItem = {
   suggestedImprovements: string[];
   outcome: string | null;
   reason: string | null;
+  duplicateCount?: number;
   payload: Record<string, unknown>;
   createdAt: string | null;
   history?: {
@@ -213,6 +214,7 @@ function ReviewQueue() {
                   </p>
                   <p className="mt-1 text-xs text-lilac">
                     Verification: {item.verificationStatus || "Not recorded"} · {formatDate(item.createdAt)}
+                    {(item.duplicateCount || 1) > 1 ? ` · ${item.duplicateCount} duplicate holds` : ""}
                   </p>
                 </button>
               </li>

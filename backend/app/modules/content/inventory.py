@@ -37,7 +37,9 @@ from app.modules.content.demand import (
     available_inventory,
     decide_generation,
     normalize_pool_allowlist,
+    select_fair_jobs,
     validate_generation_count,
+    withhold_hidden_generation,
 )
 from app.modules.content.topics import PUBLICATION_LOCK_KEY
 
@@ -414,6 +416,10 @@ async def claim_generation_plan(
     ]
     if allowlist is not None:
         decisions = [decision for decision in decisions if (decision.category, decision.language) in allowlist]
+    else:
+        from app.modules.feed.availability import disabled_category_slugs
+
+        withhold_hidden_generation(decisions, disabled_category_slugs())
     configured_limit = int(cfg["generation"]["maxModelCallsPerRun"])
     limit = min(max_calls, configured_limit) if max_calls is not None else configured_limit
 
@@ -427,11 +433,8 @@ async def claim_generation_plan(
     # Least recently attempted shortages go first so a failing category cannot occupy every run.
     decisions.sort(key=lambda decision: (0 if decision.reason == "below-minimum" else 1, last_attempt(decision), -decision.priority))
     ordered = list(decisions)
-    if limit is None:
-        # Preserve rotation order inside the call budget.
-        planned = [decision for decision in ordered if decision.generate][: int(cfg["generation"]["maxModelCallsPerRun"])]
-    else:
-        planned = [decision for decision in ordered if decision.generate][:limit]
+    budget = int(cfg["generation"]["maxModelCallsPerRun"]) if limit is None else limit
+    planned = select_fair_jobs(ordered, budget)
     for decision in planned:
         policy = data["policies"][decision.category]
         try:
@@ -504,9 +507,12 @@ async def inventory_report(session: AsyncSession) -> dict:
     from app.modules.feed.availability import disabled_category_slugs
 
     data = await collect_inventory(session)
-    decisions = {(d.category, d.language): d for d in build_decisions(data)}
-    runs: list[GenerationRun] = data["runs"]
     hidden = disabled_category_slugs()
+    decisions = {
+        (d.category, d.language): d
+        for d in withhold_hidden_generation(build_decisions(data), hidden)
+    }
+    runs: list[GenerationRun] = data["runs"]
     pending_holds: dict[tuple[str, str], int] = {}
     for rejection in data.get("pendingReviews") or []:
         key = (str(rejection.category or ""), str(rejection.language or "en"))
