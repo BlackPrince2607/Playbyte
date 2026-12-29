@@ -1030,7 +1030,7 @@ def test_generation_retries_cannot_starve_later_claimed_pools(monkeypatch: pytes
         )
     ]
     errors: dict[tuple[str, str], str] = {}
-    rows = refresh.plan_agent_batch(
+    refresh.plan_agent_batch(
         [],
         per_category=1,
         window_ends=datetime.now(UTC) + timedelta(hours=2),
