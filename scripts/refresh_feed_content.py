@@ -55,29 +55,36 @@ def req(method: str, url: str, *, headers: dict[str, str], body: dict | None = N
     data = None if body is None else json.dumps(body).encode()
     attempts = 3 if method.upper() == "GET" else 1
     last_error: Exception | None = None
+    timeout_seconds = 60
+    endpoint = urllib.parse.urlsplit(url)
+    endpoint_label = f"{endpoint.path}" + (f"?{endpoint.query}" if endpoint.query else "")
     for attempt in range(attempts):
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
+        started = time.monotonic()
+        print(f"API {method.upper()} {endpoint_label} (attempt {attempt + 1}/{attempts})", flush=True)
         try:
-            with urllib.request.urlopen(request, timeout=60) as res:
+            with urllib.request.urlopen(request, timeout=timeout_seconds) as res:
                 raw = res.read().decode()
+                elapsed = time.monotonic() - started
+                print(f"API {method.upper()} {endpoint_label} completed in {elapsed:.1f}s ({res.status})", flush=True)
                 return json.loads(raw) if raw else {}
+        except TimeoutError as exc:
+            elapsed = time.monotonic() - started
+            raise RuntimeError(
+                f"{method.upper()} {endpoint_label} timed out after {elapsed:.1f}s "
+                f"(socket timeout {timeout_seconds}s; response read/connect)"
+            ) from exc
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(errors="replace")
             last_error = RuntimeError(f"{method} {url} -> {exc.code}: {detail}")
             if method.upper() != "GET" or exc.code not in {502, 503, 504} or attempt == attempts - 1:
                 raise last_error from exc
-        except TimeoutError as exc:
-            # A read timeout is not a transient response: do not retry it and amplify
-            # load on an already-slow API. Preserve the exact endpoint in the run log.
-            raise RuntimeError(f"{method} {url} -> read timed out after 60s; request was not retried") from exc
         except urllib.error.URLError as exc:
             last_error = RuntimeError(f"{method} {url} -> {exc.reason}")
             if method.upper() != "GET" or attempt == attempts - 1:
                 raise last_error from exc
         time.sleep(0.4 * (attempt + 1))
     raise last_error or RuntimeError(f"{method} {url} failed")
-
-
 def download_bytes(url: str) -> tuple[bytes, str]:
     from app.infrastructure.storage.validation import MAX_BYTES
 
