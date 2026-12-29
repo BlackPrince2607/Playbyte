@@ -15,6 +15,8 @@ import json
 import os
 import random
 import re
+import time
+import urllib.error
 import urllib.request
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -979,14 +981,34 @@ def call_openai(messages: list[dict[str, str]]) -> dict[str, Any]:
         "temperature": 0.85,
         "response_format": {"type": "json_object"},
     }
+    endpoint = f"{base}/chat/completions"
     req = urllib.request.Request(
-        f"{base}/chat/completions",
+        endpoint,
         data=json.dumps(body).encode(),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=180) as res:
-        payload = json.loads(res.read().decode())
+    timeout_seconds = 180
+    started = time.monotonic()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_seconds) as res:
+            payload = json.loads(res.read().decode())
+    except TimeoutError as exc:
+        elapsed = time.monotonic() - started
+        raise RuntimeError(
+            f"POST {endpoint} timed out after {elapsed:.1f}s "
+            f"(socket timeout {timeout_seconds}s); request was not retried"
+        ) from exc
+    except urllib.error.URLError as exc:
+        reason = exc.reason
+        timed_out = isinstance(reason, TimeoutError) or "timed out" in str(reason).lower()
+        if timed_out:
+            elapsed = time.monotonic() - started
+            raise RuntimeError(
+                f"POST {endpoint} timed out after {elapsed:.1f}s "
+                f"(socket timeout {timeout_seconds}s); request was not retried"
+            ) from exc
+        raise
     content = payload["choices"][0]["message"]["content"]
     parsed = json.loads(content)
     if not isinstance(parsed, dict):

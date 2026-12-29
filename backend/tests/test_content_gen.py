@@ -1788,3 +1788,21 @@ def test_category_hooks_cover_onboarding_slugs() -> None:
         rules = _category_rules(slug)
         assert rules
         assert any("verifiedTrends" in r or "categoryScope" in r for r in rules)
+
+
+def test_openai_timeout_identifies_endpoint_and_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.content_gen import agent as agent_mod
+
+    calls = 0
+
+    def timeout(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.example/v1")
+    monkeypatch.setattr(agent_mod.urllib.request, "urlopen", timeout)
+    with pytest.raises(RuntimeError, match=r"POST https://api\.example/v1/chat/completions timed out after .*not retried"):
+        agent_mod.call_openai([{"role": "user", "content": "hi"}])
+    assert calls == 1

@@ -1098,13 +1098,38 @@ def test_bad_trailer_host_or_id_is_not_playable() -> None:
     assert news_trends.youtube_id(f"https://youtu.be/{video_id}extra") is None
 
 
-def test_read_timeout_identifies_endpoint_and_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_read_timeout_identifies_endpoint_and_is_not_retried(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     calls = 0
 
     def timeout(*args, **kwargs):
         nonlocal calls
         calls += 1
         raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(refresh.urllib.request, "urlopen", timeout)
+    with pytest.raises(
+        RuntimeError,
+        match=r"GET https://api\.example/v1/admin/moments/history timed out after \d+\.\ds "
+        r"\(socket timeout 60s; response read/connect\); request was not retried",
+    ):
+        refresh.req(
+            "GET",
+            "https://api.example/v1/admin/moments/history",
+            headers={},
+        )
+    assert calls == 1
+    assert "API GET /v1/admin/moments/history (attempt 1/3)" in capsys.readouterr().out
+
+
+def test_urlerror_timeout_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+
+    def timeout(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise refresh.urllib.error.URLError(TimeoutError("The read operation timed out"))
 
     monkeypatch.setattr(refresh.urllib.request, "urlopen", timeout)
     with pytest.raises(RuntimeError, match=r"GET https://api\.example/v1/admin/moments/history.*not retried"):
@@ -1114,3 +1139,62 @@ def test_read_timeout_identifies_endpoint_and_is_not_retried(monkeypatch: pytest
             headers={},
         )
     assert calls == 1
+
+
+def test_post_timeout_is_single_attempt(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = 0
+
+    def timeout(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(refresh.urllib.request, "urlopen", timeout)
+    with pytest.raises(
+        RuntimeError,
+        match=r"POST https://api\.example/v1/admin/content/generation-plan timed out after .*not retried",
+    ):
+        refresh.req(
+            "POST",
+            "https://api.example/v1/admin/content/generation-plan",
+            headers={"Content-Type": "application/json"},
+            body={"maxCalls": 1},
+        )
+    assert calls == 1
+    assert "attempt 1/1" in capsys.readouterr().out
+
+
+def test_get_http_502_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+
+    def flaky(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise refresh.urllib.error.HTTPError(
+            "https://api.example/v1/admin/moments/history",
+            502,
+            "Bad Gateway",
+            hdrs=None,
+            fp=io.BytesIO(b"unavailable"),
+        )
+
+    monkeypatch.setattr(refresh.urllib.request, "urlopen", flaky)
+    monkeypatch.setattr(refresh.time, "sleep", lambda *_args, **_kwargs: None)
+    with pytest.raises(RuntimeError, match=r"GET https://api\.example/v1/admin/moments/history -> 502"):
+        refresh.req(
+            "GET",
+            "https://api.example/v1/admin/moments/history",
+            headers={},
+        )
+    assert calls == 3
+
+
+def test_image_download_timeout_identifies_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    def timeout(*args, **kwargs):
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(refresh.urllib.request, "urlopen", timeout)
+    with pytest.raises(RuntimeError, match=r"GET https://cdn\.example/card\.png timed out after .*not retried"):
+        refresh.download_bytes("https://cdn.example/card.png")
