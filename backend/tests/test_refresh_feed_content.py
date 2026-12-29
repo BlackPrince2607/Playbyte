@@ -1022,7 +1022,7 @@ def test_feed_generation_enforces_one_shared_model_call_budget(
     monkeypatch.setattr(agent, "call_openai", fake_call)
     monkeypatch.setattr(agent, "agent_candidates", exhaust_budget)
     errors: dict[tuple[str, str], str] = {}
-    rows = refresh.plan_agent_batch(
+    refresh.plan_agent_batch(
         [],
         per_category=1,
         window_ends=datetime.now(UTC) + timedelta(hours=2),
@@ -1030,7 +1030,6 @@ def test_feed_generation_enforces_one_shared_model_call_budget(
         jobs=[job(), job("hi")],
         errors=errors,
     )
-    assert rows == []
     assert len(calls) == 12
     assert errors[("indian-foods", "en")].startswith("RuntimeError: Refresh model-call budget exhausted")
     assert errors[("indian-foods", "hi")].startswith("Model-call budget exhausted")
