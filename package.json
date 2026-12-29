@@ -22,7 +22,6 @@
       "brace-expansion@>=1.0.0 <1.1.20": "1.1.20",
       "brace-expansion@>=5.0.0 <5.0.11": "5.0.11",
       "compression@<1.8.2": "1.8.2",
-      "node-forge@<=1.4.0": "1.4.1",
       "postcss@>=8.0.0 <=8.5.17": "8.5.18",
       "source-map-js@>=1.0.0 <1.2.2": "1.2.2",
       "websocket-driver@<0.8.3": "0.8.3",
@@ -31,7 +30,8 @@
       "image-size@>=1.2.0 <=2.0.2": "2.0.3",
       "zod@<4.6.6": "file:packages/zod-compat",
       "decode-uri-component@<=0.5.0": "file:packages/decode-uri-component-compat",
-      "plist@<5.0.1": "file:packages/plist-compat"
+      "plist@<5.0.1": "file:packages/plist-compat",
+      "node-forge@<=1.4.5": "1.5.0"
     },
     "onlyBuiltDependencies": [
       "@shopify/react-native-skia",
