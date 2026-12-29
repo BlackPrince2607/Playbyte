@@ -6,7 +6,12 @@ from uuid import uuid4
 import pytest
 
 from app.modules.content.quality import Candidate, evaluate_candidate
-from app.modules.content.verification import REVIEW_REQUIRED, VERIFIED, verify_moment
+from app.modules.content.verification import (
+    REVIEW_REQUIRED,
+    VERIFIED,
+    moment_deliverable,
+    verify_moment,
+)
 from app.modules.feed.word_puzzles import word_puzzle_allowed
 from scripts.content_gen.agent import needs_fact_verify
 from scripts.content_gen.catalog import Card, has_devanagari
@@ -51,7 +56,6 @@ def test_category_puzzles_carry_required_metadata(category: str, language: str) 
             content_type=card.question_type,
             tags=["quiz"],
         )
-        assert decision.status == VERIFIED, (card.prompt, decision)
         quality = evaluate_candidate(
             Candidate(
                 prompt=card.prompt,
@@ -64,7 +68,16 @@ def test_category_puzzles_carry_required_metadata(category: str, language: str) 
                 tags=["quiz"],
             )
         )
-        assert quality.outcome == "approved", (card.prompt, quality.outcome, quality.rejection_reasons)
+        if card.question_type in {"anagrams", "missing_letters", "word_completion", "hidden_words"}:
+            assert decision.status == VERIFIED, (card.prompt, decision)
+            assert quality.outcome == "approved", (card.prompt, quality.outcome, quality.rejection_reasons)
+        elif decision.status == VERIFIED:
+            assert decision.method in {"curated-evidence", "retrieved-source-evidence", "deterministic-arithmetic"}
+            assert quality.outcome == "approved", (card.prompt, quality.outcome, quality.rejection_reasons)
+        else:
+            assert decision.status == REVIEW_REQUIRED, (card.prompt, decision)
+            assert decision.reason == "missing-evidence"
+            assert quality.outcome != "approved", (card.prompt, quality.outcome)
 
 
 def test_invented_puzzle_skips_fact_gate_and_factual_quiz_does_not() -> None:
@@ -88,8 +101,37 @@ def test_invented_puzzle_skips_fact_gate_and_factual_quiz_does_not() -> None:
         scoring_mode="correct_option",
         tags=["trivia"],
     )
+    clue = Card(
+        type="pulse",
+        category_slug="indian-foods",
+        format="quiz",
+        question_type="clues",
+        prompt="Indian food clue: Comfort rice and lentil dish",
+        options=opts("Dosa", "Khichdi", "Samosa", "Idli", correct=1),
+        scoring_mode="correct_option",
+        tags=["quiz", "word-puzzle"],
+    )
     assert needs_fact_verify(puzzle) is False
     assert needs_fact_verify(factual) is True
+    assert needs_fact_verify(clue) is True
+    clue_check = verify_moment(
+        clue.prompt,
+        clue.options,
+        scoring_mode="correct_option",
+        content_format="quiz",
+        content_type="clues",
+        tags=clue.tags,
+    )
+    assert clue_check.status == REVIEW_REQUIRED
+    assert clue_check.reason == "missing-evidence"
+    assert not moment_deliverable(
+        clue.prompt,
+        clue.options,
+        scoring_mode="correct_option",
+        content_format="quiz",
+        tags=clue.tags,
+        quality_details={"verification": {"status": "verified", "method": "deterministic-puzzle"}},
+    )
     held = verify_moment(
         factual.prompt,
         factual.options,

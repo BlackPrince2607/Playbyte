@@ -726,7 +726,7 @@ def test_targeted_dispatch_claims_only_allowlisted_pools(
         {"category": "kpop", "language": "hi"},
         {"category": "maths", "language": "en"},
     ]
-    assert payload["maxCalls"] == 2
+    assert payload["maxCalls"] == 4
     assert seen == [("maths", "en"), ("kpop", "hi")]
     assert not any(path.endswith("/content/game-replenishment-plan") for _, path, _ in api.calls)
     assert ("cricket", "en") not in seen
@@ -1025,9 +1025,7 @@ def test_generation_retries_cannot_starve_later_claimed_pools(monkeypatch: pytes
     jobs = [
         {"category": slug, "language": "en", "count": 1, "runId": f"job-{slug}"}
         for slug in (
-            "bollywood", "mythology", "tv-serials", "cricket", "indian-foods",
-            "football", "general-knowledge", "kpop", "boys-girls",
-            "math-puzzles", "memory-games", "word-puzzles",
+            "bollywood", "mythology", "tv-serials", "cricket", "indian-foods", "football",
         )
     ]
     errors: dict[tuple[str, str], str] = {}
@@ -1045,6 +1043,153 @@ def test_generation_retries_cannot_starve_later_claimed_pools(monkeypatch: pytes
     assert attempted_pools == [job["category"] for job in jobs]
     assert len(calls) <= 12
     assert errors == {}
+
+
+def _budget_jobs(count: int) -> list[dict[str, str | int]]:
+    pools = (
+        ("bollywood", "en"), ("mythology", "en"), ("tv-serials", "en"), ("cricket", "en"),
+        ("indian-foods", "en"), ("football", "en"), ("general-knowledge", "en"),
+        ("kpop", "en"), ("boys-girls", "en"), ("memory-games", "en"),
+        ("bollywood", "hi"), ("mythology", "hi"),
+    )
+    return [
+        {"category": slug, "language": lang, "count": 1, "runId": f"job-{lang}-{slug}"}
+        for slug, lang in pools[:count]
+    ]
+
+
+def test_claimed_pools_can_generate_and_verify_on_separate_budgets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    generation_calls: list[str] = []
+    verification_calls: list[str] = []
+
+    def fake_call(messages):
+        return {"candidates": [], "results": []}
+
+    attempted_pools: list[tuple[str, str]] = []
+
+    def generate(slug, need, **kwargs):
+        attempted_pools.append((slug, "en"))
+        kwargs["call_model"]([])
+        generation_calls.append(slug)
+        kwargs["verify_model"]([])
+        verification_calls.append(slug)
+        return []
+
+    monkeypatch.setattr(agent, "call_openai", fake_call)
+    monkeypatch.setattr(agent, "agent_candidates", generate)
+    jobs = _budget_jobs(6)
+    errors: dict[tuple[str, str], str] = {}
+    refresh.plan_agent_batch(
+        [],
+        per_category=1,
+        window_ends=datetime.now(UTC) + timedelta(hours=2),
+        window_hours=1,
+        jobs=jobs,
+        errors=errors,
+    )
+
+    assert [slug for slug, _lang in attempted_pools] == [job["category"] for job in jobs]
+    assert generation_calls == [job["category"] for job in jobs]
+    assert verification_calls == [job["category"] for job in jobs]
+    assert errors == {}
+
+
+def test_extra_claimed_pools_do_not_consume_later_generation_slots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempted: list[str] = []
+
+    def generate(slug, need, **kwargs):
+        attempted.append(slug)
+        kwargs["call_model"]([])
+        kwargs["verify_model"]([])
+        return []
+
+    monkeypatch.setattr(agent, "call_openai", lambda messages: {"candidates": [], "results": []})
+    monkeypatch.setattr(agent, "agent_candidates", generate)
+    monkeypatch.setattr(agent, "agent_candidates_hi", generate)
+    jobs = _budget_jobs(12)
+    errors: dict[tuple[str, str], str] = {}
+    refresh.plan_agent_batch(
+        [],
+        per_category=1,
+        window_ends=datetime.now(UTC) + timedelta(hours=2),
+        window_hours=1,
+        jobs=jobs,
+        errors=errors,
+    )
+
+    assert attempted == [job["category"] for job in jobs[:6]]
+    assert errors[("general-knowledge", "en")].startswith("Generation budget exhausted")
+    assert ("bollywood", "en") not in errors
+
+
+def test_verification_budget_exhaustion_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    def generate(slug, need, **kwargs):
+        kwargs["call_model"]([])
+        kwargs["verify_model"]([])
+        if slug == "football":
+            kwargs["verify_model"]([])
+        return []
+
+    monkeypatch.setattr(agent, "call_openai", lambda messages: {"candidates": [], "results": []})
+    monkeypatch.setattr(agent, "agent_candidates", generate)
+    jobs = _budget_jobs(6)
+    errors: dict[tuple[str, str], str] = {}
+    refresh.plan_agent_batch(
+        [],
+        per_category=1,
+        window_ends=datetime.now(UTC) + timedelta(hours=2),
+        window_hours=1,
+        jobs=jobs,
+        errors=errors,
+    )
+
+    assert "verification budget exhausted" in errors[("football", "en")]
+    assert ("bollywood", "en") not in errors
+    assert ("cricket", "en") not in errors
+
+
+def test_generation_retry_cannot_starve_later_claimed_pools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempted: list[str] = []
+
+    def generate(slug, need, **kwargs):
+        attempted.append(slug)
+        kwargs["call_model"]([])
+        if slug == "bollywood":
+            kwargs["call_model"]([])
+        kwargs["verify_model"]([])
+        return []
+
+    monkeypatch.setattr(agent, "call_openai", lambda messages: {"candidates": [], "results": []})
+    monkeypatch.setattr(agent, "agent_candidates", generate)
+    jobs = _budget_jobs(6)
+    errors: dict[tuple[str, str], str] = {}
+    refresh.plan_agent_batch(
+        [],
+        per_category=1,
+        window_ends=datetime.now(UTC) + timedelta(hours=2),
+        window_hours=1,
+        jobs=jobs,
+        errors=errors,
+    )
+
+    assert attempted == [job["category"] for job in jobs]
+    assert "generation budget exhausted" in errors[("bollywood", "en")]
+    assert ("football", "en") not in errors
+
+
+def test_publication_split_counts_recovered_live_cards_separately() -> None:
+    rows = [
+        {"prompt": "new quiz", "_originStatus": "draft"},
+        {"prompt": "old live", "_originStatus": "live"},
+        {"prompt": "ready draft", "_originStatus": "ready"},
+    ]
+    assert refresh.publication_split(rows) == (2, 1)
 
 
 def test_feed_generation_enforces_one_shared_model_call_budget(
@@ -1073,10 +1218,11 @@ def test_feed_generation_enforces_one_shared_model_call_budget(
         jobs=[job(), job("hi")],
         errors=errors,
     )
-    assert rows == []
-    assert len(calls) == 12
-    assert errors[("indian-foods", "en")].startswith("RuntimeError: Refresh model-call budget exhausted")
-    assert errors[("indian-foods", "hi")].startswith("Model-call budget exhausted")
+    assert len(calls) == 6
+    assert errors[("indian-foods", "en")].startswith("RuntimeError: Refresh generation budget exhausted")
+    # The later pool still receives the first-pass generation call reserved for it.
+    assert ("indian-foods", "hi") not in errors
+    assert any(row.get("contentLang") == "hi" for row in rows)
 
 
 def test_scheduled_refresh_stops_when_runtime_schedule_is_disabled(

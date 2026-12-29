@@ -11,9 +11,11 @@ from app.modules.content.demand import (
     available_inventory,
     category_has_baseline,
     decide_generation,
+    generation_job_slots,
     normalize_pool_allowlist,
     plan_generation,
     select_fair_jobs,
+    split_model_call_budget,
     validate_generation_count,
 )
 from app.modules.feed.game_interests import game_matches_interests
@@ -50,7 +52,7 @@ def test_all_13_categories_keep_a_minimum_in_both_languages() -> None:
         for item in snapshots
     ]
     assert all(decision.generate and decision.reason == "below-minimum" for decision in decisions)
-    planned = plan_generation(decisions, max_calls=len(decisions))
+    planned = plan_generation(decisions, max_calls=40)
     hidden = {"maths", "math-puzzles", "word-puzzles"}
     visible = [item for item in snapshots if item.category not in hidden]
     assert category_has_baseline(planned, visible, {category: 6 for category in CATEGORIES})
@@ -143,9 +145,24 @@ def test_generation_failure_does_not_retire_live_content() -> None:
     assert "def finish_records(" in source
 
 
+def test_generation_plan_reserves_a_fact_check_call_for_each_claimed_pool() -> None:
+    assert split_model_call_budget(12) == (6, 6)
+    assert split_model_call_budget(3) == (1, 2)
+    assert split_model_call_budget(1) == (1, 0)
+    assert generation_job_slots(12) == 6
+    assert generation_job_slots(1) == 1
+    assert generation_job_slots(0) == 0
+    source = (ROOT / "backend" / "app" / "modules" / "content" / "inventory.py").read_text(encoding="utf-8")
+    assert "select_fair_jobs(ordered, generation_job_slots(budget))" in source
+    assert '"generationCallBudget": generation_budget' in source
+    assert '"verificationCallBudget": verification_budget' in source
+    assert '"unclaimedPools"' in source
+
+
 def test_generation_limit_and_cooldown() -> None:
     decisions = [decide(category, language, 0) for category in CATEGORIES for language in LANGUAGES]
-    assert len(plan_generation(decisions, max_calls=5)) == 5
+    assert len(plan_generation(decisions, max_calls=5)) == 2
+    assert len(plan_generation(decisions, max_calls=12)) == 6
     cooled = decide(
         "kpop",
         "en",
