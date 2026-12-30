@@ -61,6 +61,9 @@ def clean_credit(value: str) -> str:
     text = re.sub(r"(?i)\b(unknown author|anonymous)\b(\s*\1\b)+", r"\1", value or "")
     text = re.sub(r"(?i)\banonymous unknown author\b", "Anonymous", text)
     text = re.sub(r"(?i)^(?:the )?original uploader was (.+?) at [\w ]+wikipedia.*$", r"\1", text)
+    # Wiki signatures leave "( talk ) 23:45, 26 November 2010 (UTC)" behind the name.
+    text = re.sub(r"(?i)\s*\(\s*(?:talk|contribs|contributions)(?:\s*[|·•,]\s*(?:talk|contribs|contributions))?\s*\)", "", text)
+    text = re.sub(r"\s*\d{1,2}:\d{2},? \d{1,2} [A-Z][a-z]+ \d{4} \(UTC\)", "", text)
     text = re.sub(r"\s+([.,])", r"\1", text)
     text = re.sub(r"(?i)^(?:original|file)?:?\s*[^:]*\.(?:jpe?g|png|tiff?|webp)\s*:\s*", "", text)
     text = re.sub(r"(?i)https?://(?:www\.)?([^/\s]+)\S*", r"\1", text).strip(" :;,")

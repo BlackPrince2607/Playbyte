@@ -391,3 +391,16 @@ def test_truncated_download_is_retried(monkeypatch):
     monkeypatch.setattr(fi, "download", lambda *_a, **_k: bodies.pop(0))
     prepared = fi.ImageRegistry().prepare(page(), info(), language="en", category="cricket", size=fi.COMPACT, alt="")
     assert prepared.data and not bodies
+
+
+def test_wiki_signature_is_stripped_from_credit():
+    assert fi.clean_credit("Steindy ( talk ) 23:45, 26 November 2010 (UTC)") == "Steindy"
+    assert fi.clean_credit("KittyKaht from Hong Kong, Hong Kong") == "KittyKaht from Hong Kong, Hong Kong"
+
+
+def test_actor_photo_does_not_give_away_their_character():
+    subj = subject("Sacred Games", "Q9", pictured=page("Nawazuddin Siddiqui", "Q5", "Indian actor (born 1974)"), description="2018 TV series")
+    subj.text = "Sartaj Singh (Saif Ali Khan) receives a phone call from gangster Ganesh Gaitonde (Nawazuddin Siddiqui)."
+    q = "Which gangster warned Sartaj Singh in Sacred Games?"
+    assert g.image_plan(card(q, ("Ganesh Gaitonde", "Majid Khan", "Jamil Khan", "Kanta Bai"), subj))[1] == "image-would-reveal-answer"
+    assert g.image_plan(card("Which city is Sacred Games set in?", ("Mumbai", "Delhi", "Pune", "Surat"), subj))[0]

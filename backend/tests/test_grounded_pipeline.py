@@ -907,3 +907,58 @@ def test_small_wording_guards():
         "It hosted the tournament.", "Prior to that it was smaller."]
     assert g._TRANSFER_Q.search("Which club did Toni Kroos join in 2014?")
     assert g._PLURAL_Q.search("What distinctive layers do some types of Paratha have?")
+
+
+def test_bare_interactions_need_a_specific_deed():
+    fact = ("On the eve of battle, when Arjuna hesitates to fight his relatives and teachers, "
+            "Krishna delivers a discourse on duty and existence, later compiled as the Bhagavad Gita.")
+    subj = subject("Kurukshetra War", fact)
+    raw = quiz_raw(prompt="In the Mahabharata, who spoke to Arjuna before the Kurukshetra War?", answer="Krishna",
+                   distractors=["Bhima", "Drona", "Yudhishthira"])
+    assert build(raw, category="mythology", subj=subj)[1] == "ambiguous-question"
+    kept = {**raw, "prompt": "Who delivered a discourse on duty to Arjuna before the Kurukshetra War?"}
+    assert build(kept, category="mythology", subj=subj)[1] is None
+    for q in ("With whom did Sage Durvasa have an encounter?", "Who met Hanuman in the Ramayana?",
+              "Before the war, who advised Arjuna?", "Who did Sita speak to in Lanka?", "Who was Arjuna helped by?",
+              "Which sage visited Dasharatha?"):
+        assert g.open_interaction(q), q
+    for q in ("Who told Dhritarashtra about the Kurukshetra War?", "In the Ramayana, whom did Jambavan help realise his potential?",
+              "Who advised Arjuna when he hesitated to fight?", "Who helped Rama build the bridge to Lanka?",
+              "In the Mahabharata, who was Arjuna's mother?", "Whom did Krishna serve as charioteer during the Kurukshetra War?"):
+        assert not g.open_interaction(q), q
+    card, _ = build(quiz_raw())
+    assert "even when the intended answer is the famous one" in g.verification_messages([card], "cricket", "en")[0]["content"]
+
+
+def test_self_answering_and_obscure_questions():
+    assert g.food_issue("Which flour is used to make Makki ki roti?", "Corn meal") == "answer-hinted-in-question"
+    assert g.food_issue("Which state is Makki ki roti associated with?", "Punjab") is None
+    assert g.food_issue("On what cooking surface is Chapati cooked?", "Iron griddle") is None
+    fact = "In 1777, Johann Christian Daniel von Schreber described the cheetah and gave it the scientific name Felis jubatus."
+    raw = quiz_raw(prompt="What scientific name did Schreber give the cheetah?", answer="Felis jubatus",
+                   distractors=["Panthera tigris", "Lynx lynx", "Canis lupus"])
+    assert build(raw, category="general-knowledge", subj=subject("Cheetah", fact))[1] == "obscure-fact"
+    one, _ = build(quiz_raw())
+    two, _ = build(quiz_raw())
+    two.subject, two.concept, two.prompt = subject("Other Group"), "other", "Totally different wording here?"
+    one.prompt_en, two.prompt_en = "Which agency division formed Nmixx?", "Which company formed Babymonster?"
+    two.labels_en[two.correct] = "YG Entertainment"
+    assert g._similar_in_batch(two, [one]) == "too-many-agency-questions"
+    one.prompt_en, two.prompt_en = "Who was Drona's father in the Mahabharata?", "Who was Mahishasura's father?"
+    assert g._similar_in_batch(two, [one]) == "repeated-relationship-question"
+    assert g._similar_in_batch(two, [one], strict=False) is None
+
+
+def test_optional_methods_charts_and_garbled_kinship():
+    assert g._PLURAL_Q.search("Which fragrant essence is sometimes used in Petha?")
+    assert g.food_issue("Which cooking vessel can be used to prepare Seekh kebab?", "A tandoor") == "ambiguous-question"
+    assert g.food_issue("Which vessel is Seekh kebab cooked in?", "tandoor",
+                        "It is typically cooked on a mangal or barbecue, or in a tandoor.") == "ambiguous-question"
+    assert g.food_issue("Which city did Peda originate in?", "Mathura", "Peda originated in Mathura and can be found widely.") is None
+    assert g._VAGUE_Q.search("Which twin brother was Nakula in the Mahabharata?")
+    assert not g._VAGUE_Q.search("Which brother was the twin of Nakula?")
+    assert g._OPEN_ENDED_Q.search("Which tea brand featured in Apink's first television commercial?")
+    fact = "Her self-titled English album (2009) became the first record by a K-pop artist to appear on the Billboard 200."
+    raw = quiz_raw(prompt="Which chart did BoA's self-titled English album appear on?", answer="Billboard 200",
+                   distractors=["Oricon Albums", "Gaon Album Chart", "Rolling Stone 100"])
+    assert build(raw, category="kpop", subj=subject("BoA", fact))[1] == "ambiguous-question"
