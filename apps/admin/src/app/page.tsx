@@ -7,7 +7,7 @@ import { useApi } from "@/components/cms/hooks";
 import { Shell } from "@/components/cms/Shell";
 import { Badge, Empty, ErrorState, Loading, Panel, Stat } from "@/components/cms/ui";
 import { cmsPath } from "@/lib/api";
-import { categoryLabel, formatDate, languageLabel, number } from "@/lib/cms";
+import { categoryLabel, formatDate, languageLabel, number, runNotes } from "@/lib/cms";
 
 type InventoryCell = {
   inventory: number;
@@ -219,7 +219,7 @@ export default function OverviewPage() {
                       <li key={failure.id}>
                         <span>{categoryLabel(failure.category)}</span>
                         <span className="text-lilac"> · {languageLabel(failure.language)} · {formatDate(failure.startedAt)}</span>
-                        <p className="text-xs text-lilac">{failure.notes || "No failure details recorded."}</p>
+                        <p className="text-xs text-lilac">{runNotes(failure.notes).summary || "No failure details recorded."}</p>
                       </li>
                     ))}
                   </ul>

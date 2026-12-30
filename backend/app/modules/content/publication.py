@@ -51,14 +51,19 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
     options = body.option_payload()
     labels = _labels(options)
     quality = quality_score(body.prompt, labels, model_score=None)
+    from app.modules.content.sources import is_reference_source
+
     content_class = body.contentClass
     if content_class and content_class not in CONTENT_CLASSES:
         raise AppError("invalid", "Unknown content class.", 422)
+    # An encyclopedia citation supports a lasting fact. It is not a news trend.
+    reference_only = is_reference_source(body.sourceReference)
+    trend_source = None if reference_only else body.sourceReference
     if not content_class:
         content_class = classify_content(
             category=category or "",
-            has_live_trend=bool(body.sourceReference and str(body.sourceReference).startswith(("http", "rss-"))),
-            source_type="rss" if body.sourceReference else "agent",
+            has_live_trend=bool(trend_source and str(trend_source).startswith(("http", "rss-"))),
+            source_type="rss" if trend_source else "agent",
             is_knowledge=body.scoringMode == "correct_option" or bool(set(body.tags or []) & {"quiz", "trivia"}),
             policy=policy,
         )
@@ -72,7 +77,7 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
         topic = await session.get(ContentTopic, topic_id)
         if topic is None or topic.category != category:
             raise AppError("invalid", "Unknown topic for this category.", 422)
-    elif body.sourceReference and not (body.topicKey or body.topicName):
+    elif trend_source and not (body.topicKey or body.topicName):
         topic = await session.scalar(
             select(ContentTopic)
             .where(ContentTopic.category == category, ContentTopic.source_reference == body.sourceReference)
@@ -86,7 +91,7 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
             session,
             category=category or "",
             name=body.topicName or body.prompt,
-            source_type="rss" if body.sourceReference else "agent",
+            source_type="rss" if trend_source else "agent",
             source_reference=body.sourceReference,
             content_class=content_class,
             key=body.topicKey,
@@ -202,6 +207,23 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
             payload=body.model_dump(mode="json"),
         )
         raise AppError("rejected_candidate", f"Candidate rejected: quality-below-{minimum}.", 422)
+
+    evidence_in = getattr(body, "evidence", None)
+    if is_quiz and isinstance(evidence_in, list) and any(
+        isinstance(e, dict) and e.get("grounding") == "strict" for e in evidence_in
+    ):
+        import asyncio
+
+        from app.modules.content.grounding import alias_plausible
+        from app.modules.content.sources import wiki_hindi_title
+        from app.modules.content.verification import prefetch_evidence
+
+        # Warm the source cache off the event loop.
+        await prefetch_evidence(evidence_in)
+        for entry in evidence_in[:3]:
+            alias = str(entry.get("alias") or "") if isinstance(entry, dict) else ""
+            if alias and not any(alias_plausible(label, alias) for label in labels):
+                await asyncio.to_thread(wiki_hindi_title, alias)
 
     publication = await get_publication_context(session)
     history = publication.history
@@ -392,7 +414,29 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
             payload=body.model_dump(mode="json"),
         )
         raise AppError("rejected_candidate", f"Candidate rejected: {reason}.", 422)
+    from app.modules.content.media import build_media_record, image_requirement
+
+    media, media_problems = build_media_record(body, category)
+    has_image = bool(getattr(body, "promptImageKey", None)) or any(
+        isinstance(opt, dict) and opt.get("imageKey") for opt in options
+    )
+    if media is not None and (media.get("prompt") or media.get("options")):
+        has_image = True
+    elif media is not None:
+        has_image = False
+    if image_requirement(category, body.contentFormat, body.contentType) == "required" and not has_image:
+        raise AppError("image_required", "This content type requires a valid image and was not published.", 422)
+    if media is not None:
+        quality_details["media"] = media
+    pipeline = getattr(body, "pipeline", None)
+    if pipeline:
+        quality_details["pipeline"] = pipeline
+        if getattr(body, "subject", None):
+            quality_details["subject"] = str(body.subject)[:160]
+        if body.explanation:
+            quality_details["explanation"] = str(body.explanation)[:400]
     return {
+        "media_problems": media_problems,
         "topic_id": topic_id,
         "concept": concept,
         "quality": round(evaluation.overall_score / 100, 3),

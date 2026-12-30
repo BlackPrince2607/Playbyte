@@ -9,9 +9,11 @@ from __future__ import annotations
 import ast
 import re
 from dataclasses import asdict, dataclass, field
+from functools import lru_cache
 from typing import Any
 
-from app.modules.content.duplicates import PublishedPrompt, normalized_hash, token_similarity
+from app.modules.content.duplicates import PublishedPrompt, token_similarity
+from app.modules.content.duplicates import cached_hash as normalized_hash
 from app.modules.content.lifecycle import normalize_text
 
 DEFAULT_WEIGHTS = {
@@ -75,6 +77,20 @@ _STOP = frozenset(
     "the a an you your to of in for is are do or and who what which will would with from that this more than about "
     "क्या कौन कौनसा कौन-सा है हैं का की के में से या और आप आपका".split()
 )
+# Transliterated Hindi words inside well-known titles are proper names.
+_TITLE_PHRASES = re.compile(
+    r"(?i)(kya\s+kool\s+hain?\s+hum|kuch\s+na\s+kaho|yeh\s+jawaani|dil\s+chahta\s+hai|hum\s+aapke\s+hain\s+koun|"
+    r"kaun\s+banega\s+crorepati|kya\s+kehna|kaho\s+naa?\s+pyaar\s+hai|jaan\s+tu\s+ya\s+jaane\s+na|"
+    r"kya\s+super\s+kool|yaarana|mere\s+yaar|yaar\s+mera|kya\s+yehi\s+pyaar\s+hai|main\s+hoon\s+na|"
+    r"na\s+tum\s+jaano|kya\s+huaa?\s+tera\s+vaada|accha\s+sila|kitne\s+aadmi|kitne\s+aadmi\s+the|"
+    r"yaar\s+na\s+mile|tu\s+hi\s+yaar|tere\s+jaisa\s+yaar|kya\s+hua\s+tera\s+wada|o\s+yaara|yaara|"
+    r"kaun\s+tujhe|kaise\s+hua|kya\s+mujhe\s+pyaar|main\s+khiladi|achha\s+sila|kya\s+baat\s+ay|"
+    r"kya\s+karoon|kaise\s+mujhe|kaise\s+kahoon|kya\s+dilli|kaun\s+hai\s+woh|kaun\?|acha\s+chalta|"
+    r"accha\s+chalta|kya\s+tumhe|kya\s+yahi|nahin\s+saamne|nahi\s+saamne|tujhe\s+yaad\s+na|bahut\s+pyar|"
+    r"bahut\s+pyaar|kya\s+aapse|kya\s+dil|kaise\s+bani|kya\s+se\s+kya)"
+)
+_QUOTED_TITLE = re.compile(r"(?:^|(?<=[\s(:]))['\"‘“]([^'\"’”]{3,60})['\"’”](?=[\s?.,!:)]|$)")
+_SEASON_OR_SCORE = re.compile(r"^(?:(1[89]|20)\d{2}\s*[-/]\s*\d{2,4}|\d{1,3}/\d{1,2})$")
 _EXPR = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?(?:\s*[-+*/×÷xX]\s*\d+(?:\.\d+)?)+)(?![\w.])")
 _SEQUENCE = re.compile(r"((?:-?\d+(?:\.\d+)?\s*,\s*){3,}-?\d+(?:\.\d+)?)\s*,?\s*(?:…|\.\.\.|_\??|\?)")
 _ANAGRAM = re.compile(r"(?i)(?:anagram|unscramble|rearrange|अक्षर जोड़कर|अक्षरों को)[^:：]*[:：]\s*([A-Za-z]+)")
@@ -203,7 +219,19 @@ def _labels(options: list[dict[str, Any]]) -> list[str]:
 
 
 def _content_tokens(text: str) -> set[str]:
-    return {tok for tok in re.findall(r"[a-z0-9\u0900-\u097f]{2,}", normalize_text(text)) if tok not in _STOP}
+    return set(_cached_content_tokens(text))
+
+
+@lru_cache(maxsize=65536)
+def _cached_content_tokens(text: str) -> frozenset[str]:
+    return frozenset(tok for tok in re.findall(r"[a-z0-9\u0900-\u097f]{2,}", normalize_text(text)) if tok not in _STOP)
+
+
+def hinglish_in_english(text: str) -> bool:
+    """Hinglish wording in English copy. Quoted or well-known titles are exempt."""
+    cleaned = _TITLE_PHRASES.sub(" ", text or "")
+    cleaned = _QUOTED_TITLE.sub(lambda m: " " if len(m.group(1).split()) >= 2 and m.group(1)[:1].isupper() else m.group(0), cleaned)
+    return bool(_HINGLISH_LATIN.search(cleaned))
 
 
 def concept_signature(prompt: str, options: list[str] | None = None) -> str:
@@ -260,10 +288,13 @@ def _close(a: float, b: float) -> bool:
     return abs(a - b) < 1e-6
 
 
-def arithmetic_issue(prompt: str, options: list[dict[str, Any]]) -> tuple[str | None, bool]:
-    """Return (issue, checked). Checks explicit arithmetic and simple number sequences."""
+def arithmetic_issue(prompt: str, options: list[dict[str, Any]], *, factual: bool = False) -> tuple[str | None, bool]:
+    """Return (issue, checked). Checks explicit arithmetic and simple number sequences.
+
+    `factual` marks source-grounded trivia, where '2022-23' or '264/4' is a season or score.
+    """
     correct = [opt for opt in options if opt.get("isCorrect")]
-    if len(correct) != 1:
+    if len(correct) != 1 or factual:
         return None, False
     from app.modules.content.verification import REJECTED, VERIFIED, deterministic_math
 
@@ -276,6 +307,8 @@ def arithmetic_issue(prompt: str, options: list[dict[str, Any]]) -> tuple[str | 
     marked = _number(str(correct[0].get("label") or ""))
     expected: float | None = None
     expr = _EXPR.search(prompt or "")
+    if expr and _SEASON_OR_SCORE.match(expr.group(1)) and not re.search(r"(?i)(=|calculate|solve|what is\s+\d)", prompt or ""):
+        expr = None
     if expr and re.search(r"(?i)(=|\?|कितना|what is|calculate|solve)", prompt or ""):
         expected = _safe_eval(expr.group(1))
     sequence = _SEQUENCE.search(prompt or "")
@@ -335,6 +368,8 @@ def semantic_duplicate(
     signature = concept_signature(candidate.prompt, labels)
     digest = normalized_hash(candidate.prompt)
     language = candidate.language or "en"
+    left = set(signature.split()) - {"|"}
+    prompt_left = _cached_content_tokens(candidate.prompt)
     for row in candidate.history:
         if row.language != language:
             continue
@@ -344,17 +379,19 @@ def semantic_duplicate(
             return "concept-duplicate"
         if token_similarity(candidate.prompt, row.prompt) >= 0.55:
             return "near-duplicate"
-        other = concept_signature(row.prompt)
-        left, right = set(signature.split()), set(other.split())
-        left.discard("|")
-        right.discard("|")
-        if left and right and len(left & right) / len(left | right) >= 0.6:
-            return "semantic-duplicate"
-        prompt_left = _content_tokens(candidate.prompt)
-        prompt_right = _content_tokens(row.prompt)
-        if len(prompt_left) >= 2 and len(prompt_right) >= 2:
-            overlap = len(prompt_left & prompt_right) / min(len(prompt_left), len(prompt_right))
-            if overlap >= 0.8:
+        right = _cached_content_tokens(row.prompt)
+        if left and right:
+            shared = len(left & right)
+            if shared and shared / (len(left) + len(right) - shared) >= 0.6:
+                return "semantic-duplicate"
+        if len(prompt_left) >= 2 and len(right) >= 2:
+            shared = len(prompt_left & right)
+            if not shared:
+                continue
+            smaller, larger = sorted((len(prompt_left), len(right)))
+            # Containment catches rephrasings of similar length. A two-word fragment
+            # inside a much longer, more specific question is not the same concept.
+            if shared / smaller >= 0.8 and (smaller >= 3 or smaller / larger >= 0.5) and shared / larger >= 0.4:
                 return "semantic-duplicate"
     for game_prompt in candidate.game_prompts:
         if normalized_hash(game_prompt) == digest or token_similarity(candidate.prompt, game_prompt) >= 0.7:
@@ -437,7 +474,8 @@ def evaluate_candidate(
             factual -= 35
             factual_notes.append("The wording does not identify one defensible answer.")
             improvements.append("Rewrite the question so exactly one option is correct.")
-        issue, checked = arithmetic_issue(prompt, candidate.options)
+        grounded = any(isinstance(e, dict) and e.get("grounding") == "strict" for e in candidate.evidence or [])
+        issue, checked = arithmetic_issue(prompt, candidate.options, factual=grounded and candidate.category not in QUIZ_ONLY)
         if issue:
             reasons.append(issue)
             factual -= 70
@@ -472,6 +510,7 @@ def evaluate_candidate(
                 tags=list(candidate.tags or []),
                 evidence=candidate.evidence,
                 explanation=candidate.explanation,
+                fetch=candidate.extra.get("fetch"),
             )
             if puzzle_decision.status == REJECTED and puzzle_decision.method == "deterministic-puzzle":
                 reasons.append(puzzle_decision.reason or "broken-puzzle")
@@ -550,7 +589,7 @@ def evaluate_candidate(
             reasons.append("poor-language-quality")
             language_score -= 50
             language_notes.append("English copy contains Devanagari.")
-        if _HINGLISH_LATIN.search(blob):
+        if hinglish_in_english(blob):
             reasons.append("poor-language-quality")
             language_score -= 35
             language_notes.append("English copy uses Hindi transliteration.")
@@ -574,7 +613,7 @@ def evaluate_candidate(
             reasons.append("poor-language-quality")
             language_score -= 25
             language_notes.append("The Hindi card reads as a mechanical translation.")
-    words = re.findall(r"\w+", prompt.lower())
+    words = re.findall(r"[\w\u0900-\u097f]+", prompt.lower())
     if len(words) >= 6 and len(set(words)) / len(words) < 0.5:
         language_score -= 20
         language_notes.append("The sentence repeats the same words.")

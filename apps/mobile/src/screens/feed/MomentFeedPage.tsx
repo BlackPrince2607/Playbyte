@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, type CrowdSnapshot, FeedMoment, isShareCancelled, shareErrorMessage, ShareCardResponse } from "../../api";
 import { ActionRail } from "../../components/ActionRail";
@@ -7,12 +7,14 @@ import { AnswerButton } from "../../components/AnswerButton";
 import { CommentsSheet } from "../../components/CommentsSheet";
 import { FriendPickerModal } from "../../components/FriendPickerModal";
 import { TimerPill } from "../../components/MajaLogo";
+import { MomentImage, MomentImageCredit, MomentImageFallback } from "../../components/MomentImage";
 import { ScreenLoading } from "../../components/ScreenLoading";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { displayCopy } from "../../lib/displayLang";
 import { scoreLocalVote } from "../../lib/localResponses";
 import { momentStatus, pairUp } from "../../lib/momentCard";
+import { denseMediaLayout, fallbackFrameHeight, numericLabel, optionsCreditLinks, promptFrame, promptMedia, safeImageUrl, tileRowHeight, uncreditedImageUrl } from "../../lib/momentImage";
 import { promptMinFontScale, promptTextStyle } from "../../lib/promptSize";
 import { seededCount, withSeededCrowd } from "../../lib/seededEngagement";
 import { recordShare, setLike } from "../../lib/social";
@@ -27,7 +29,7 @@ import { categoryName } from "../../i18n/categories";
 import { capture } from "../../lib/analytics";
 import { categoryIcon } from "../../lib/categoryIcons";
 import { FEED_CHROME, feedContentTop } from "../../lib/feedLayout";
-import { colors, feedSpec, radius, spacing } from "../../theme/colors";
+import { colors, feedSpec, spacing } from "../../theme/colors";
 import { feedCard } from "../../theme/typography";
 import { isQuizMoment, mergeMomentFeedItem, momentAnswerPhase, momentGameId } from "./momentAnswer";
 import { TrailerPlayer } from "./TrailerPlayer";
@@ -52,6 +54,7 @@ type Props = {
 export function MomentFeedPage({ item, height, isActive, inputEnabled = true, inputOpen, onSignIn, onChallengeFriend }: Props) {
   const { t, language, fonts: ui } = useLanguage();
   const insets = useSafeAreaInsets();
+  const { width: pageWidth } = useWindowDimensions();
   const { respond, engagementFor, updateEngagement, friends, refreshFriends } = useApp();
   const { isSignedIn, user } = useAuth();
   const mounted = useMountedRef();
@@ -242,7 +245,7 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
     return {
       kind: "moment",
       prompt: promptText,
-      promptImageUrl: local.promptImageUrl,
+      promptImageUrl: uncreditedImageUrl(local.promptImageUrl, local.promptImage),
       chip,
       chipTone: quiz ? "quiz" : "poll",
       lede,
@@ -254,8 +257,8 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
         const isMine = local.myOptionId === o.id;
         return {
           id: o.id,
-          label: displayCopy(o.label, language),
-          imageUrl: o.imageUrl,
+          label: displayCopy(o.label, language) || numericLabel(o.label),
+          imageUrl: local.options.every((x) => !x.imageUrl || uncreditedImageUrl(x.imageUrl, x.image)) ? safeImageUrl(o.imageUrl) : null,
           percent: showResults && total > 0 ? Math.round((count / total) * 100) : undefined,
           selected: showResults && isMine,
           correct: showResults && quiz && isCorrect,
@@ -331,13 +334,32 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
   const disagreeingFriend = showResults
     ? local.friends?.find((f) => f.optionId && f.optionId !== local.myOptionId)
     : undefined;
-  const imageOptions = local.options.some((o) => Boolean(o.imageUrl));
+  const imageOptions = local.options.some((o) => Boolean(safeImageUrl(o.imageUrl)));
+  const media = promptMedia(local);
   const trailerId = youtubeId(local.promptVideoUrl);
-  const crowded = Boolean(local.promptImageUrl || trailerId) || imageOptions || local.options.length > 3;
+  const hasMedia = !trailerId && media.kind !== "none";
+  const crowded = hasMedia || Boolean(trailerId) || imageOptions || local.options.length > 3;
   const prompt = displayCopy(local.prompt, language);
-  const promptStyle = promptTextStyle(prompt, { crowded });
+  const promptStyle = promptTextStyle(prompt, { crowded, compact: hasMedia && height < 680 && local.options.length > 3 });
+  const dense = media.kind === "image" && hasMedia && !imageOptions && denseMediaLayout(height, local.options.length);
+  const frameInput = {
+    pageWidth,
+    pageHeight: height,
+    insetTop: insets.top,
+    optionCount: local.options.length,
+    promptLength: [...prompt].length,
+    promptFontSize: promptStyle.fontSize,
+    promptLineHeight: promptStyle.lineHeight,
+    extra: item.feedTier === "seen" ? 26 : 0,
+    optionLengths: local.options.map((o) => [...(o.label ?? "")].length),
+    dense,
+  };
+  const frame = media.kind === "image" && hasMedia ? promptFrame(frameInput, media.image.ratio, local.imageRequired === true) : null;
+  const fallbackIcon = categoryIcon(local.category?.slug ?? tagSlug, local.category?.name);
+  const fallbackHeight = media.kind === "fallback" ? fallbackFrameHeight(frameInput, media.required) : 0;
+  const tilesCredit = imageOptions ? optionsCreditLinks(local.options) : [];
   // Never fall back to raw label — that reintroduces the other language's script.
-  const optionLabel = (label: string | null | undefined) => displayCopy(label, language);
+  const optionLabel = (label: string | null | undefined) => displayCopy(label, language) || numericLabel(label);
   // While picking, stay on the unanswered copy so status + scores flip together once.
   const status = momentStatus(
     {
@@ -374,8 +396,11 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
           key={o.id}
           label={label}
           imageUrl={o.imageUrl}
+          imageMeta={o.image}
+          fallbackIcon={fallbackIcon}
           tile={tile}
-          compact={local.options.length > 4}
+          compact={local.options.length > 4 || (hasMedia && local.options.length > 3)}
+          dense={dense}
           selected={selectedId === o.id}
           showCheck={selectedId === o.id}
           disabled={phase !== "open" || !isActive || !inputEnabled}
@@ -392,8 +417,11 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
         key={o.id}
         label={label}
         imageUrl={o.imageUrl}
+        imageMeta={o.image}
+        fallbackIcon={fallbackIcon}
         tile={tile}
-        compact={local.options.length > 4}
+        compact={local.options.length > 4 || (hasMedia && local.options.length > 3)}
+        dense={dense}
         percent={total > 0 ? Math.round((count / total) * 100) : 0}
         selected={isMine}
         correct={revealQuiz ? isCorrect : false}
@@ -424,13 +452,23 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
     <View style={[styles.page, { height, paddingTop: feedContentTop(insets.top) }]}>
       <View style={styles.content}>
         <View style={styles.cardShell} collapsable={false}>
-          <View style={[styles.card, styles.cardCentered]}>
-            <View style={styles.promptBlock}>
-              {!trailerId && local.promptImageUrl ? (
-                <Image
-                  source={{ uri: local.promptImageUrl }}
-                  style={[styles.promptImage, (imageOptions || local.options.length > 3) && styles.promptImageCompact]}
-                  resizeMode="contain"
+          <View style={[styles.card, styles.cardCentered, dense && styles.cardDense]}>
+            <View style={[styles.promptBlock, (hasMedia || imageOptions) && styles.promptBlockMedia, dense && styles.promptBlockDense]}>
+              {frame && media.kind === "image" ? (
+                <MomentImage
+                  key={local.id}
+                  image={media.image}
+                  style={[styles.promptImage, dense && styles.promptImageDense, frame]}
+                  fallbackIcon={fallbackIcon}
+                  fallbackLabel={local.imageRequired ? (language === "hi" ? "तस्वीर लोड नहीं हुई" : "Image unavailable") : undefined}
+                  showCredit
+                />
+              ) : null}
+              {!trailerId && media.kind === "fallback" && fallbackHeight > 0 ? (
+                <MomentImageFallback
+                  icon={fallbackIcon}
+                  label={media.required ? (language === "hi" ? "तस्वीर उपलब्ध नहीं है" : "Image unavailable") : undefined}
+                  style={[styles.promptImage, styles.promptFallback, { height: fallbackHeight }]}
                 />
               ) : null}
               {item.feedTier === "seen" ? (
@@ -460,14 +498,15 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
             {imageOptions ? (
               <View style={styles.grid}>
                 {pairUp(local.options).map((row) => (
-                  <View key={row[0].id} style={styles.gridRow}>
+                  <View key={row[0].id} style={[styles.gridRow, { height: tileRowHeight(frameInput) }]}>
                     {row.map((o) => renderOption(o, true))}
                     {row.length === 1 ? <View style={styles.gridSpacer} /> : null}
                   </View>
                 ))}
+                {tilesCredit.length ? <MomentImageCredit links={tilesCredit} /> : null}
               </View>
             ) : (
-              <View style={styles.list}>{local.options.map((o) => renderOption(o, false))}</View>
+              <View style={[styles.list, dense && styles.listDense]}>{local.options.map((o) => renderOption(o, false))}</View>
             )}
           </View>
           {picking && !showResults ? (
@@ -623,16 +662,13 @@ const styles = StyleSheet.create({
   },
   // Prefer shrinking the image / answer list over clipping the question text.
   promptBlock: { flexShrink: 0, marginBottom: 16 },
-  promptImage: {
-    width: "100%",
-    height: 160,
-    minHeight: 64,
-    flexShrink: 1,
-    borderRadius: radius.md,
-    marginBottom: spacing.sm,
-    backgroundColor: colors.ink,
-  },
-  promptImageCompact: { height: 110 },
+  promptBlockMedia: { marginBottom: 12 },
+  promptImage: { alignSelf: "center", flexShrink: 0, marginBottom: 12 },
+  promptFallback: { width: "100%" },
+  cardDense: { paddingTop: 12, paddingBottom: 12 },
+  promptBlockDense: { marginBottom: 6 },
+  promptImageDense: { marginBottom: 8 },
+  listDense: { gap: 6 },
   seenChip: {
     alignSelf: "center",
     color: feedSpec.lime,

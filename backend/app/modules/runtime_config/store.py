@@ -178,7 +178,11 @@ async def save_runtime_config(
         await session.execute(text("SELECT revision, payload FROM runtime_config WHERE id = 1"))
     ).mappings().first()
     next_revision = int(current["revision"] or 0) + 1 if current else 1
-    encoded = json.dumps(validated)
+    stored = dict(validated)
+    if stored.get("generationBudget") == default_config()["generationBudget"]:
+        # Earlier releases reject unknown sections, so keep a code rollback safe.
+        stored.pop("generationBudget")
+    encoded = json.dumps(stored)
     if current:
         await session.execute(
             text(

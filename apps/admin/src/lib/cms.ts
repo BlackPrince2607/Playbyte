@@ -91,4 +91,26 @@ export type Option = {
   isCorrect?: boolean;
 };
 
+export type ImageMeta = { subject?: string; alt?: string; credit?: string; license?: string; sourceUrl?: string; match?: string; relation?: string };
+export type CardMedia = { status?: string; reason?: string; prompt?: ImageMeta; options?: Record<string, ImageMeta> };
+
+const RUN_METRICS = " metrics=";
+
+/** Split a generation run's notes into its summary and the pipeline counters. */
+export function runNotes(notes: string | null | undefined): { summary: string; counts: [string, number][]; images: [string, number][] } {
+  const text = notes || "";
+  const at = text.indexOf(RUN_METRICS);
+  if (at < 0) return { summary: text, counts: [], images: [] };
+  const pick = (value: unknown): [string, number][] =>
+    value && typeof value === "object"
+      ? Object.entries(value as Record<string, unknown>).filter((row): row is [string, number] => typeof row[1] === "number" && row[1] > 0)
+      : [];
+  try {
+    const parsed = JSON.parse(text.slice(at + RUN_METRICS.length));
+    return { summary: text.slice(0, at), counts: pick(parsed?.counts), images: pick(parsed?.images) };
+  } catch {
+    return { summary: text.slice(0, at), counts: [], images: [] };
+  }
+}
+
 export type Dimension = { score: number | null; explanation: string | null };

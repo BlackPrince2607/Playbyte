@@ -2,7 +2,24 @@
 
 /* eslint-disable @next/next/no-img-element -- preview mirrors remote card media */
 import { useState } from "react";
-import { categoryLabel, languageLabel, Option } from "@/lib/cms";
+import { CardMedia, categoryLabel, ImageMeta, languageLabel, Option } from "@/lib/cms";
+
+function MediaCredit({ meta }: { meta: ImageMeta }) {
+  const line = [meta.subject, meta.relation, meta.credit, meta.license].filter(Boolean).join(" · ");
+  return (
+    <p className="mb-2 text-[11px] text-lilac">
+      {line}
+      {meta.sourceUrl?.startsWith("https://") ? (
+        <>
+          {" · "}
+          <a href={meta.sourceUrl} target="_blank" rel="noreferrer" className="underline">
+            source
+          </a>
+        </>
+      ) : null}
+    </p>
+  );
+}
 
 /**
  * Preview shaped like the mobile feed card in apps/mobile/src/screens/feed/MomentFeedPage.tsx:
@@ -15,6 +32,7 @@ export function ContentPreview({
   language,
   format,
   imageUrl,
+  media,
   videoUrl,
   isQuiz,
   attributes,
@@ -25,6 +43,7 @@ export function ContentPreview({
   language?: string | null;
   format?: string | null;
   imageUrl?: string | null;
+  media?: CardMedia | null;
   videoUrl?: string | null;
   isQuiz?: boolean;
   attributes?: Record<string, unknown> | null;
@@ -60,7 +79,12 @@ export function ContentPreview({
             </span>
           </div>
           {imageUrl && !videoUrl ? (
-            <img src={imageUrl} alt="" className="mx-auto mb-3 max-h-44 rounded-2xl object-contain" />
+            <img src={imageUrl} alt={media?.prompt?.alt ?? ""} className="mx-auto mb-3 max-h-44 rounded-2xl object-contain" />
+          ) : null}
+          {imageUrl && media?.prompt ? <MediaCredit meta={media.prompt} /> : null}
+          {imageOptions ? Object.entries(media?.options ?? {}).map(([slot, meta]) => <MediaCredit key={slot} meta={meta} />) : null}
+          {!imageUrl && !imageOptions && media?.status === "fallback" ? (
+            <p className="mb-2 text-[11px] text-lilac">No image, showing fallback{media.reason ? ` (${media.reason})` : ""}</p>
           ) : null}
           <p
             lang={hindi ? "hi" : "en"}

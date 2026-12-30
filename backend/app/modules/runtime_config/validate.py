@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.modules.runtime_config.defaults import default_config
@@ -153,6 +154,37 @@ def validate_config(raw: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(overrides, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in overrides.items()):
         raise RuntimeConfigError("generation.promptOverrides must be an object of strings")
     gen["promptOverrides"] = dict(overrides)
+
+    from app.modules.content.budget import DEFAULT_BUDGET, HARD_MAX_CALLS, PIPELINE
+
+    budget = cfg["generationBudget"]
+    if not isinstance(budget, dict):
+        raise RuntimeConfigError("generationBudget must be an object")
+    unknown_budget = set(budget) - set(DEFAULT_BUDGET)
+    if unknown_budget:
+        raise RuntimeConfigError(f"Unknown generationBudget keys: {', '.join(sorted(unknown_budget))}")
+    if budget.get("pipeline") not in {PIPELINE, "legacy"}:
+        raise RuntimeConfigError(f"generationBudget.pipeline must be {PIPELINE} or legacy")
+    for key in ("generationModel", "verificationModel"):
+        value = budget.get(key)
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._:/-]{0,80}", value):
+            raise RuntimeConfigError(f"generationBudget.{key} must be a model name")
+    budget["imagesEnabled"] = _bool(budget.get("imagesEnabled"), "generationBudget.imagesEnabled")
+    budget["rotateSeenCards"] = _bool(budget.get("rotateSeenCards"), "generationBudget.rotateSeenCards")
+    for key, (low, high) in {
+        "generationCalls": (0, HARD_MAX_CALLS), "verificationCalls": (0, HARD_MAX_CALLS), "retryReserve": (0, 6),
+        "maxRetriesPerPool": (0, 3), "callTimeoutSeconds": (10, 180), "maxRuntimeSeconds": (60, 2400),
+        "candidatesPerPool": (4, 14), "minUnseen": (0, 24), "minQuizzesPerPool": (0, 24),
+        "maxCooldownHours": (1, 48), "starvationHours": (4, 168), "cardLifetimeDays": (1, 90),
+        "imageTimeoutSeconds": (3, 60), "maxImagesPerRun": (0, 300), "gameJobsPerRun": (0, 12),
+    }.items():
+        budget[key] = _int(budget.get(key), f"generationBudget.{key}", minimum=low, maximum=high)
+    for key, (low_f, high_f) in {
+        "retryBackoffSeconds": (0, 30), "maxCostUsd": (0.001, 5), "inputCostPerMillionUsd": (0, 100),
+        "outputCostPerMillionUsd": (0, 300), "quizShare": (0, 1), "successRatio": (0.1, 1),
+        "minImageCoverage": (0, 1),
+    }.items():
+        budget[key] = _float(budget.get(key), f"generationBudget.{key}", minimum=low_f, maximum=high_f)
 
     publishing = cfg["publishing"]
     publishing["requireFourTriviaOptions"] = _bool(publishing.get("requireFourTriviaOptions"), "publishing.requireFourTriviaOptions")

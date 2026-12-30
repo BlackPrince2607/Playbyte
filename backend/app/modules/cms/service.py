@@ -96,7 +96,9 @@ async def create_moment(
             tags = [*tags, "poll"]
 
     lowered = " ".join((o.get("label") or "") for o in normalized).lower() + " " + prompt.lower()
-    if any(w in lowered for w in ("odds", "payout", "bet", "stake", "wager")):
+    from app.modules.content.duplicates import gambling_word
+
+    if gambling_word(lowered):
         raise AppError("invalid", "Prediction copy cannot use gambling language.", 422)
 
     hi = (prompt_hi or "").strip() or None
@@ -196,8 +198,9 @@ async def transition_moment(
         from app.modules.content.verification import publication_block, verify_moment
 
         details = m.quality_details if isinstance(getattr(m, "quality_details", None), dict) else {}
-        from app.modules.content.verification import stored_retrieved_evidence
+        from app.modules.content.verification import prefetch_evidence, stored_retrieved_evidence
 
+        await prefetch_evidence(stored_retrieved_evidence(details))
         verification = verify_moment(
             getattr(m, "prompt", "") or "",
             list(m.options or []),

@@ -20,7 +20,7 @@ import {
   Table,
 } from "@/components/cms/ui";
 import { api, cmsPath } from "@/lib/api";
-import { categoryLabel, formatDate, languageLabel, number, percent } from "@/lib/cms";
+import { categoryLabel, formatDate, languageLabel, number, percent, runNotes } from "@/lib/cms";
 
 type Run = {
   id: string;
@@ -330,7 +330,15 @@ export default function GenerationPage() {
                         <td colSpan={11} className="bg-ink/40 px-4 py-3 text-sm">
                           <p className="font-mono text-xs text-lilac">Run {run.id}</p>
                           <p className="mt-1">Finished: {formatDate(run.finishedAt)}</p>
-                          {run.status === "failed" && run.notes ? <p className="mt-1">Failure: {run.notes}</p> : null}
+                          {run.status === "failed" && run.notes ? <p className="mt-1">Failure: {runNotes(run.notes).summary}</p> : null}
+                          {(["counts", "images"] as const).map((group) => {
+                            const rows = runNotes(run.notes)[group];
+                            return rows.length ? (
+                              <p key={group} className="mt-1 text-xs text-lilac">
+                                {group === "counts" ? "Content" : "Images"}: {rows.map(([name, value]) => `${name} ${value}`).join(" · ")}
+                              </p>
+                            ) : null;
+                          })}
                           <details className="mt-2">
                             <summary className="cursor-pointer text-xs text-pink">Technical log</summary>
                             <p className="mt-1">Notes: {run.notes || "—"}</p>
