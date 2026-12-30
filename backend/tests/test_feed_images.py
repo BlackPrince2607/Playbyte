@@ -152,6 +152,8 @@ def test_related_image_rules():
     assert g.image_plan(card("Who directed Barfi!?", subj=subj))[0]
     crew = subject("Devdas", "Q8", pictured=page("Sanjay Leela Bhansali", "Q7", "Indian film director (born 1963)"), description="2002 film")
     assert g.image_plan(card("Who directed Devdas?", subj=crew))[1] == "image-could-mislead"
+    event = subject("2002 FIFA World Cup final", "Q6", pictured=page("Ronaldo", "Q4", "Brazilian footballer (born 1976)"), description="Football match")
+    assert g.image_plan(card("Which team won the 2002 FIFA World Cup final?", subj=event))[1] == "image-could-mislead"
 
 
 def test_versus_uses_option_tiles():
@@ -178,6 +180,7 @@ def test_credits_are_readable():
     assert fi.clean_credit("https://www.bollywoodhungama.com/") == "bollywoodhungama.com"
     assert fi.clean_credit("File:A and B.jpg : Shrinivask") == "Shrinivask"
     assert fi.clean_credit("") == "Wikimedia Commons"
+    assert fi.clean_credit("The original uploader was Faizhaider at English Wikipedia .") == "Faizhaider"
 
 
 def test_broken_images_detected():

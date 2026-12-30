@@ -7,6 +7,7 @@ API re-checks it. Responses are cached briefly in process memory.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import threading
@@ -23,6 +24,8 @@ _WIKI_HOST = re.compile(r"^([a-z\-]{2,12})(?:\.m)?\.wikipedia\.org$")
 
 _cache: dict[str, tuple[float, Any]] = {}
 _lock = threading.Lock()
+# Parallel pools share a few connections so the source does not drop them.
+_gate = threading.BoundedSemaphore(8)
 
 
 def cache_get(key: str) -> Any | None:
@@ -47,6 +50,42 @@ def cache_put(key: str, value: Any) -> None:
 def clear_cache() -> None:
     with _lock:
         _cache.clear()
+        _failed.clear()
+
+
+FAILURE_TTL_SECONDS = 20.0
+_failed: dict[str, float] = {}
+
+
+def recently_failed(key: str) -> bool:
+    with _lock:
+        at = _failed.get(key)
+        return at is not None and time.monotonic() - at < FAILURE_TTL_SECONDS
+
+
+def mark_failed(key: str) -> None:
+    with _lock:
+        if len(_failed) >= CACHE_MAX_ENTRIES:
+            _failed.clear()
+        _failed[key] = time.monotonic()
+
+
+async def prefetch(urls: list[str], fetch: Any, *, limit: int = 40, deadline: float = 25.0) -> None:
+    """Warm the cache off the event loop, a few sources at a time."""
+    import asyncio
+
+    gate = asyncio.Semaphore(4)
+
+    async def one(url: str) -> None:
+        async with gate:
+            await asyncio.to_thread(fetch, url)
+
+    wanted = list(dict.fromkeys(u for u in urls if u))[:limit]
+    if wanted:
+        try:
+            await asyncio.wait_for(asyncio.gather(*(one(u) for u in wanted), return_exceptions=True), deadline)
+        except TimeoutError:
+            pass
 
 
 def get_json(url: str, params: dict[str, Any] | None = None, *, timeout: float = 10.0, attempts: int = 2) -> Any | None:
@@ -59,7 +98,7 @@ def get_json(url: str, params: dict[str, Any] | None = None, *, timeout: float =
     for attempt in range(max(1, attempts)):
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed Wikimedia hosts
+            with _gate, urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed Wikimedia hosts
                 payload = json.loads(response.read(6_000_000).decode("utf-8", errors="replace"))
             cache_put(url, payload)
             return payload
@@ -68,7 +107,7 @@ def get_json(url: str, params: dict[str, Any] | None = None, *, timeout: float =
                 return None
             retry_after = exc.headers.get("Retry-After") if exc.headers else None
             delay = min(5.0, float(retry_after)) if retry_after and retry_after.isdigit() else 0.8 * (attempt + 1)
-        except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError, http.client.HTTPException):
             delay = 0.5 * (attempt + 1)
         if attempt + 1 < attempts:
             time.sleep(delay)

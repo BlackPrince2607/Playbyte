@@ -379,6 +379,26 @@ def test_own_country_and_repeated_debuts():
     assert g._similar_in_batch(two, [one]) == "too-many-debut-questions"
 
 
+def test_more_weak_questions_and_plain_spelling():
+    assert g._text("Viśvāmitra and Pelé") == "Vishvamitra and Pelé"
+    assert g.gives_away("Which point does Aditya-L1 orbit?", "Lagrange point 1", ["Lagrange point 2", "Lagrange point 3"])
+    assert g._SCOPED_Q.search("Which French club did Alex Morgan join in 2017?")
+    for prompt in ("Which team scored first in the 2008 final?", "Which broadcaster did Gautam Gambhir join?",
+                   "Which trophy did Gautam Gambhir win before retiring?"):
+        assert build(quiz_raw(prompt=prompt))[1] == "ambiguous-question"
+    named = subject(fact="In 2008 the Kolkata Knight Riders franchise was named after a film by Gambhir.")
+    assert build(quiz_raw(), subj=named)[1] == "ambiguous-question"
+
+
+def test_versus_cannot_borrow_another_subject():
+    a, b, show = subject(), subject("Virender Sehwag", sid="S2", qid="Q2"), subject("Eden Gardens", sid="S3", qid="Q3")
+    show.description = "Cricket stadium in Kolkata"
+    raw = {"kind": "this_or_that", "subject": "S1", "versus": ["S1", "S2"], "prompt": "Who would you watch open at Eden Gardens?",
+           "options": ["Gautam Gambhir", "Virender Sehwag"]}
+    subjects = {s.sid: s for s in (a, b, show)}
+    assert g.build_card(raw, category="cricket", language="en", subjects=subjects, rng=random.Random(1))[1] == "versus-borrows-context"
+
+
 def test_language_and_giveaway_checks():
     assert g.language_issue("hi", "कौन जीता?", ["India"]) == "latin-in-hindi"
     assert g.language_issue("en", "Who won कौन?", ["A"]) == "devanagari-in-english"
@@ -387,6 +407,17 @@ def test_language_and_giveaway_checks():
     subj = subject("Masala chai", fact)
     raw = quiz_raw(prompt="Where did Masala chai originate?", answer="South Asia", distractors=["East Asia", "Europe", "Africa"])
     assert build(raw, category="indian-foods", subj=subj)[1] == "trivial-question"
+
+
+def test_this_or_that_stays_in_the_mix():
+    cards = []
+    for fmt in ("poll", "poll", "this_or_that"):
+        card, _ = build(POLL)
+        card.content_format = fmt
+        cards.append(card)
+    leads = [g.mix_poll_formats(cards, random.Random(i)) for i in range(50)]
+    assert all(len(m) == 3 and "this_or_that" in [c.content_format for c in m[:2]] for m in leads)
+    assert 10 < sum(m[0].content_format == "this_or_that" for m in leads) < 30
 
 
 def test_lazy_polls_rejected():
@@ -447,6 +478,39 @@ def test_duplicates_rejected_before_verification():
     card, _ = build(quiz_raw())
     history = [PublishedPrompt(QUESTION, "en", None, None, "live")]
     assert g.quality_issue(card, category="cricket", language="en", history=history) == "exact-duplicate"
+
+
+def test_dropped_connections_are_handled(monkeypatch):
+    import http.client
+    import urllib.request
+
+    def drop(*_a, **_k):
+        raise http.client.IncompleteRead(b"")
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setattr(urllib.request, "urlopen", drop)
+    with pytest.raises(g.ModelError, match="provider-connection-dropped"):
+        g.chat_json([], timeout=5, temperature=0)
+    assert sources.get_json("https://en.wikipedia.org/w/api.php?dropped=1", attempts=1) is None
+    monkeypatch.setattr(gr.time, "sleep", lambda _s: None)
+    assert not gr.image_available("https://example.test/a.jpg")
+
+
+def test_discovery_retries_in_place():
+    tries = []
+
+    def flaky(*_a, **_k):
+        tries.append(1)
+        if len(tries) == 1:
+            raise OSError("reset")
+        return [subject()]
+
+    ledger = BudgetLedger(Budget(generation_calls=1, verification_calls=1))
+    ledger.reserve("cricket:en", "cricket")
+    job = {"category": "cricket", "language": "en", "count": 1, "quizTarget": 1, "pollTarget": 0}
+    result = g.generate_pool(job, ledger=ledger, history=[], recent_prompts=[], recent_subjects=[],
+                             registry=fi.ImageRegistry(), call=fake_model([quiz_raw()]), finder=flaky, sleep=lambda _s: None)
+    assert len(tries) == 2 and len(result.cards) == 1 and not result.error
 
 
 def test_unavailable_model_falls_back(monkeypatch):

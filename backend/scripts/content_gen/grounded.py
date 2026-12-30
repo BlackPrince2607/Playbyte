@@ -7,6 +7,7 @@ copied from the article, so evidence text never comes from the model.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import random
@@ -131,6 +132,8 @@ def _chat_json(messages: list[dict[str, str]], *, timeout: float, temperature: f
         raise ModelError(f"timeout after {timeout:.0f}s") from exc
     except urllib.error.URLError as exc:
         raise ModelError(f"provider-unreachable: {exc.reason}") from exc
+    except (http.client.HTTPException, ConnectionError) as exc:
+        raise ModelError(f"provider-connection-dropped: {exc!r}") from exc
     except (ValueError, OSError) as exc:
         raise ModelError(f"provider-bad-response: {exc}") from exc
     usage = payload.get("usage") or {}
@@ -613,7 +616,8 @@ def generation_messages(category: str, language: str, subjects: list[Subject], *
             "Never use 'also' in a question. Never let the category give the answer away (India for an Indian dish, South Korea for K-pop). "
             "Each quiz in the batch should ask about a different kind of fact. "
             "Never ask which country a player represented or won a tournament with. Ask about at most one debut per batch. "
-            "Do not ask which place was named after the subject. Skip facts that give one example from a list "
+            "Do not ask which place was named after the subject or where a name comes from. "
+            "Never ask which of two finalists scored first or batted first, about commentary jobs, or what someone won 'before retiring'. Skip facts that give one example from a list "
             "('including', 'such as'), call something merely 'popular', or describe one version of a legend among several.",
         ]
     if polls:
@@ -628,13 +632,16 @@ def generation_messages(category: str, language: str, subjects: list[Subject], *
             "Angles to rotate: " + "; ".join(rng.sample(_ANGLES, 4)) + ".",
             "Do not assert facts beyond those supplied. No predictions about specific upcoming events.",
         ]
+        if this_or_that and polls > 1:
+            rules.append(f"Make {max(1, polls // 3)} of the polls 'this_or_that' with exactly two choices.")
         if subjects:
             rules.append("A poll's prompt includes its subject's `name` value" + (" in both question.en and question.hi." if hindi else ".")
                          + " No rating scales (very / moderately / not at all) and no 'Can't say'.")
             if this_or_that:
-                rules.append("For this_or_that you may instead pit two supplied subjects of the same kind against each other "
+                rules.append(("For this_or_that you may instead pit two" if category == "mythology" else "For this_or_that, prefer to pit two") + " supplied subjects of the same kind against each other "
                              "(player with player, team with team, film with film): set kind \"this_or_that\", "
-                             "\"versus\":[\"S2\",\"S3\"], and still fill the choices with their names in that order.")
+                             "\"versus\":[\"S2\",\"S3\"], and still fill the choices with their names in that order. "
+                             "Compare them on a general quality and do not place them in another show, film or event.")
         if category == "mythology":
             rules.append("Mythology polls ask which story or character inspires the reader; never judge or rank deities' worth.")
         if category == "boys-girls":
@@ -753,10 +760,15 @@ class Card:
 _DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
 
+# Scholarly transliteration marks read as typos in a casual feed. Common accents such as é stay.
+_SCHOLARLY = str.maketrans({
+    **dict(zip("āīūēōṛṝḷṃṁḥṭḍṇṅṣĀĪŪĒŌṚḶṂṬḌṆṄṢ", "aiueorrlmmhtdnnsAIUEORLMTDNNS", strict=True)), "ś": "sh", "Ś": "Sh"})
+
+
 def _text(value: Any) -> str:
     if not isinstance(value, (str, int, float)) or isinstance(value, bool):
         return ""
-    return " ".join(str(value).translate(_DIGITS).split())
+    return " ".join(str(value).translate(_DIGITS).translate(_SCHOLARLY).split())
 
 
 def _find_subject(value: Any, subjects: dict[str, Subject]) -> Subject | None:
@@ -850,6 +862,15 @@ def own_country(description: str, question: str, answer: str) -> bool:
     return False
 
 
+_ETYMOLOGY = re.compile(r"(?i)\b(hence (the|its|his|her) name|gives? (it|the \w+) its name|derives? (its|the) name|name (is )?derived|"
+                        r"(is|was) named (after|for)|etymolog\w*)\b")
+_OPEN_ENDED_Q = re.compile(r"(?i)\b(which|what) (broadcaster|network|channel|sponsor|brand)\b|\bas an? (commentator|pundit|expert|mentor)\b|"
+                           r"\b(win|won|score[ds]?|play(ed)?|join(ed)?) (just |shortly |right )?before (retir|leav|join|mov)")
+_TWO_SIDED_Q = re.compile(r"(?i)^(which|what) (team|side|country|nation|club)\b.{0,30}\b(scored first|took the lead|opened the scoring|"
+                          r"batted first|bowled first|won the toss|conceded|led at|dominated|had more)\b")
+_TEAM_Q = re.compile(r"(?i)^(which|what) (team|side|country|nation|club|franchise)\b")
+
+
 def is_example(text: str, answer: str) -> bool:
     """True when the answer follows a marker that presents it as one of several."""
     marker = _EXAMPLE.search(text)
@@ -859,6 +880,9 @@ def is_example(text: str, answer: str) -> bool:
 def gives_away(question: str, answer: str, wrong: list[str]) -> bool:
     """A word or year shared by the question and the answer, and by no distractor, leaks the answer."""
     asked = fold(question).split()
+    codes = set(re.findall(r"\b[a-z]{1,2}(\d)\b", fold(question)))
+    if codes & set(re.findall(r"\b\d\b", answer)) and all(re.search(r"\d", w) for w in wrong):
+        return True
     if re.search(r"(?i)\b(named (after|in honou?r of|for)|honou?r of)\b", question) and any(
             len(a) >= 5 and len(w) >= 5 and a[:3] == w[:3] for a in fold(answer).split() for w in asked):
         return True
@@ -1021,6 +1045,11 @@ def build_card(raw: Any, *, category: str, language: str, subjects: dict[str, Su
         if _RECORD_Q.search(prompt_en) and category in {"cricket", "football", "kpop", "bollywood", "tv-serials"} \
                 and not re.search(r"\b(1[5-9]|20)\d{2}\b", prompt_en):
             return None, "unbounded-record"
+        if _SCOPED_Q.search(prompt_en) and category in {"cricket", "football"}:
+            # Distractors from other countries make the qualifier give the answer away.
+            return None, "answer-hinted-in-question"
+        if _ETYMOLOGY.search(fact["text"]) or _OPEN_ENDED_Q.search(prompt_en) or _TWO_SIDED_Q.search(prompt_en):
+            return None, "ambiguous-question"
         if _VARIANT.search(card.excerpt):
             return None, "disputed-account"
         if is_example(fact["text"], answer_en) and re.match(r"(?i)(in |on |at |for )?(which|what)\b", prompt_en) \
@@ -1067,6 +1096,10 @@ def build_card(raw: Any, *, category: str, language: str, subjects: dict[str, Su
             if len(labels_en) == 2 and all(
                     fi.names_subject(label, s.pictured_name, fi.subject_kind(s.pictured["description"]))
                     or fi.names_subject(label, s.name) for label, s in zip(labels_en, versus, strict=True)):
+                # Placing two subjects inside a third work tends to invent a connection.
+                if any(s not in versus and fi.subject_kind(s.description) == "thing" and contains_phrase(prompt_en, s.name)
+                       and not any(contains_phrase(v.name, s.name) for v in versus if v) for s in subjects.values()):
+                    return None, "versus-borrows-context"
                 card.versus = [s for s in versus if s]
                 card.subject = card.subject or versus[0]
         if subjects and card.subject is None:
@@ -1223,6 +1256,10 @@ class PoolResult:
 
 _DEBUT = re.compile(r"(?i)\b(debut\w*|first (film|movie|lead\w*|starring|acting|screen|television|tv|show|serial|single|song|album|role)"
                     r"|launch(ed|ing)? (his|her|their)|began (his|her|their)|start(ed)? (his|her|their))\b")
+_VENUE = re.compile(r"(?i)^where was .{0,60}\b(final|match|tournament|cup|trophy)\b.{0,30}\b(played|held|hosted)|"
+                    r"\bwhich (venue|stadium|ground|city) hosted\b")
+_SCOPED_Q = re.compile(r"(?i)^(which|what) (french|german|spanish|italian|english|dutch|portuguese|brazilian|argentine|australian|"
+                       r"japanese|chinese|russian) (club|team|side|city|town|region|company|university|river)\b")
 _AWARD = re.compile(r"(?i)\b(award|prize|filmfare|oscar|honou?r)\b")
 
 
@@ -1242,6 +1279,8 @@ def _similar_in_batch(card: Card, others: list[Card], *, strict: bool = True) ->
             return "too-many-award-questions"
         if strict and card.is_quiz and other.is_quiz and _DEBUT.search(card.prompt_en) and _DEBUT.search(other.prompt_en):
             return "too-many-debut-questions"
+        if strict and card.is_quiz and other.is_quiz and _VENUE.search(card.prompt_en) and _VENUE.search(other.prompt_en):
+            return "too-many-venue-questions"
         if token_similarity(card.prompt, other.prompt) >= 0.45:
             return "near-duplicate-in-batch"
         if card.is_quiz and other.is_quiz and NUMERIC.match(card.labels_en[card.correct] if card.labels_en else "x") \
@@ -1250,6 +1289,18 @@ def _similar_in_batch(card: Card, others: list[Card], *, strict: bool = True) ->
         if card.concept and card.concept == other.concept:
             return "concept-duplicate"
     return None
+
+
+def mix_poll_formats(polls: list[Card], rng: random.Random) -> list[Card]:
+    """Keep this-or-that in the mix: lead with one in about 40% of batches, then alternate."""
+    pair = [c for c in polls if c.content_format == "this_or_that"]
+    rest = [c for c in polls if c.content_format != "this_or_that"]
+    if not pair or not rest:
+        return polls
+    first, second = (pair, rest) if rng.random() < 0.4 else (rest, pair)
+    mixed = [c for group in zip(first, second, strict=False) for c in group]
+    mixed += first[len(second):] + second[len(first):]
+    return sorted(mixed, key=lambda c: not has_picturable_subject(c))
 
 
 def has_picturable_subject(card: Card) -> bool:
@@ -1277,6 +1328,8 @@ def image_plan(card: Card) -> tuple[list[tuple[str, Subject]], str]:
     if not named and subject.related and fi.names_subject(text, subject.title):
         # A poster-less work may be shown through its lead, when the work's article names them.
         # Beside a question asking for another person, that face would mislead.
+        if card.is_quiz and _TEAM_Q.search(text) and _YEAR.search(subject.title):
+            return [], "image-could-mislead"
         if card.is_quiz and _CAST_Q.search(text):
             crew = re.search(r"(?i)\b(direct|compos|produc|creat|wr[io]t|choreograph)", text)
             if not crew or re.search(r"(?i)director|filmmaker|producer|composer|writer|creator", subject.pictured["description"]):
@@ -1329,15 +1382,20 @@ def generate_pool(job: dict[str, Any], *, ledger: BudgetLedger, history: list[Pu
     subjects: list[Subject] = []
     themes: list[str] = []
     if category in SUBJECTS:
-        try:
-            subjects = finder(category, language, want=min(10, max(5, ask_q + min(ask_p, 3))), recent=recent_subjects,
-                              registry=registry, rng=rng, headlines=headlines, need_facts=bool(need_q),
-                              exclude={c.subject_key for c in result.cards} | result.tried)
-        except Exception as exc:  # noqa: BLE001
-            result.error = f"discovery-failed: {exc}"[:200]
-            return result
+        # Discovery costs no model calls, so a dropped connection is retried in place.
+        for attempt in range(2):
+            try:
+                subjects = finder(category, language, want=min(10, max(5, ask_q + min(ask_p, 3))), recent=recent_subjects,
+                                  registry=registry, rng=rng, headlines=headlines, need_facts=bool(need_q),
+                                  exclude={c.subject_key for c in result.cards} | result.tried)
+                result.error = "" if subjects else "sources-unavailable"
+            except Exception as exc:  # noqa: BLE001
+                subjects, result.error = [], f"discovery-failed: {exc}"[:200]
+            if subjects:
+                break
+            if attempt == 0:
+                sleep(ledger.budget.retry_backoff_seconds)
         if not subjects:
-            result.error = "sources-unavailable"
             return result
         result.tried |= {s.title for s in subjects}
     else:
@@ -1362,6 +1420,8 @@ def generate_pool(job: dict[str, Any], *, ledger: BudgetLedger, history: list[Pu
     except Exception as exc:  # noqa: BLE001
         result.counts["attempted"] += 1
         result.error = f"generation-failed: {exc}"[:200]
+        # Nothing was written about these subjects, so a retry may use them again.
+        result.tried -= {s.title for s in subjects}
         return result
     result.counts["attempted"] += 1
     result.error = ""
@@ -1398,6 +1458,7 @@ def generate_pool(job: dict[str, Any], *, ledger: BudgetLedger, history: list[Pu
 
     quizzes.sort(key=lambda c: (not has_picturable_subject(c), -c.score))
     polls.sort(key=lambda c: (not has_picturable_subject(c), -c.score))
+    polls = mix_poll_formats(polls, rng)
     verified: list[Card] = []
     if quizzes:
         batch = quizzes[: need_q + 3]

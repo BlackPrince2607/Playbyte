@@ -198,8 +198,9 @@ async def transition_moment(
         from app.modules.content.verification import publication_block, verify_moment
 
         details = m.quality_details if isinstance(getattr(m, "quality_details", None), dict) else {}
-        from app.modules.content.verification import stored_retrieved_evidence
+        from app.modules.content.verification import prefetch_evidence, stored_retrieved_evidence
 
+        await prefetch_evidence(stored_retrieved_evidence(details))
         verification = verify_moment(
             getattr(m, "prompt", "") or "",
             list(m.options or []),

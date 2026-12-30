@@ -214,13 +214,16 @@ async def prepare_publication(session: AsyncSession, body: Any) -> dict[str, Any
     ):
         import asyncio
 
-        from app.modules.content.verification import _fetch, host_is_reliable
+        from app.modules.content.grounding import alias_plausible
+        from app.modules.content.sources import wiki_hindi_title
+        from app.modules.content.verification import prefetch_evidence
 
         # Warm the source cache off the event loop.
+        await prefetch_evidence(evidence_in)
         for entry in evidence_in[:3]:
-            url = str(entry.get("source") or "") if isinstance(entry, dict) else ""
-            if host_is_reliable(url):
-                await asyncio.to_thread(_fetch, url)
+            alias = str(entry.get("alias") or "") if isinstance(entry, dict) else ""
+            if alias and not any(alias_plausible(label, alias) for label in labels):
+                await asyncio.to_thread(wiki_hindi_title, alias)
 
     publication = await get_publication_context(session)
     history = publication.history

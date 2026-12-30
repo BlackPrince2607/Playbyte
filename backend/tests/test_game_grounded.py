@@ -84,3 +84,17 @@ def test_job_limit_prefers_urgent_and_waiting_packs():
             (("a", "below-target"), ("b", "below-target"), ("c", "below-minimum"))]
     runs = [{"category": "game:a", "language": "en-IN", "started_at": datetime.now(UTC)}]
     assert [j["packId"] for j in limit_jobs(jobs, runs, 2)] == ["c", "b"]
+
+
+async def test_sources_are_prefetched_once_and_failures_remembered(monkeypatch):
+    from app.modules.content import sources, verification
+
+    sources.clear_cache()
+    seen: list[str] = []
+    monkeypatch.setattr(sources, "wiki_text_for_url", lambda url, **_k: seen.append(url))
+    monkeypatch.setattr(verification, "_fetch_html", lambda *_a: None)
+    url = "https://en.wikipedia.org/wiki/Anil_Kumble"
+    await verification.prefetch_evidence([{"source": url}, {"source": url}], None, [{"source": "https://evil.test/x"}])
+    assert verification._fetch(url) is None
+    assert seen == [url]
+    sources.clear_cache()

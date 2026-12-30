@@ -2148,6 +2148,7 @@ def replenish_game_jobs(
         return
 
     grounded_games = ledger = None
+    empty_jobs: list[str] = []
     if ADVERTISED_PIPELINE == "grounded-v2":
         from scripts.content_gen import game_grounded as grounded_games
 
@@ -2204,13 +2205,17 @@ def replenish_game_jobs(
                     accepted.append(item)
                 if not accepted:
                     continue
-                result = req(
-                    "POST",
-                    f"{api_url}/v1/admin/content/items",
-                    headers=headers,
-                    body={"items": accepted, "partial": True},
-                )
-                server_rejected = result.get("rejected") or []
+                # The API re-reads every cited source, so send sourced items a few at a time.
+                step = 3 if use_sources else len(accepted)
+                server_rejected = []
+                for start in range(0, len(accepted), step):
+                    result = req(
+                        "POST",
+                        f"{api_url}/v1/admin/content/items",
+                        headers=headers,
+                        body={"items": accepted[start:start + step], "partial": True},
+                    )
+                    server_rejected += result.get("rejected") or []
                 delivered = {str(item.get("id")) for item in _pack_peers(api_url, headers, pack_id, locale)}
                 for item in accepted:
                     if item["id"] in delivered:
@@ -2258,6 +2263,7 @@ def replenish_game_jobs(
                 if ledger is not None and job.get("reason") == "below-target":
                     # The pack is still playable; the failed run record keeps this visible.
                     print(f"WARN {message}", flush=True)
+                    empty_jobs.append(message)
                 else:
                     outcome.errors.append(message)
         except Exception as exc:  # noqa: BLE001 — one game must not stop the others
@@ -2279,6 +2285,9 @@ def replenish_game_jobs(
                 )
             except Exception as finish_exc:  # noqa: BLE001
                 outcome.errors.append(f"Game replenishment finish {locale}/{pack_id}: {finish_exc}")
+    if len(empty_jobs) > 1 and len(empty_jobs) == len(jobs):
+        # Every pack failing at once points at the provider or the sources.
+        outcome.errors.append(f"Game replenishment: none of {len(jobs)} jobs published")
 
 
 def refresh_games(

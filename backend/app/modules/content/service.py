@@ -158,6 +158,10 @@ async def upsert_items(session: AsyncSession, items: list[dict]) -> int:
     """Upserts validated items (camelCase dicts from validate_item). Bumps version on change."""
     if not items:
         return 0
+    from app.modules.content.verification import prefetch_evidence
+
+    await prefetch_evidence(*((it.get("source") or {}).get("evidence") if isinstance(it.get("source"), dict) else None
+                              for it in items))
     now = datetime.now(UTC)
     choice_ids = [it["id"] for it in items if it["type"] == "choice_pair"]
     existing: dict[str, dict] = {}

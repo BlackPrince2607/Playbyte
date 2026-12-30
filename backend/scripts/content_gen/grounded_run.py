@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -88,7 +89,7 @@ def image_available(url: str, *, timeout: float = 15.0) -> bool:
             request = urllib.request.Request(url, headers={"User-Agent": "MajaFeedRefresh/2.0", "Range": "bytes=0-63"})
             with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - URL from our own API
                 return bool(sniff_image_type(response.read(64)))
-        except (urllib.error.URLError, OSError, ValueError):
+        except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException):
             if attempt == 0:
                 time.sleep(1)
     return False

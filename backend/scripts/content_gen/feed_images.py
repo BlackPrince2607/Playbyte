@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import http.client
 import io
 import re
 import threading
@@ -59,6 +60,8 @@ def clean_credit(value: str) -> str:
     """Shorten Commons author fields to a readable attribution."""
     text = re.sub(r"(?i)\b(unknown author|anonymous)\b(\s*\1\b)+", r"\1", value or "")
     text = re.sub(r"(?i)\banonymous unknown author\b", "Anonymous", text)
+    text = re.sub(r"(?i)^(?:the )?original uploader was (.+?) at [\w ]+wikipedia.*$", r"\1", text)
+    text = re.sub(r"\s+([.,])", r"\1", text)
     text = re.sub(r"(?i)^(?:original|file)?:?\s*[^:]*\.(?:jpe?g|png|tiff?|webp)\s*:\s*", "", text)
     text = re.sub(r"(?i)https?://(?:www\.)?([^/\s]+)\S*", r"\1", text).strip(" :;,")
     if len(text) > 80:
@@ -265,7 +268,7 @@ def download(url: str, *, timeout: float = 20.0, attempts: int = 3) -> bytes:
             last = f"http-{exc.code}"
             if exc.code not in {429, 500, 502, 503, 504}:
                 break
-        except (urllib.error.URLError, TimeoutError, OSError):
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException):
             last = "download-timeout"
         if attempt + 1 < attempts:
             time.sleep(1.0 * (attempt + 1))

@@ -16,6 +16,7 @@ ambiguous, or non-unique answers are rejected.
 from __future__ import annotations
 
 import html
+import http.client
 import re
 import urllib.error
 import urllib.parse
@@ -873,6 +874,9 @@ def structural_issue(prompt: str, options: list[Any]) -> str | None:
 def _fetch(url: str, timeout: float = 8.0) -> str | None:
     from app.modules.content import sources
 
+    if sources.recently_failed(url):
+        # One unavailable page cited several times must not stall every lookup.
+        return None
     if sources.parse_wiki_url(url):
         text = sources.wiki_text_for_url(url, timeout=timeout)
         if text:
@@ -883,7 +887,18 @@ def _fetch(url: str, timeout: float = 8.0) -> str | None:
     text = _fetch_html(url, timeout)
     if text:
         sources.cache_put("html:" + url, text)
+    else:
+        sources.mark_failed(url)
     return text
+
+
+async def prefetch_evidence(*groups: Any) -> None:
+    """Retrieve cited sources before synchronous verification runs on the event loop."""
+    from app.modules.content import sources
+
+    urls = [str(e.get("source") or e.get("url") or "").strip()
+            for group in groups if isinstance(group, list) for e in group[:5] if isinstance(e, dict)]
+    await sources.prefetch([u for u in urls if host_is_reliable(u)], _fetch)
 
 
 def _fetch_html(url: str, timeout: float = 8.0) -> str | None:
@@ -891,7 +906,7 @@ def _fetch_html(url: str, timeout: float = 8.0) -> str | None:
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - host allowlist checked by caller
             raw = response.read(1_500_000)
-    except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError, http.client.HTTPException):
         return None
     text = raw.decode("utf-8", errors="ignore")
     text = re.sub(r"(?is)<(script|style).*?>.*?</\1>", " ", text)
