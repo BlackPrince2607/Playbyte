@@ -45,7 +45,7 @@ from scripts.content_gen import feed_images as fi
 from scripts.content_gen.grounded_subjects import CATEGORY_CUES, POLL_THEMES, SUBJECTS
 
 DEVANAGARI = re.compile(r"[\u0900-\u0963]")
-LATIN = re.compile(r"[A-Za-z]")
+LATIN = re.compile(r"[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F]")
 NUMERIC = re.compile(r"^[\d\s.,:%+\-−×/=₹$€£()°]+$")
 
 # ------------------------------------------------------------------ model client
@@ -208,9 +208,9 @@ _VOLATILE_Q = re.compile(
     r"(?i)\b(will|going to|current|currently|presently|right now|nowadays|latest|most recent|this season|this year|upcoming|"
     r"highest[- ]paid|richest|net worth|how old|what age|now|today|these days|present[- ]day captain)\b|वर्तमान|मौजूदा|आजकल|इस समय|फिलहाल"
 )
-_RECORD_Q = re.compile(r"(?i)\b(most|highest|fastest|youngest|oldest|record|all-time|leading (run|goal|wicket|scorer)|only|longest|biggest|best-selling)\b")
+_RECORD_Q = re.compile(r"(?i)\b(most|highest|fastest|youngest|oldest|record(?! (label|company|deal|producer|contract|executive|deal))|all-time|leading (run|goal|wicket|scorer)|only|longest|biggest|best-selling)\b")
 _VAGUE_Q = re.compile(
-    r"(?i)(\b(supplied|provided|given|cited|this|the above) (account|fact|facts|text|passage|source|excerpt|article|evidence)\b|\baccording to\b|\bas per\b|\bbased on the\b|\bin the (supplied|given)\b|\bwax (figure|statue)\b|\b(genus|binomial)\b|\bmeans?\b.{0,3}\?|\bsay .{0,30} means\b|\b(named|mentioned|pictured|shown|referenced) (here|above|below)\b|\b(pictured|depicted|shown in the (image|picture))\b|^what (did|does|has|have) .{0,40}\b(achieve|accomplish|do|receive|earn|gain|become|get)\b|^what happened|"
+    r"(?i)(\bin the (?:[\w-]+ ){1,3}fact\b|\b(supplied|provided|given|cited|this|the above) (account|fact|facts|text|passage|source|excerpt|article|evidence)\b|\baccording to\b|\bas per\b|\bbased on the\b|\bin the (supplied|given)\b|\bwax (figure|statue)\b|\b(genus|binomial)\b|\bmeans?\b.{0,3}\?|\bsay .{0,30} means\b|\b(named|mentioned|pictured|shown|referenced) (here|above|below)\b|\b(pictured|depicted|shown in the (image|picture))\b|^what (did|does|has|have) .{0,40}\b(achieve|accomplish|do|receive|earn|gain|become|get)\b|^what happened|"
     r"^what is (true|special|notable|significant|unique|known)|^which (of the following|statement|achievement|accomplishment|feat|milestone|honou?r)|"
     r"\bwhat (achievement|accomplishment|feat|milestone|distinction|record|recognition)\b|\b(achieve|achieved|achievement|accomplished|accomplishment)\b|"
     r"^(which|what) (match|game|series|innings|season|occasion|event|incident)\b(?!.*\b(1[5-9]|20)\d{2}\b)|"
@@ -229,7 +229,7 @@ _PLURAL_Q = re.compile(
     r"(?i)^(which|what) (?:\w+ ){0,2}(tournaments|cups|titles|trophies|awards|films|movies|shows|series are|teams|clubs|roles|characters|"
     r"songs|albums|countries|states|regions|places|cities|ingredients|festivals|medals|records|leagues|actors|actresses|players|members|"
     r"directors|weapons|names|children|sons|daughters|brothers|sisters|wives|works|books|honou?rs|prizes|competitions|championships)\b|"
-    r"\b(one of the|some of the|among the|primarily|mainly|mostly|typically|generally|usually|often|commonly|"
+    r"\b(some (types|kinds|varieties|versions|forms|variants)|one of the|some of the|among the|primarily|mainly|mostly|typically|generally|usually|often|commonly|"
     r"(especially|particularly|very|widely|quite) popular)\b|"
     r"^(what|which) (event|ceremony|incident|thing|activity|development)\b|^what (took place|occurred)\b|"
     r"\b(a|an) (popular|common|favou?rite|staple)\b|\bpopular (sweet|dish|snack|food|treat|choice)\b|"
@@ -279,6 +279,8 @@ _INTERESTING = re.compile(
 
 
 def split_sentences(paragraph: str) -> list[str]:
+    # Some extracts drop the space after a full stop.
+    paragraph = re.sub(r"(?<=[a-z]{3}[.!?])(?=[A-Z][a-z])", " ", paragraph)
     parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"“'(])", " ".join(paragraph.split()))
     out: list[str] = []
     for part in parts:
@@ -540,12 +542,12 @@ def discover(category: str, language: str, *, want: int, recent: list[str], regi
 
 _STYLE = {
     "bollywood": "Ask about roles, co-stars, directors, songs and debuts. Ask about an award only when the question names both the award body and the film.",
-    "tv-serials": "Ask about characters played, channels, co-stars and storylines of the show. For an actor subject, ask only about their television work.",
+    "tv-serials": "Ask about characters played, co-stars, creators and storylines of the show. Ask which channel only as 'Which channel first aired X?'. For an actor subject, ask only about their television work.",
     "mythology": "Ask about relationships, boons, curses and episodes. Avoid mounts, weapons and held objects, which the picture usually shows. Be respectful. Never mock deities. Frame as 'In the Mahabharata...' where useful.",
-    "cricket": "Ask which team, opponent, venue, tournament or nickname. Tie match facts to a named tournament and year. Never ask about bowling figures or minor scores.",
-    "football": "Ask which club, opponent, tournament, host city or nickname. Tie match facts to a named tournament and year.",
-    "indian-foods": "Ask which state or city a dish comes from, or which distinctive ingredient, spice or cooking method it uses. Do not ask for the 'main' ingredient or the meaning of its name. "
-                    "The answer is never India, the Indian subcontinent or South Asia. Mix origins with ingredients and methods.",
+    "cricket": "Ask which team, opponent, venue, tournament or nickname. Tie match facts to a named tournament and year, and ask for an opponent only in one identifiable match (a final, a debut, a first win). Never ask for the opponent in a two-team series such as the Ashes or the Border-Gavaskar Trophy. Never ask about bowling figures or minor scores.",
+    "football": "Ask which club, opponent, tournament, host city or nickname. Tie match facts to a named tournament and year, and ask for an opponent only in one identifiable match (a final, a debut, a first goal).",
+    "indian-foods": "Ask which state or city a dish comes from, or which distinctive ingredient, spice or cooking method it uses. Do not ask for the 'main' ingredient, the meaning of its name or what it is called in another language. Ask for a cuisine when the answer is an adjective such as 'Gujarati'. "
+                    "The answer is never India, the Indian subcontinent or South Asia. Mix origins with ingredients and methods, and never repeat an answer.",
     "general-knowledge": "Prefer surprising, memorable facts over textbook definitions. Avoid minor awards and local festivals.",
     "kpop": "Ask about members, agencies, debut songs, albums and roles.",
 }
@@ -608,6 +610,10 @@ def generation_messages(category: str, language: str, subjects: list[Subject], *
             "The question must not hint at the answer: no shared year, no 'Indian ... of which country', and distractors must all fit the question's scope.",
             "The cited fact alone must prove the whole answer, including every name and year in the question. Exactly one option may be correct, "
             "and the subject must not have other true answers in real life. Add the year, event or work when needed to make it unambiguous.",
+            "Keep the detail that makes the fact unique. A year alone is not enough for something that happens many times a year: "
+            "'Where did X perform in 1974?' and 'Which opponent faced India at X in 1952?' are wrong when the fact says 'first' or 'only'. "
+            "Keep that qualifier ('Where did X become the first Indian singer to perform in 1974?') or pick another fact. "
+            "Never ask which film, show, song or album someone simply appeared in, hosted or released in a given year.",
             "Give 5 distractors: real, well-known things of exactly the same type, era, region and length as the answer, that are definitely wrong. "
             "Keep them short, without adding a country to every place. "
             "Do not choose an answer that contains a year (avoid 'Which tournament did X win in 1983?') or a compass region such as 'southern Siberia' or 'eastern Australia'. "
@@ -634,7 +640,8 @@ def generation_messages(category: str, language: str, subjects: list[Subject], *
             + ('Shape: {"kind":"poll","subject":"S2","question":{"en":"...","hi":"..."},"choices":[{"en":"...","hi":"..."},{"en":"...","hi":"..."}]}'
                if hindi else 'Shape: {"kind":"poll","subject":"S2","prompt":"...","options":["...","..."]}'),
             "POLL RULES: No right answer. Make it specific and debatable, with balanced, tempting options. "
-            "Sound like a friend asking, in plain everyday words. Do not open with 'For X, ...'. Every option must directly answer the question. "
+            "Sound like a friend asking, in plain everyday words. Do not open with 'For X, ...' or bolt the name on as a label ('X chat: ...'). "
+            "Never write 'X or another ...'. Every option must directly answer the question. "
             "Never use 'favourite', 'do you like', 'which do you prefer', 'what would you choose', 'पसंदीदा', 'आप क्या चुनेंगे', or plain Yes/No.",
             "Angles to rotate: " + "; ".join(rng.sample(_ANGLES, 4)) + ".",
             "Do not assert facts beyond those supplied. No predictions about specific upcoming events.",
@@ -650,7 +657,8 @@ def generation_messages(category: str, language: str, subjects: list[Subject], *
                              "\"versus\":[\"S2\",\"S3\"], and still fill the choices with their names in that order. "
                              "Compare them on a general quality and do not place them in another show, film or event.")
         if category == "mythology":
-            rules.append("Mythology polls ask which story or character inspires the reader; never judge or rank deities' worth.")
+            rules.append("Mythology polls ask which part or lesson of that one subject's story stays with the reader, or compare two named subjects. "
+                         "Never list other characters as options beside the subject, and never judge or rank deities' worth.")
         if category == "boys-girls":
             rules.append("Use one supplied theme per card and put it in `subject`. Light, kind, relatable. Never insult or stereotype a gender. "
                          "Often offer behaviour options rather than just 'Boys'/'Girls'.")
@@ -680,6 +688,9 @@ def verification_messages(cards: list[Card], category: str, language: str) -> li
     for i, card in enumerate(cards):
         item = {"id": i, "article": card.subject.title if card.subject else "", "question": card.prompt,
                 "options": card.labels, "evidence": card.excerpt, "context": card.context}
+        elsewhere = related_sentences(card)
+        if elsewhere:
+            item["elsewhereInArticle"] = elsewhere
         if language == "hi":
             item["questionEn"] = card.prompt_en
             item["optionsEn"] = card.labels_en
@@ -687,11 +698,17 @@ def verification_messages(cards: list[Card], category: str, language: str) -> li
     system = (
         "You are a strict fact checker for quiz cards. For each item, answer using the evidence and context, plus well-established knowledge.\n"
         "Return JSON: {\"results\":[{\"id\":0,\"choice\":<0-based index of the single correct option, or -1>,\"supported\":bool,"
-        "\"unique\":bool,\"clear\":bool,\"plausible\":bool,\"translationOk\":bool,\"suitable\":bool,\"issue\":\"short reason or empty\"}]}.\n"
+        "\"otherAnswer\":\"another true answer or empty\",\"unique\":bool,\"clear\":bool,\"plausible\":bool,\"translationOk\":bool,\"suitable\":bool,\"issue\":\"short reason or empty\"}]}.\n"
         "Be demanding. A card is published to the public only if every check is true. When in doubt, answer false.\n"
         "supported: the evidence itself directly establishes that choice. Context may only clarify who a pronoun refers to. "
         "False if the link between question and answer is missing from the evidence, relies on outside assumptions, or misreads who did what.\n"
-        "unique: no other option is also correct or arguably correct, now or historically, and the question as worded has one clear answer "
+        "otherAnswer: before judging uniqueness, read the question exactly as worded, ignoring the evidence, and search your own knowledge and "
+        "`elsewhereInArticle` for one other real thing that also answers it. Name it in a few words, or return an empty string when there is none. "
+        "Typical cases: a year-only question about something recurring ('Which opponent faced India at Chepauk in 1952?' also fits Pakistan; "
+        "'Where did X perform in 1974?' fits many cities), or a question that dropped the 'first', 'only' or 'record' detail from the evidence. "
+        "Leave it empty when the other answer is speculative, is only an earlier or alternative name of the same thing, "
+        "or the question clearly means the one famous case.\n"
+        "unique: false whenever otherAnswer is filled. Also, no other option is also correct or arguably correct, now or historically, and the question as worded has one clear answer "
         "in real life (false for 'Which club did X win a title with?' when X won that title with several clubs, and for "
         "'Which team did X face in the 2012 World Cup?' when the question drops the detail that singled out one match).\n"
         "Also false when the evidence lists several valid answers of the same kind, when the question is open-ended (what did X achieve / win / do) and the subject has other achievements of that kind, "
@@ -712,7 +729,8 @@ def verification_messages(cards: list[Card], category: str, language: str) -> li
         "suitable: fits the category, is not offensive, and will stay true over time. False for cumulative totals of active people, "
         "for present-tense questions about which team or role someone holds, when a wrong option is invented, absurd, or of a different type "
         "than the answer, and when most wrong options are obviously impossible (for example men offered as someone's sister). "
-        "Also false when the answer is simply a famous player's own country, when the category alone gives the answer away, when the fact is so obscure that a casual fan could only guess "
+        "Also false when the answer is simply a famous player's own country, when a two-team series name gives the opponent away, "
+        "when the question asks for a dish's name in a regional language, when the category alone gives the answer away, when the fact is so obscure that a casual fan could only guess "
         "(minor domestic fixtures, side events named after the subject, off-topic trivia), or when the question is stilted or garbled.\n"
         "Judge every item independently and return a result for each id."
     )
@@ -895,6 +913,135 @@ def open_opponent(question: str) -> bool:
     return bool(_OPPONENT_Q.search(question) and _TOURNAMENT.search(question) and not _ONE_MATCH.search(question))
 
 
+# A side meets several opponents in one year, so a bare year cannot single out one of them.
+_MEETING_Q = re.compile(r"(?i)^(?:in (?:19|20)\d{2},? )?(?:against (?:which|whom)|(?:which|what) (?:[\w-]+ ){0,2}"
+                        r"(?:team|side|country|nation|club|opponent|opposition|franchise)\b"
+                        r".*\b(face[ds]?|facing|meet|met|beat|defeat\w*|oppos\w*|lose to|lost to|against|versus|vs|play(ed)?)\b|"
+                        r"(?:which|what) (?:opponent|opposition)\b|(?:who|whom) did .*\b(face|play|beat|defeat|meet)\b|"
+                        r"(?:who|whom) (faced|played|beat|defeated|met)\b)")
+_SINGLE_MEETING = re.compile(r"(?i)\b(final|semi\w*|quarter\w*|round of|last (16|eight|four|32)|knockout|eliminator|qualifier|play-?offs?|"
+                             r"opener|opening|inaugural|first|last|debut\w*|maiden|only|decider|record|fastest|highest|lowest|best|biggest|"
+                             r"largest|longest|youngest|oldest|hat-?trick|double[- ]centur\w+|triple|back-to-back|farewell|retirement|"
+                             r"to (win|lift|claim|clinch|retain)|won the|win the|winning|title|retain\w*|eliminat\w*|knock\w* out|"
+                             r"\d{1,2}(st|nd|rd|th)? (january|february|march|april|may|june|july|august|september|october|november|december)|"
+                             r"(january|february|march|april|may|june|july|august|september|october|november|december) \d{1,2}\b|"
+                             r"\d{3} (runs|not out)|scor\w+ \d{3}|all ten|ten wickets|\d+(st|nd|rd|th))\b")
+_OWN_SIDE_Q = re.compile(r"(?i)\b(play(ed)? (?:[\w-]+ ){0,2}(for|with)|represent\w*|join(ed)?|sign(ed)?|captain(ed)?|hosted? (the )?(1|2)\d{3})\b")
+_BILATERAL = re.compile(r"(?i)\b(the ashes|ashes (series|test)|ashes|border[- –]gavaskar|anderson[- –]tendulkar|pataudi trophy|"
+                        r"freedom trophy|frank worrell|chappell[- –]hadlee|trans-tasman|wisden trophy|warne[- –]muralitharan|"
+                        r"basil d.oliveira|benson (and|&) hedges|calcutta cup|supercl[aá]sico|el cl[aá]sico)\b")
+
+
+def undated_meeting(question: str) -> bool:
+    """'Which opponent faced India at Chepauk in 1952?' fits every side India met there that year."""
+    if not _MEETING_Q.search(question) or _SINGLE_MEETING.search(question):
+        return False
+    if _YEAR.search(question) and re.search(r"(?i)\b(his|her|a|the) (?:[\w-]+ ){0,4}(century|hundred|five-wicket|ten-wicket)\b", question):
+        return False
+    return not (_OWN_SIDE_Q.search(question) and not _VERSUS_Q.search(question))
+
+
+def bilateral_opponent(question: str) -> bool:
+    """The name of a two-team series already tells the reader who the opponent was."""
+    return bool(_BILATERAL.search(question) and _MEETING_Q.search(question))
+
+
+# Things a person does many times over, which neither a year nor a bare verb can pin down.
+_ANCHOR = re.compile(r"(?i)\b(first|last|final|debut\w*|only|maiden|inaugural|sole|record|biggest|highest|longest|best[- ]known|"
+                     r"breakthrough|breakout|comeback|return\w*|farewell|title|award\w*|prize|won|win|earn\w*|receiv\w*|brought|"
+                     r"fame|prominen\w*|recogni\w*|acclaim|launch\w*|as (a|an|the)\b|(?<!\w)['‘\"][^'‘’\"]{2,}['’\"](?!\w))")
+_RECURRING_PLACE_Q = re.compile(r"(?i)^(?:in (?:19|20)\d{2},? )?(?:where|(?:in |at )?(?:which|what) (?:city|country|place|venue|town|hall|stadium)) "
+                                r"(did|does|has|have) .*\b(perform\w*|sing|sang|tour\w*|visit\w*|travel\w*|appear\w*|play(ed)?|attend\w*|"
+                                r"give|gave|hold|held|stage[d]?|work(ed)?|stay(ed)?)\b")
+_RECURRING_WORK_Q = re.compile(r"(?i)^(?:in (?:19|20)\d{2},? )?(?:in |for |on )?(?:which|what) (?:(?:19|20)\d{2} )?(?:[\w-]+ )?"
+                               r"(?:film|movie|show|series|serial|sitcom|song|single|track|drama)\b(?: did)? "
+                               r"(?:[\w.'’-]+ ){1,4}?(?:star(red)?|appear(ed)?|act(ed)?|feature[d]?|release[d]?|sing|sang|record(ed)?|"
+                               r"(?:co-?)?(?:host(ed)?|present(ed)?|anchor(ed)?)|perform(ed)?|work(ed)?)\b"
+                               r"(?: (?:in|on|for|with))?(?: (?:in|during) (?:(?:january|february|march|april|may|june|july|august|"
+                               r"september|october|november|december) )?(?:19|20)\d{2})?\??$")
+_RECURRING_STARRING_Q = re.compile(r"(?i)^(?:which|what) (?:(?:19|20)\d{2} )?(?:film|movie|show|series|serial) (?:starred|featured) "
+                                   r"(?:[\w.'’-]+ ?){1,3}(?: in (?:19|20)\d{2})?\??$")
+
+
+def recurring_event(question: str, category: str) -> bool:
+    """'Where did Lata Mangeshkar perform in 1974?' has many true answers once 'first' is dropped."""
+    if category not in _TIMED and category != "general-knowledge":
+        return False
+    if _ANCHOR.search(question):
+        return False
+    if _RECURRING_PLACE_Q.search(question):
+        # A named event or a stated feat inside the question still pins it down.
+        return not re.search(r"(?i)\b(when|while|after|before|during the|at the|in the|for the|with the|\d{2,3} (runs|not out)|"
+                             r"scor\w+|cup|trophy|games|olympics|festival|ceremony|concert for)\b", question)
+    if category in {"bollywood", "tv-serials", "kpop"}:
+        return bool(_RECURRING_WORK_Q.search(question) or _RECURRING_STARRING_Q.search(question))
+    return False
+
+
+_REGIONAL_NAME_Q = re.compile(r"(?i)\b(what|which name|by what name)\b.*\b(called|known|named)\b.*\b(in|by) (the )?[\w-]+( language| dialect| speakers)?\??$|"
+                              r"\b(what|which) (is|was) the [\w-]+ (name|word|term) for\b|"
+                              r"\b(in|among) [\w-]+( language| speakers)?,? (what|which name)\b.*\b(called|known)\b")
+_STATE_Q = re.compile(r"(?i)\b(which|what) (indian )?state\b")
+_CUISINE_WORD = re.compile(r"(?i)^(gujarati|bengali|punjabi|rajasthani|maharashtrian|bihari|kashmiri|assamese|goan|odia|oriya|sindhi|"
+                           r"hyderabadi|awadhi|mughlai|marathi|kannada|tamil|telugu|malayali|keralite|konkani|mangalorean)( cuisine| food)?$")
+
+
+def food_issue(question: str, answer: str) -> str | None:
+    if _REGIONAL_NAME_Q.search(question):
+        return "regional-name-question"
+    if _STATE_Q.search(question) and _CUISINE_WORD.match(answer.strip()):
+        return "answer-does-not-fit-question"
+    return None
+
+
+_CHANNEL_Q = re.compile(r"(?i)\b(which|what) (tv |television )?(channel|network|broadcaster)\b")
+_CHANNEL_MOVED = re.compile(r"(?i)\b(moved|shifted|later (aired|broadcast)|re-?aired|rerun|until|then on|and (on )?(sony|zee|star|colors|netflix|youtube))\b")
+
+
+def channel_settled(question: str, fact: str, category: str) -> bool:
+    """A show has one original channel, provided the evidence does not describe a move."""
+    return category == "tv-serials" and bool(_CHANNEL_Q.search(question)) and bool(
+        re.search(r"(?i)\b(first|original(ly)?|premier\w*|debut\w*|launch\w*)\b", question)) and not _CHANNEL_MOVED.search(fact)
+
+
+_PRIZE_WORDS = frozenset("award awards trophy prize medal cup honour honor memorial lev the of for in".split())
+
+
+def renamed_prize(answer: str, wrong: str) -> bool:
+    """'Lev Yashin Trophy' offered beside 'Yashin Award' is the same prize under another name."""
+    a, b = fold(answer).split(), fold(wrong).split()
+    prizes = {"award", "trophy", "prize", "medal", "cup"}
+    if not (prizes & set(a) and prizes & set(b)) or (prizes & set(a)) == (prizes & set(b)):
+        return False
+    x, y = set(a) - _PRIZE_WORDS, set(b) - _PRIZE_WORDS
+    return bool(x and y and (x <= y or y <= x))
+
+
+def same_answer(a: str, b: str) -> bool:
+    """'Gujarat' and 'Gujarati cuisine' repeat one answer."""
+    x, y = (re.sub(r" (cuisine|food|team|state)$", "", fold(v).removeprefix("the ")) for v in (a, b))
+    if x == y:
+        return True
+    short, long = sorted((x, y), key=len)
+    return len(short) >= 5 and " " not in short and long.startswith(short) and len(long) - len(short) <= 3
+
+
+_FORCED_POLL = re.compile(r"(?i)\bor (another|some other|any other|other|a different|someone else|somebody else)\b|"
+                          r"\b(chat|talk|poll|check|debate|corner|vibes?|edition|special)\s*:")
+
+
+def forced_poll(question: str, labels: list[str], subject: Subject | None, versus: bool) -> bool:
+    """The subject's name was bolted on to satisfy the naming rule."""
+    if _FORCED_POLL.search(question):
+        return True
+    if subject is None or versus or len(labels) < 3:
+        return False
+    # 'Which character inspires you, Shakuni ...?' with Shakuni as one of several peers.
+    named = [label for label in labels if contains_phrase(re.sub(r"(?<=\w)['’]s\b", "", label), subject.name)]
+    return len(named) == 1 and bool(re.match(r"(?i)(which|whose|who)\b", question)) and len(fold(named[0]).split()) <= len(
+        fold(subject.name).split()) + 2
+
+
 # A present-day club says nothing about the clubs a player turned out for before.
 _CURRENT_SIDE = re.compile(r"(?i)\b(he|she|who|and)\s+(also\s+|domestically\s+)?(represents|plays)\b|\b(is|are) (currently )?(contracted|signed|under contract)\b|"
                            r"\b(he|she) is (an? |the )?(captain|vice-captain|member|player) (of|for)\b|\bdomestically,? (he|she) (plays|represents)\b")
@@ -967,6 +1114,13 @@ _IMPLIED = {
     "telangana": ("hyderabad", "hyderabadi"), "kerala": ("kochi", "malabar"), "punjab": ("amritsar", "amritsari"),
     "odisha": ("bhubaneswar",), "bihar": ("patna",),
 }
+_HOME_GROUNDS = {
+    "pakistan": ("karachi", "lahore", "rawalpindi", "multan", "gaddafi stadium"), "sri lanka": ("colombo", "galle", "kandy"),
+    "bangladesh": ("dhaka", "mirpur", "chattogram"), "australia": ("sydney", "melbourne", "adelaide", "brisbane", "perth", "gabba"),
+    "england": ("lords", "the oval", "edgbaston", "headingley", "trent bridge", "wembley"),
+    "south africa": ("johannesburg", "cape town", "durban", "centurion"), "new zealand": ("auckland", "wellington", "christchurch"),
+    "west indies": ("barbados", "jamaica", "trinidad", "antigua"),
+}
 
 
 def implied_answer(question: str, answer: str, wrong: list[str]) -> bool:
@@ -975,6 +1129,10 @@ def implied_answer(question: str, answer: str, wrong: list[str]) -> bool:
         if contains_phrase(answer, target) and not any(contains_phrase(w, target) for w in wrong) \
                 and any(contains_phrase(question, cue) for cue in cues):
             return True
+    if _MEETING_Q.search(question) and not _TOURNAMENT.search(question):
+        for target, cues in _HOME_GROUNDS.items():
+            if contains_phrase(answer, target) and any(contains_phrase(question, cue) for cue in cues):
+                return True
     return False
 
 
@@ -1068,7 +1226,8 @@ def build_card(raw: Any, *, category: str, language: str, subjects: dict[str, Su
                 continue
             if contains_phrase(label_en, answer_en) or contains_phrase(answer_en, label_en) or len(label) > 34:
                 continue
-            if contains_phrase(label, answer) or contains_phrase(answer, label) or overlapping_region(answer_en, label_en):
+            if contains_phrase(label, answer) or contains_phrase(answer, label) or overlapping_region(answer_en, label_en) \
+                    or renamed_prize(answer_en, label_en):
                 continue
             if bool(NUMERIC.match(label_en)) != bool(NUMERIC.match(answer_en)):
                 continue
@@ -1124,10 +1283,17 @@ def build_card(raw: Any, *, category: str, language: str, subjects: dict[str, Su
         if _SCOPED_Q.search(prompt_en) and category in {"cricket", "football"}:
             # Distractors from other countries make the qualifier give the answer away.
             return None, "answer-hinted-in-question"
-        if _ETYMOLOGY.search(fact["text"]) or _OPEN_ENDED_Q.search(prompt_en) or _TWO_SIDED_Q.search(prompt_en):
+        if _ETYMOLOGY.search(fact["text"]) or _TWO_SIDED_Q.search(prompt_en) or (
+                _OPEN_ENDED_Q.search(prompt_en) and not channel_settled(prompt_en, fact["text"], category)):
             return None, "ambiguous-question"
-        if category in {"cricket", "football"} and open_opponent(prompt_en):
+        if category in {"cricket", "football"} and bilateral_opponent(prompt_en):
+            return None, "trivial-question"
+        if category in {"cricket", "football"} and (open_opponent(prompt_en) or undated_meeting(prompt_en)):
             return None, "ambiguous-question"
+        if recurring_event(prompt_en, category):
+            return None, "ambiguous-question"
+        if category == "indian-foods" and (weak := food_issue(prompt_en, answer_en)):
+            return None, weak
         if _VARIANT.search(card.excerpt):
             return None, "disputed-account"
         if is_example(fact["text"], answer_en) and re.match(r"(?i)(in |on |at |for )?(which|what)\b", prompt_en) \
@@ -1203,7 +1369,11 @@ def build_card(raw: Any, *, category: str, language: str, subjects: dict[str, Su
             return None, "lazy-poll"
         if _POLL_AS_FACT.search(prompt_en):
             return None, "factual-question-as-poll"
+        if forced_poll(prompt_en, card.labels_en, card.subject, bool(card.versus)):
+            return None, "forced-subject-poll"
         if any(fold(label) in {"yes", "no", "maybe", "हाँ", "नहीं", "हा", "शायद"} or label in {"हाँ", "हां", "नहीं", "शायद"} for label in labels):
+            return None, "yes-no-poll"
+        if len(card.labels_en) >= 2 and all(re.match(r"(?i)(yes|no)\b[,!. ]", label) for label in card.labels_en[:2]):
             return None, "yes-no-poll"
         if sum(bool(re.match(r"(?i)(very|moderately|somewhat|slightly|not at all|not \w+ at all|neutral|can.?t say|extremely|highly)\b", label)) for label in card.labels_en) >= 2:
             return None, "rating-scale-poll"
@@ -1309,7 +1479,34 @@ def judge(card: Card, verdict: Any, language: str) -> str | None:
     for name in ("supported", "unique", "clear", "plausible", "suitable", *(("translationOk",) if language == "hi" else ())):
         if verdict.get(name) is not True:
             return f"verifier-{name}"
+    other = verdict.get("otherAnswer")
+    if not isinstance(other, str):
+        return "verifier-otherAnswer"
+    if fold(other) not in {"", "none", "no", "n a", "na", "null", "empty", "nothing"} and not (
+            card.labels_en and fold(other) == fold(card.labels_en[card.correct])):
+        return f"verifier-other-answer: {other[:80]}"
     return None
+
+
+def related_sentences(card: Card, limit: int = 4) -> list[str]:
+    """Other sentences of the article from the same year, or naming a wrong option, which may hold a second answer."""
+    if not card.subject or not card.excerpt:
+        return []
+    years = set(re.findall(r"\b(?:1[5-9]|20)\d{2}\b", card.prompt_en))
+    wrong = [w for i, w in enumerate(card.labels_en) if i != card.correct and len(fold(w)) > 3]
+    asked = context_terms(card.prompt_en) - context_terms(card.subject.name)
+    scored: list[tuple[float, str]] = []
+    for sentence in split_sentences(card.subject.text[:60000]):
+        if not 30 <= len(sentence) <= 320 or sentence in card.excerpt or card.excerpt in sentence:
+            continue
+        same_year = any(y in sentence for y in years)
+        named = any(contains_phrase(sentence, w) for w in wrong)
+        if not (same_year or named):
+            continue
+        overlap = len(asked & context_terms(sentence))
+        if same_year or overlap:
+            scored.append((2 * same_year + 2 * named + overlap, sentence))
+    return [s for _, s in sorted(scored, key=lambda row: -row[0])[:limit]]
 
 
 # ------------------------------------------------------------------ pool run
@@ -1347,6 +1544,8 @@ _VENUE = re.compile(r"(?i)^where was .{0,60}\b(final|match|tournament|cup|trophy
                     r"\bwhich (venue|stadium|ground|city) hosted\b")
 _SCOPED_Q = re.compile(r"(?i)^(which|what) (french|german|spanish|italian|english|dutch|portuguese|brazilian|argentine|australian|"
                        r"japanese|chinese|russian) (club|team|side|city|town|region|company|university|river)\b")
+_TRANSFER_Q = re.compile(r"(?i)^(which|what) (?:[\w-]+ ){0,2}(club|team|side|franchise)\b.*\b(join(ed)?|sign(ed)?|move[d]?|bought|buy)\b")
+_ORIGIN_Q = re.compile(r"(?i)\b(state|cuisine|region|origin\w*|come from|comes from|typical|speciality|specialty|delicacy)\b")
 _AWARD = re.compile(r"(?i)\b(award|prize|filmfare|oscar|honou?r)\b")
 
 
@@ -1368,10 +1567,12 @@ def _similar_in_batch(card: Card, others: list[Card], *, strict: bool = True) ->
             return "too-many-debut-questions"
         if strict and card.is_quiz and other.is_quiz and _VENUE.search(card.prompt_en) and _VENUE.search(other.prompt_en):
             return "too-many-venue-questions"
+        if strict and card.is_quiz and other.is_quiz and _TRANSFER_Q.search(card.prompt_en) and _TRANSFER_Q.search(other.prompt_en):
+            return "too-many-transfer-questions"
         if token_similarity(card.prompt, other.prompt) >= 0.45:
             return "near-duplicate-in-batch"
-        if strict and card.is_quiz and other.is_quiz and card.labels_en and other.labels_en \
-                and fold(card.labels_en[card.correct]) == fold(other.labels_en[other.correct]):
+        if card.is_quiz and other.is_quiz and card.labels_en and other.labels_en and (strict or _ORIGIN_Q.search(card.prompt_en)) \
+                and same_answer(card.labels_en[card.correct], other.labels_en[other.correct]):
             return "repeated-answer"
         if card.is_quiz and other.is_quiz and NUMERIC.match(card.labels_en[card.correct] if card.labels_en else "x") \
                 and NUMERIC.match(other.labels_en[other.correct] if other.labels_en else "x"):
@@ -1398,6 +1599,9 @@ def has_picturable_subject(card: Card) -> bool:
 
 
 _DEPICTED_Q = re.compile(r"(?i)\b(mount|vahana|vehicle|rides?|riding|weapons?|wield\w*|holds?|holding|colou?r|animal|bird)\b")
+
+
+_PLACE_OF_ORIGIN_Q = re.compile(r"(?i)\b(which|what) (indian )?(city|town|state|region|cuisine)\b")
 
 
 def image_plan(card: Card) -> tuple[list[tuple[str, Subject]], str]:
@@ -1441,7 +1645,11 @@ def image_plan(card: Card) -> tuple[list[tuple[str, Subject]], str]:
                for label in card.labels_en):
             return [], "image-matches-an-option"
         info = subject.image
-        if len(fold(answer)) > 3 and contains_phrase(info.get("file", "").replace("_", " "), answer):
+        if len(fold(answer)) > 3 and contains_phrase(info.get("file", "").replace("_", " "), answer) and not (
+                kind == "thing" and _PLACE_OF_ORIGIN_Q.search(text)
+                and re.search(r"(?i)\b(dish|food|snack|sweet|dessert|bread|curry|cuisine|beverage|drink|confection\w*|rice|soup)\b",
+                              subject.pictured["description"])):
+            # A photo of a dish does not show the place its file name mentions.
             return [], "image-would-reveal-answer"
         if _DEPICTED_Q.search(text) and len(fold(answer)) > 3 and contains_phrase(
                 f"{info.get('description', '')} {info.get('categories', '')}", answer):
