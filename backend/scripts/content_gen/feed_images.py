@@ -64,6 +64,10 @@ def clean_credit(value: str) -> str:
     text = re.sub(r"\s+([.,])", r"\1", text)
     text = re.sub(r"(?i)^(?:original|file)?:?\s*[^:]*\.(?:jpe?g|png|tiff?|webp)\s*:\s*", "", text)
     text = re.sub(r"(?i)https?://(?:www\.)?([^/\s]+)\S*", r"\1", text).strip(" :;,")
+    # Link lists such as "Image: host Gallery: host archive copy at the Wayback Machine".
+    text = re.sub(r"(?i)[\s,;(\[-]*\barchive[d]? copy at the wayback machine\b.*$", "", text)
+    text = re.sub(r"(?i)^(?:image|source|gallery|link)\s*:\s*([\w.-]+\.[a-z]{2,})(?:\s+(?:image|source|gallery|link)\s*:.*)?$", r"\1", text)
+    text = text.strip(" :;,")
     if len(text) > 80:
         text = text[:77].rstrip() + "..."
     return text or "Wikimedia Commons"
@@ -227,6 +231,9 @@ def name_forms(title: str, kind: str = "thing") -> list[str]:
 def names_subject(text: str, title: str, kind: str = "thing") -> bool:
     forms = name_forms(title, kind)
     if any(contains_phrase(text, form) for form in forms):
+        return True
+    plain = re.sub(r"(?<=\w)['’]s\b", "", text or "")  # "Vayu's son" names Vayu.
+    if plain != text and any(contains_phrase(plain, form) for form in forms):
         return True
     # Spelling variants of the full name only ('Shakuntala' / 'Sakuntala').
     return len(fold(forms[0])) >= 6 and mentions_loosely(text, forms[0])

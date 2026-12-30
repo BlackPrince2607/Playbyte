@@ -2163,6 +2163,7 @@ def replenish_game_jobs(
         rejected = 0
         model_calls = 0
         failure = None
+        cause = ""
         try:
             peers = _pack_peers(api_url, headers, pack_id, locale)
             other_locale = "hi-IN" if locale == "en-IN" else "en-IN"
@@ -2178,6 +2179,8 @@ def replenish_game_jobs(
                     candidates, dropped = grounded_games.generate(pack_id, locale, want, peers, ledger)
                     model_calls = sum(c.pool == pool_key for c in ledger.records)
                     rejected += len(dropped)
+                    cause = next((d for d in dropped if d.startswith(("model-failed", "sources-unavailable", "no-new-subjects"))
+                                  or d.endswith(("-limit", "-exhausted"))), cause)
                     if dropped:
                         print(f"Game replenishment {locale}/{pack_id} dropped: {', '.join(dropped)}", flush=True)
                 else:
@@ -2253,13 +2256,14 @@ def replenish_game_jobs(
                     "rejected": rejected,
                     "candidates": published + rejected,
                     "modelCalls": model_calls,
-                    "notes": f"available_before={job.get('available')} published={published} rejected={rejected}",
+                    "notes": f"available_before={job.get('available')} published={published} rejected={rejected}"
+                    + (f" error={cause}" if cause else ""),
                     **extra,
                 },
             )
             print(f"Game replenishment {locale}/{pack_id}: published {published}/{needed}", flush=True)
             if published == 0:
-                message = f"Game replenishment {locale}/{pack_id}: no approved questions published"
+                message = f"Game replenishment {locale}/{pack_id}: no approved questions published" + (f" ({cause})" if cause else "")
                 if ledger is not None and job.get("reason") == "below-target":
                     # The pack is still playable; the failed run record keeps this visible.
                     print(f"WARN {message}", flush=True)

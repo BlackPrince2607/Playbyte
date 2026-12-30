@@ -98,3 +98,43 @@ async def test_sources_are_prefetched_once_and_failures_remembered(monkeypatch):
     assert verification._fetch(url) is None
     assert seen == [url]
     sources.clear_cache()
+
+
+@pytest.mark.parametrize(("description", "fits"), [
+    ("Warrior in the epic Mahabharata", True),
+    ("Character from the epic Mahabharata", True),
+    ("Personification of the river Ganges as a deity in Hinduism", True),
+    ("Ancient Indian Sanskrit epic", False),
+    ("City in Uttar Pradesh, India", False),
+    ("Indian actor (born 1970)", False),
+])
+def test_myth_figures_from_epics_are_eligible(description, fits):
+    assert gg._fits("myth_figure", description) is fits
+
+
+def test_unreachable_sources_are_retried_and_reported(monkeypatch):
+    monkeypatch.setattr(gg.fi, "lookup_pages", lambda titles: {})
+    waits = []
+    assert gg.generate("cricketer", "en-IN", 4, [], gg.game_ledger({}), sleep=waits.append) == ([], ["sources-unavailable"])
+    assert len(waits) == 1
+
+
+def test_dropped_model_call_gets_one_shared_retry():
+    good, failures = model([PASS]), [g_error()]
+
+    def flaky(messages, **kw):
+        if failures:
+            raise failures.pop()
+        return good(messages, **kw)
+
+    ledger = gg.game_ledger({"gameJobsPerRun": 3})
+    kw = {"call": flaky, "loader": lambda *a: [SUBJECT], "sleep": lambda _s: None}
+    items, _ = gg.generate("cricketer", "en-IN", 4, [], ledger, **kw)
+    assert items and ledger.used == {"generation": 2, "verification": 1}
+    failures.append(g_error())
+    items, dropped = gg.generate("cricketer", "hi-IN", 4, [], ledger, **kw)
+    assert items == [] and dropped[0].startswith("model-failed") and ledger.used["generation"] == 3
+
+
+def g_error():
+    return gg.g.ModelError("provider-unreachable: reset")

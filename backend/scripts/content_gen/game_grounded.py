@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -57,8 +58,29 @@ def game_ledger(cfg: dict[str, Any] | None) -> BudgetLedger:
     """A separate, capped budget so mini-games never draw on the feed's calls."""
     merged = {**DEFAULT_BUDGET, **(cfg or {})}
     jobs = max(0, int(merged["gameJobsPerRun"]))
-    return BudgetLedger(replace(Budget.from_config(merged), generation_calls=jobs, verification_calls=jobs,
-                                max_retries_per_pool=0, max_runtime_seconds=600, max_cost_usd=0.05))
+    # One spare call of each kind, shared by the run, covers a dropped connection.
+    spare = 1 if jobs else 0
+    return BudgetLedger(replace(Budget.from_config(merged), generation_calls=jobs + spare, verification_calls=jobs + spare,
+                                max_retries_per_pool=spare, max_runtime_seconds=600, max_cost_usd=0.05))
+
+
+class SourcesUnavailable(RuntimeError):
+    pass
+
+
+_TRANSIENT = re.compile(r"^(provider-unreachable|provider-connection-dropped|provider-http-(429|5\d\d)|timeout|invalid-json)")
+
+
+def _call(ledger: BudgetLedger, kind: str, pool: str, messages: list[dict[str, str]], *, temperature: float,
+          call: Callable[..., Any], sleep: Callable[[float], None]) -> dict[str, Any]:
+    try:
+        return g.budgeted_call(ledger, kind, pool, messages, retry=False, temperature=temperature, call=call)
+    except g.ModelError as exc:
+        if not _TRANSIENT.match(str(exc)) or any(r.retry and r.kind == kind for r in ledger.records) \
+                or ledger.blocked(kind, pool, retry=True):
+            raise
+    sleep(ledger.budget.retry_backoff_seconds)
+    return g.budgeted_call(ledger, kind, pool, messages, retry=True, temperature=temperature, call=call)
 
 
 def _key(name: str) -> str:
@@ -87,7 +109,13 @@ def _fits(pack_id: str, description: str) -> bool:
         return "cricketer" in low
     if pack_id == "footballer":
         return bool(re.search(r"footballer|football player|soccer player", low))
-    return not re.search(r"\b(city|town|river|mountain|hill|text|epic|ritual|weapon|festival|concept|film|born)\b", low)
+    if re.search(r"\b(born|film|television)\b", low):
+        return False
+    # "Warrior in the epic Mahabharata" and "goddess of the river Ganges" describe figures.
+    if re.search(r"\b(god|goddess|deity|character|hero|heroine|warrior|king|queen|prince|princess|sage|guru|demon\w*|antagonist|"
+                 r"son|daughter|wife|husband|brother|sister|father|mother|consort|pandava|kaurava|patriarch|personification)\b", low):
+        return True
+    return not re.search(r"\b(city|town|river|mountain|hill|text|epic|ritual|weapon|festival|concept)\b", low)
 
 
 def _evidence(text: str, name: str) -> tuple[str, str] | None:
@@ -109,6 +137,8 @@ def load_subjects(pack_id: str, language: str, peers: list[dict[str, Any]], want
     names, _ = known_names(peers)
     titles = catalogue(pack_id, peers, rng)
     pages = fi.lookup_pages(titles)
+    if titles and not pages:
+        raise SourcesUnavailable
     picked = []
     for title in titles:
         page = pages.get(title)
@@ -122,6 +152,8 @@ def load_subjects(pack_id: str, language: str, peers: list[dict[str, Any]], want
             break
     with ThreadPoolExecutor(max_workers=6) as pool:
         articles = list(pool.map(lambda p: wiki_extract(p["title"], timeout=12), picked))
+    if picked and not any(articles):
+        raise SourcesUnavailable
     out = []
     for page, article in zip(picked, articles, strict=True):
         if not article or article["disambiguation"]:
@@ -270,12 +302,21 @@ def to_item(item: dict[str, Any], pack_id: str, locale: str, language: str) -> d
 
 def generate(pack_id: str, locale: str, count: int, peers: list[dict[str, Any]], ledger: BudgetLedger, *,
              call: Callable[..., Any] = g.chat_json, loader: Callable[..., list[dict[str, Any]]] = load_subjects,
-             rng: random.Random | None = None) -> tuple[list[dict[str, Any]], list[str]]:
+             rng: random.Random | None = None, sleep: Callable[[float], None] = time.sleep,
+             ) -> tuple[list[dict[str, Any]], list[str]]:
     """Return verified candidates and the reasons others were dropped."""
     language = "hi" if locale.lower().startswith("hi") else "en"
     pool = f"game:{pack_id}:{locale}"
     rng = rng or random.Random()
-    subjects = loader(pack_id, language, peers, min(12, count + 3), rng)
+    subjects = []
+    for attempt in range(2):
+        try:
+            subjects = loader(pack_id, language, peers, min(12, count + 3), rng)
+            break
+        except SourcesUnavailable:
+            if attempt:
+                return [], ["sources-unavailable"]
+            sleep(ledger.budget.retry_backoff_seconds)
     if not subjects:
         return [], ["no-new-subjects"]
     used = {str(m.get("value")) for p in peers if p.get("locale") == locale for m in p.get("media") or [] if isinstance(m, dict)}
@@ -283,8 +324,8 @@ def generate(pack_id: str, locale: str, count: int, peers: list[dict[str, Any]],
     ledger.reserve(pool, PACKS[pack_id]["category"])
     dropped: list[str] = []
     try:
-        reply = g.budgeted_call(ledger, "generation", pool, generation_messages(pack_id, language, subjects, sorted(used)),
-                                retry=False, temperature=0.5, call=call)
+        reply = _call(ledger, "generation", pool, generation_messages(pack_id, language, subjects, sorted(used)),
+                      temperature=0.5, call=call, sleep=sleep)
         by_id = {s["id"]: s for s in subjects}
         items = []
         for raw in reply.get("items") if isinstance(reply.get("items"), list) else []:
@@ -299,10 +340,13 @@ def generate(pack_id: str, locale: str, count: int, peers: list[dict[str, Any]],
             items.append(item)
         if not items:
             return [], dropped
-        checked = g.budgeted_call(ledger, "verification", pool, verification_messages(pack_id, language, items),
-                                  retry=False, temperature=0, call=call)
+        checked = _call(ledger, "verification", pool, verification_messages(pack_id, language, items),
+                        temperature=0, call=call, sleep=sleep)
     except BudgetExhausted as exc:
         return [], [*dropped, str(exc)]
+    except g.ModelError as exc:
+        # Nothing unverified leaves here; the caller decides whether the run failed.
+        return [], [*dropped, f"model-failed: {exc}"[:160]]
     finally:
         ledger.release(pool)
     results = checked.get("results") if isinstance(checked.get("results"), list) else []

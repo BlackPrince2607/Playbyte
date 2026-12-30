@@ -749,3 +749,28 @@ async def test_rotation_spares_legacy_quizzes_and_handmade_cards():
                 await conn.execute(text("INSERT INTO moment_views VALUES (:i)"), {"i": mid})
         assert await rotatable_cards(AsyncSession(bind=conn), NOW) == {("cricket", "en"): ["ours", "poll"]}
     await engine.dispose()
+
+
+def test_places_that_imply_the_answer():
+    assert g.implied_answer("Which club did Vinicius face at Anfield in 2023?", "Liverpool", ["Arsenal", "Chelsea"])
+    assert g.implied_answer("In which state did Mysore pak originate?", "Karnataka", ["Kerala", "Goa"])
+    assert not g.implied_answer("Which final did Old Trafford host in 2003?", "Champions League Final", ["FA Cup Final"])
+    assert not g.implied_answer(QUESTION, ANSWER, WRONG)
+    fact = "Chamcham is an oval-shaped brownish variety of chomchom from Porabari in Tangail District of modern-day Bangladesh."
+    raw = quiz_raw(prompt="Where did the brown variety of Chomchom come from?", answer="Porabari",
+                   distractors=["Murshidabad", "Kolkata", "Nadia"])
+    assert build(raw, category="indian-foods", subj=subject("Chomchom", fact))[1] == "off-category"
+
+
+def test_womens_premier_league_is_cricket():
+    card, _ = build(quiz_raw())
+    card.prompt = card.prompt_en = "Which franchise did Gautam Gambhir coach in the Women's Premier League?"
+    assert g.quality_issue(card, category="cricket", language="en", history=[]) != "non-cricket-in-cricket"
+
+
+def test_opponent_in_a_whole_tournament_is_ambiguous():
+    assert g.open_opponent("Which team did Brendon McCullum face in the 2012 ICC World Twenty20?")
+    assert g.open_opponent("Against which team did Virat Kohli play in the 2016 Asia Cup?")
+    assert not g.open_opponent("Which team did Babar Azam face in the 2017 Champions Trophy final?")
+    assert not g.open_opponent("Which team did Shubman Gill face when he scored his first Test century?")
+    assert not g.open_opponent(QUESTION)

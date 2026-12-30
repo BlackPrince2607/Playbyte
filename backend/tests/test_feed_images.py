@@ -263,3 +263,19 @@ def test_cleanup_keeps_referenced_and_recent():
                                       created, now=now, prefix="feed/")
     assert gone == ["feed/old.jpg"]
     assert module.media_refs({"u": "https://h/storage/v1/object/public/moment-media/feed/a.jpg"}) == {"feed/a.jpg"}
+
+
+def test_link_list_credit_and_described_answer():
+    assert fi.clean_credit("Image: http://collections.lacma.org/a.jpg Gallery: http://collections.lacma.org/node/1 "
+                           "archive copy at the Wayback Machine") == "collections.lacma.org"
+    subj = subject("Indra", description="Hindu deity")
+    subj.image = {**subj.image, "description": "Indra riding Airavata"}
+    assert g.image_plan(card("Which mount does Indra ride?", ("Airavata", "Nandi", "Garuda", "D"), subj))[1] == "image-would-reveal-answer"
+
+
+def test_possessives_and_later_cast_questions():
+    assert fi.names_subject("Who is described as Vayu's son?", "Vayu")
+    assert fi.names_subject("Which final was held at Lord's?", "Lord's")
+    subj = subject("Barfi!", "Q9", pictured=page("Priyanka Chopra", "Q5", "Indian actress (born 1982)"), description="2012 film")
+    assert g.image_plan(card("With which actress did Ranbir Kapoor star in Barfi!?", subj=subj))[1] == "image-could-mislead"
+    assert g.image_plan(card("In Barfi!, which leading actress played Jhilmil?", subj=subj))[1] == "image-could-mislead"
