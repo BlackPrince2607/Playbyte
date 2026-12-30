@@ -296,8 +296,12 @@ def download(url: str, *, timeout: float = 20.0, attempts: int = 3) -> bytes:
                 if not valid_image_url(response.geturl()):
                     raise ValueError("invalid-redirect")
                 data = response.read(MAX_DOWNLOAD + 1)
+                expected = str((getattr(response, "headers", None) or {}).get("Content-Length") or "")
             if len(data) > MAX_DOWNLOAD:
                 raise ValueError("image-too-large")
+            if expected.isdigit() and len(data) < int(expected):
+                # A sized read returns quietly when the connection drops part-way.
+                raise http.client.IncompleteRead(data)
             return data
         except urllib.error.HTTPError as exc:
             last = f"http-{exc.code}"
@@ -377,6 +381,9 @@ def frame_image(image, size: tuple[int, int], kind: str):
     ratio, target = image.width / image.height, size[0] / size[1]
     kept = min(ratio, target) / max(ratio, target)
     focus = 0.2 if kind in {"person", "group"} else 0.45
+    if kind == "person" and ratio < 0.8 and 0.9 <= target <= 1.2:
+        # A tall portrait in a square tile: keep head and shoulders so the face stays readable.
+        return _cover(image, size, 0.1), "cover"
     threshold = 0.78 if kind in {"person", "group"} else 0.62
     if kept >= threshold:
         return _cover(image, size, focus), "cover"
@@ -471,8 +478,16 @@ class ImageRegistry:
         raw = self._raw.get(info["url"])
         if raw is None:
             raw = download(info["url"], timeout=self.timeout)
+            try:
+                image = open_image(raw)
+            except ValueError as exc:
+                if str(exc) != "corrupt-image":
+                    raise
+                raw = download(info["url"], timeout=self.timeout, attempts=1)
+                image = open_image(raw)
             self._raw[info["url"]] = raw
-        image = open_image(raw)
+        else:
+            image = open_image(raw)
         phash = perceptual_hash(image)
         kind = subject_kind(page.get("description", ""))
         framed, _ = frame_image(image, size, kind)

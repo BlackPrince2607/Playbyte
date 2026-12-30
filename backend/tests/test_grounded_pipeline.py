@@ -93,7 +93,7 @@ def verdict_for(messages, **over):
     out = []
     for item in items:
         labels = item.get("optionsEn") or item["options"]
-        out.append({"id": item["id"], "choice": labels.index(ANSWER), "supported": True, "unique": True, "clear": True, "plausible": True,
+        out.append({"id": item["id"], "choice": labels.index(ANSWER), "supported": True, "otherAnswer": "", "unique": True, "clear": True, "plausible": True,
                     "suitable": True, "translationOk": True, **over})
     return {"results": out}
 
@@ -803,3 +803,107 @@ def test_debut_phrasings():
               "In which film did Ajay Devgn begin his acting career?", "Which was Farhan Akhtar's first directorial venture?"):
         assert g._DEBUT.search(q), q
     assert not g._DEBUT.search(QUESTION)
+
+
+def test_year_alone_does_not_single_out_an_opponent():
+    fact = "The Indian cricket team recorded its first ever Test victory at the venue in a match against England in 1952."
+    subj = subject("M. A. Chidambaram Stadium", fact)
+    subj.description = "Cricket ground in Chennai, India"
+    raw = quiz_raw(prompt="Which opponent faced India at M. A. Chidambaram Stadium in 1952?", answer="England",
+                   distractors=["Pakistan", "New Zealand", "West Indies"])
+    assert build(raw, subj=subj)[1] == "ambiguous-question"
+    kept = {**raw, "prompt": "Which opponent did India beat for its first Test win at M. A. Chidambaram Stadium in 1952?"}
+    assert build(kept, subj=subj)[1] is None
+    assert g.undated_meeting("Which team did India beat in 1983?")
+    assert g.undated_meeting("Who did India face in 1952?")
+    for q in ("Which team did The Oval host against England in its first ODI in 1973?",
+              "Which team faced Liverpool when Anfield's attendance record was set in 1952?",
+              "Which opponent did Pedri score his first professional goal against?",
+              "Which club did David Beckham play four seasons for after United?", QUESTION):
+        assert not g.undated_meeting(q), q
+
+
+def test_two_team_series_and_home_grounds_give_the_opponent_away():
+    fact = "During the 2024 Border-Gavaskar Trophy series against India, Head scored 448 runs for Australia."
+    raw = quiz_raw(prompt="Which team did Travis Head face in the 2024 Border-Gavaskar Trophy?", answer="India",
+                   distractors=["England", "New Zealand", "Pakistan"])
+    assert build(raw, subj=subject("Travis Head", fact))[1] == "trivial-question"
+    assert g.implied_answer("Which team did Irfan Pathan face in Karachi during his 2006 Test hat-trick?", "Pakistan", ["England"])
+    assert not g.implied_answer("Which team did India face in the 2003 World Cup final in Johannesburg?", "Australia", ["England"])
+
+
+def test_recurring_events_need_their_qualifier():
+    fact = "In 1974, she became the first Indian playback singer to perform at the Royal Albert Hall in London, England."
+    raw = quiz_raw(prompt="Where did Lata Mangeshkar perform in 1974?", answer="London",
+                   distractors=["New York", "Sydney", "Paris"])
+    assert build(raw, category="bollywood", subj=subject("Lata Mangeshkar", fact))[1] == "ambiguous-question"
+    assert g.recurring_event("Which film did Salman Khan star in in 2010?", "bollywood")
+    assert g.recurring_event("Which show did Renuka Shahane co-present?", "tv-serials")
+    assert g.recurring_event("Which song did Arijit Singh sing in 2014?", "bollywood")
+    for q in ("Where did Lata Mangeshkar perform as the first Indian playback singer in 1974?",
+              "Which song did Arijit Singh sing in 'Aashiqui 2'?", "Which first single did NewJeans release in 2022?",
+              "Which film marked Sridevi's return to acting in 2012?"):
+        assert not g.recurring_event(q, "bollywood"), q
+
+
+def test_food_questions_and_repeated_answers():
+    assert g.food_issue("What is Sarson ka saag called in Maithili?", "sariso saag") == "regional-name-question"
+    assert g.food_issue("Which state's cuisine is Thepla especially typical of?", "Gujarati") == "answer-does-not-fit-question"
+    assert g.food_issue("Which cuisine is Thepla typical of?", "Gujarati") is None
+    assert g.food_issue("Which city did Locho originate in?", "Surat") is None
+    assert g.same_answer("Gujarati", "Gujarat") and g.same_answer("Gujarati cuisine", "Gujarat")
+    assert not g.same_answer("Surat", "Kerala")
+    one, _ = build(quiz_raw())
+    two, _ = build(quiz_raw())
+    two.subject, two.concept, two.prompt = subject("Other Player"), "other", "Totally different wording here?"
+    one.prompt_en, two.prompt_en = "Which state's cuisine is Thepla from?", "Which state did Handvo originate in?"
+    one.labels_en[one.correct], two.labels_en[two.correct] = "Gujarati", "Gujarat"
+    assert g._similar_in_batch(two, [one], strict=False) == "repeated-answer"
+
+
+def test_same_prize_under_another_name_is_not_a_distractor():
+    assert g.renamed_prize("Yashin Award", "Lev Yashin Trophy")
+    assert not g.renamed_prize("Arjuna Award", "Dronacharya Award")
+    assert not g.renamed_prize("Arjuna Award", "Khel Ratna Trophy")
+
+
+def test_original_channel_of_a_show_is_allowed():
+    fact = "Imlie is an Indian Hindi-language drama television series that aired on StarPlus from 2020 to 2024."
+    assert g.channel_settled("Which channel first aired 'Imlie'?", fact, "tv-serials")
+    assert not g.channel_settled("Which channel aired 'Imlie'?", fact, "tv-serials")
+    assert not g.channel_settled("Which channel first aired 'Imlie'?", fact + " It later moved to Zee TV.", "tv-serials")
+    assert not g.channel_settled("Which channel first aired 'Imlie'?", fact, "cricket")
+
+
+def test_polls_with_a_bolted_on_subject_are_rejected():
+    assert build({**POLL, "prompt": "Gautam Gambhir chat: what makes an opener iconic?"})[1] == "forced-subject-poll"
+    assert build({**POLL, "prompt": "Whose story inspires you most, Gautam Gambhir or another player?"})[1] == "forced-subject-poll"
+    peers = {**POLL, "prompt": "Whose story inspires you most, Gautam Gambhir's?",
+             "options": ["Gautam Gambhir's story", "Sehwag's story", "Dravid's story"]}
+    assert build(peers)[1] == "forced-subject-poll"
+    assert build({**POLL, "options": ["Yes, it does", "No, it fails", "Sometimes"]})[1] == "yes-no-poll"
+    assert build(POLL)[1] is None
+
+
+def test_verifier_must_rule_out_other_answers():
+    card, _ = build(quiz_raw())
+    card.subject.text = f"{FACT} In 2008, Gambhir was also signed by Mumbai Indians for a charity match. The weather that summer was unusually warm."
+    messages = g.verification_messages([card], "cricket", "en")
+    item = json.loads(messages[1]["content"])["items"][0]
+    assert item["elsewhereInArticle"] == ["In 2008, Gambhir was also signed by Mumbai Indians for a charity match."]
+    good = verdict_for(messages)["results"][0]
+    assert g.judge(card, good, "en") is None
+    assert g.judge(card, {**good, "otherAnswer": "Mumbai Indians"}, "en").startswith("verifier-other-answer")
+    assert g.judge(card, {k: v for k, v in good.items() if k != "otherAnswer"}, "en") == "verifier-otherAnswer"
+    result, _ = run_pool(fake_model([quiz_raw()], [POLL], verify=lambda m: verdict_for(m, otherAnswer="Mumbai Indians")))
+    assert [c.kind for c in result.cards] == ["poll"]
+
+
+def test_small_wording_guards():
+    assert g.language_issue("hi", "याया टूरé का खेल?", ["क"]) == "latin-in-hindi"
+    assert not g._RECORD_Q.search("Which record label did Jay Park found?")
+    assert g._RECORD_Q.search("Who holds the record?")
+    assert g.split_sentences("It hosted the tournament.Prior to that it was smaller.") == [
+        "It hosted the tournament.", "Prior to that it was smaller."]
+    assert g._TRANSFER_Q.search("Which club did Toni Kroos join in 2014?")
+    assert g._PLURAL_Q.search("What distinctive layers do some types of Paratha have?")

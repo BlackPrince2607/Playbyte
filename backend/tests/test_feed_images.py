@@ -343,3 +343,51 @@ def test_doubtful_licences_and_other_actors_roles():
     subj = subject("Karamchand", "Q9", pictured=page("Pankaj Kapur", "Q5", "Indian actor (born 1954)"), description="1985 TV series")
     assert g.image_plan(card("Which role did Sushmita Mukherjee play in Karamchand?", subj=subj))[1] == "image-could-mislead"
     assert g.image_plan(card("Which role did Pankaj Kapur play in Karamchand?", subj=subj))[0]
+
+
+def test_dish_photo_may_sit_beside_its_place_of_origin():
+    subj = subject("Locho", description="Snack food from Gujarat, India")
+    subj.image = {**subj.image, "file": "Locho - Gujarati Snack - Surat.jpg"}
+    assert g.image_plan(card("Which city did Locho originate in?", ("Surat", "Rajkot", "Vadodara", "Pune"), subj))[0]
+    player = subject()
+    player.image = {**player.image, "file": "Gambhir in Kolkata.jpg"}
+    assert g.image_plan(card("Which city did Gautam Gambhir move to?", ("Kolkata", "B", "C", "D"), player))[1] == "image-would-reveal-answer"
+
+
+def test_tall_portrait_fills_a_square_tile():
+    tall = Image.new("RGB", (400, 700), "red")
+    tall.paste((0, 0, 255), (0, 500, 400, 700))
+    framed, fit = fi.frame_image(tall, fi.TILE, "person")
+    assert fit == "cover" and framed.getpixel((300, 590)) == (255, 0, 0)
+
+
+def test_truncated_download_is_retried(monkeypatch):
+    good, url = picture(), "https://upload.wikimedia.org/wikipedia/commons/a.jpg"
+
+    class Reply:
+        headers = {"Content-Length": str(len(good))}
+
+        def __init__(self, data):
+            self.data = data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+        def geturl(self):
+            return url
+
+        def read(self, _n):
+            return self.data
+
+    replies = [Reply(good[:400]), Reply(good)]
+    monkeypatch.setattr(fi.urllib.request, "urlopen", lambda *_a, **_k: replies.pop(0))
+    monkeypatch.setattr(fi.time, "sleep", lambda _s: None)
+    assert fi.download(url) == good
+
+    bodies = [good[:400], good]
+    monkeypatch.setattr(fi, "download", lambda *_a, **_k: bodies.pop(0))
+    prepared = fi.ImageRegistry().prepare(page(), info(), language="en", category="cricket", size=fi.COMPACT, alt="")
+    assert prepared.data and not bodies
