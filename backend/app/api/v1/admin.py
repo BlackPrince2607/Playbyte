@@ -65,7 +65,7 @@ class MomentCreateIn(BaseModel):
     contentWindowId: UUID | None = None
     startsAt: datetime | None = None
     endsAt: datetime | None = None
-    promptImageKey: str | None = None
+    promptImageKey: str | None = Field(default=None, validation_alias=AliasChoices("promptImageKey", "prompt_image_key"))
     promptVideoUrl: str | None = None
     scoringMode: str = "none"
     tags: list[str] = Field(default_factory=list)
@@ -86,6 +86,9 @@ class MomentCreateIn(BaseModel):
     explanation: str | None = None
     qualityReviewApproved: bool = False
     evidence: list[dict] | None = None
+    imageMeta: dict | None = None
+    pipeline: str | None = Field(default=None, max_length=40)
+    subject: str | None = Field(default=None, max_length=160)
 
     def option_payload(self) -> list[dict | str]:
         return [option.model_dump(exclude_none=True) if isinstance(option, OptionIn) else option for option in self.options]
@@ -134,12 +137,19 @@ def _normalize_media_key(key: str | None, content_type: str) -> str:
 
 
 async def _store_moment_media(*, key: str, data: bytes, content_type: str) -> dict[str, str]:
-    storage = get_object_storage()
+    import httpx
+
+    if key.startswith("feed/"):
+        from app.modules.content.media import sniff_image_type
+
+        if sniff_image_type(data) != content_type:
+            raise AppError("invalid", "Image bytes do not match the declared content type.", 422)
     try:
+        storage = get_object_storage()
         url = await storage.put_bytes("moment-media", key, data, content_type)
     except StorageValidationError as exc:
         raise AppError("invalid", str(exc), 422) from exc
-    except RuntimeError as exc:
+    except (RuntimeError, httpx.HTTPError) as exc:
         raise AppError("storage_unavailable", str(exc), 503) from exc
     return {"key": key, "url": url}
 
@@ -242,6 +252,7 @@ def _serialize_admin_moment(moment: Moment, tags: list[Any]) -> dict[str, Any]:
         "categorySlug": moment.category.slug if moment.category else None,
         "prompt": moment.prompt,
         "promptImageUrl": media_url(moment.prompt_image_key),
+        "sourceReference": getattr(moment, "source_reference", None),
         "scoringMode": moment.scoring_mode,
         "tags": tags,
         "restrictedTopic": moment.restricted_topic,
@@ -338,9 +349,27 @@ async def post_moment(
     session: AsyncSession = Depends(get_session),
     actor: Actor = Depends(require_admin),
 ) -> dict:
+    from app.modules.content.media import normalize_media_key
     from app.modules.content.publication import prepare_publication
 
+    try:
+        body.promptImageKey = normalize_media_key(body.promptImageKey)
+        for option in body.options:
+            if isinstance(option, OptionIn) and option.imageKey is not None:
+                option.imageKey = normalize_media_key(option.imageKey)
+    except ValueError as exc:
+        raise AppError("invalid", str(exc), 422) from exc
     metadata = await prepare_publication(session, body)
+    media_problems = metadata.get("media_problems") or []
+    if media_problems:
+        # An untrusted optional image is dropped; the card itself is kept.
+        stored = (metadata.get("quality_details") or {}).get("media") or {}
+        if not stored.get("prompt"):
+            body.promptImageKey = None
+        kept = stored.get("options") or {}
+        for index, option in enumerate(body.options):
+            if isinstance(option, OptionIn) and str(option.sortOrder if option.sortOrder is not None else index) not in kept:
+                option.imageKey = None
     m = await create_moment(
         session,
         actor_id=actor.user_id,
@@ -374,7 +403,14 @@ async def post_moment(
         content_class=metadata["content_class"],
         quality_details=metadata.get("quality_details"),
     )
-    return {"id": str(m.id), "status": m.status}
+    result: dict[str, Any] = {"id": str(m.id), "status": m.status}
+    if body.pipeline:
+        details = metadata.get("quality_details") or {}
+        result["verification"] = details.get("verification")
+        result["media"] = details.get("media")
+        result["mediaProblems"] = media_problems
+        result["qualityScore"] = metadata["quality"]
+    return result
 
 
 @router.post("/moments/{moment_id}/transition", dependencies=[Depends(require_admin_editor)])
@@ -553,6 +589,8 @@ class GenerationRunIn(BaseModel):
     rejected: int = 0
     notes: str | None = None
     modelCalls: int | None = None
+    estimatedCostUsd: float | None = Field(default=None, ge=0, le=100)
+    metrics: dict | None = None
 
 
 class RejectionIn(BaseModel):
@@ -697,14 +735,21 @@ async def finish_generation_run_route(
     status = body.status or "published"
     if status not in {"running", "published", "failed", "partial"}:
         raise AppError("invalid", "Unknown generation status.", 422)
+    notes = body.notes
+    if body.metrics is not None:
+        from app.modules.content.grounded_plan import encode_notes
+
+        notes = encode_notes(notes or "", body.metrics)[:8000]
     await finish_generation_run(
         session,
         run,
         status=status,
         published=body.published,
         rejected=body.rejected,
-        notes=body.notes,
+        notes=notes,
     )
+    if body.estimatedCostUsd is not None:
+        run.estimated_cost_usd = body.estimatedCostUsd
     if body.modelCalls is not None:
         run.model_calls = body.modelCalls
     if body.candidates:
@@ -779,10 +824,12 @@ class GenerationPoolIn(BaseModel):
 
 
 class GenerationPlanIn(BaseModel):
-    maxCalls: int | None = Field(default=None, ge=0, le=12)
+    maxCalls: int | None = Field(default=None, ge=0, le=60)
     pools: list[GenerationPoolIn] | None = None
     ignoreCooldown: bool = False
     trigger: Literal["manual", "scheduled"] = "manual"
+    pipeline: Literal["grounded-v2"] | None = None
+    rotate: bool = True
 
 
 @router.post("/content/generation-plan", dependencies=[Depends(require_admin_manager)])
@@ -795,6 +842,15 @@ async def post_generation_plan(
     from app.modules.content.inventory import claim_generation_plan
 
     pools = [pool.model_dump() for pool in body.pools] if body.pools is not None else None
+    if body.pipeline:
+        from app.modules.content.grounded_plan import claim_grounded_plan
+
+        return await claim_grounded_plan(
+            session, max_calls=body.maxCalls, pools=pools, ignore_cooldown=body.ignoreCooldown, trigger=body.trigger,
+            rotate=body.rotate,
+        )
+    if body.maxCalls is not None and body.maxCalls > 12:
+        raise AppError("invalid", "maxCalls cannot exceed 12 for the legacy planner.", 422)
     return await claim_generation_plan(
         session,
         max_calls=body.maxCalls,
@@ -827,6 +883,13 @@ async def get_generation_categories(
     rows = await session.scalars(
         select(Category).where(Category.active.is_(True), Category.slug.in_(CATEGORIES)).order_by(Category.sort_order)
     )
+    from app.modules.runtime_config.store import current_config, refresh_runtime_config
+
+    rows = list(rows)
+    try:
+        await refresh_runtime_config(session)
+    except Exception:  # noqa: BLE001 — the catalogue stays available on cached settings
+        pass
     return {
         "categories": [
             {
@@ -836,8 +899,31 @@ async def get_generation_categories(
                 "publiclyHidden": row.slug in hidden,
             }
             for row in rows
-        ]
+        ],
+        "pipeline": current_config()["generationBudget"]["pipeline"],
     }
+
+
+@router.get("/content/pipeline-context")
+async def get_pipeline_context(
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+) -> dict:
+    """Subjects, images and recoverable drafts the grounded pipeline needs before generating."""
+    from app.modules.content.feed_health import pipeline_context
+
+    return await pipeline_context(session)
+
+
+@router.get("/content/feed-health")
+async def get_feed_health(
+    session: AsyncSession = Depends(get_session),
+    _: Actor = Depends(require_admin),
+    checkImages: bool = False,
+) -> dict:
+    from app.modules.content.feed_health import feed_health_report
+
+    return await feed_health_report(session, check_images=checkImages)
 
 
 @router.get("/content/game-inventory")

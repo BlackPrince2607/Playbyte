@@ -1,6 +1,6 @@
 import * as Haptics from "expo-haptics";
-import { useEffect, useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -10,13 +10,18 @@ import Animated, {
 } from "react-native-reanimated";
 import { useLanguage } from "../context/LanguageContext";
 import { prefersReducedMotion } from "../game/ui/feedback";
+import type { MomentImageMeta } from "../api";
 import { FEED_CHROME } from "../lib/feedLayout";
+import { resolveImage } from "../lib/momentImage";
+import { MomentImage, MomentImageFallback } from "./MomentImage";
 import { colors, feedSpec, radius, spacing } from "../theme/colors";
 import { feedCard, fonts, type } from "../theme/typography";
 
 type Props = {
   label?: string | null;
   imageUrl?: string | null;
+  imageMeta?: MomentImageMeta | null;
+  fallbackIcon?: string;
   percent?: number | null;
   selected?: boolean;
   correct?: boolean;
@@ -29,11 +34,15 @@ type Props = {
   tile?: boolean;
   /** Tighter padding when many text answers share the card. */
   compact?: boolean;
+  /** Tightest padding, for short screens that also show a picture. */
+  dense?: boolean;
 };
 
 export function AnswerButton({
   label,
   imageUrl,
+  imageMeta,
+  fallbackIcon = "✨",
   percent,
   selected,
   correct,
@@ -44,6 +53,7 @@ export function AnswerButton({
   showCheck,
   tile,
   compact,
+  dense,
 }: Props) {
   const { fonts: ui } = useLanguage();
   const fillColor = incorrect ? colors.pinkFill : selected || correct ? colors.limeFill : colors.pinkFill;
@@ -51,12 +61,7 @@ export function AnswerButton({
   const scale = useSharedValue(1);
   const fillWidth = useSharedValue(0);
   const reduced = prefersReducedMotion();
-  const [imageFailed, setImageFailed] = useState(false);
   const showRadio = !tile && percent == null;
-
-  useEffect(() => {
-    setImageFailed(false);
-  }, [imageUrl]);
 
   useEffect(() => {
     // Only paint the crowd bar from real percents — never fake a full fill on select.
@@ -70,7 +75,8 @@ export function AnswerButton({
     backgroundColor: fillColor,
   }));
 
-  const showImage = Boolean(imageUrl) && !imageFailed;
+  const image = resolveImage(imageUrl, imageMeta);
+  const imageStyle = tile ? styles.tileImage : styles.image;
   const showPercent = percent != null;
   const labelText = `${emoji ? `${emoji} ` : ""}${label ?? ""}`.trim();
   // Always keep a results strip for image tiles so % / ✓ never get clipped under the square meme.
@@ -103,7 +109,7 @@ export function AnswerButton({
       <Animated.View
         style={[
           styles.btn,
-          tile ? styles.tile : compact ? styles.compact : null,
+          tile ? styles.tile : dense ? styles.dense : compact ? styles.compact : null,
           borderSelected && styles.selected,
           incorrect && styles.incorrect,
           borderSelected && !showPercent && styles.selectedSoft,
@@ -111,19 +117,16 @@ export function AnswerButton({
         ]}
       >
         {showPercent && percent > 0 ? <Animated.View style={[styles.fill, fillStyle]} /> : null}
-        {showImage ? (
-          <Image
-            source={{ uri: imageUrl! }}
-            style={tile ? styles.tileImage : styles.image}
-            resizeMode="contain"
-            onError={() => setImageFailed(true)}
-          />
+        {image ? (
+          <MomentImage image={image} style={imageStyle} fallbackIcon={fallbackIcon} />
+        ) : tile ? (
+          <MomentImageFallback icon={fallbackIcon} style={imageStyle} />
         ) : null}
         {showMetaRow ? (
           <View style={styles.row}>
             <Text
               style={[
-                tile ? type.bodyLg : styles.optionLabel,
+                tile ? [type.bodyLg, styles.tileLabel] : styles.optionLabel,
                 compact && feedCard.optionCompact,
                 { fontFamily: ui.displayMedium, color: feedSpec.text },
               ]}
@@ -161,6 +164,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   compact: { paddingVertical: 12, minHeight: 48, paddingHorizontal: 16 },
+  dense: { paddingVertical: 9, minHeight: 44, paddingHorizontal: 14 },
   tile: {
     flex: 1,
     marginBottom: 0,
@@ -209,6 +213,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     minHeight: 24,
   },
+  tileLabel: { flex: 1 },
   optionLabel: {
     color: colors.paper,
     flex: 1,

@@ -48,6 +48,7 @@ type ReviewItem = {
   tags: string[];
   scoringMode: string | null;
   promptVideoUrl: string | null;
+  promptImageUrl?: string | null;
   topicId: string | null;
   topicName: string | null;
   topicStatus: string | null;
@@ -640,6 +641,7 @@ function ReviewDetail({
               category={item.category}
               language={item.language}
               format={item.format}
+              imageUrl={item.promptImageUrl}
               videoUrl={item.promptVideoUrl}
               isQuiz={item.scoringMode === "correct_option" || item.tags.some((tag) => tag === "quiz" || tag === "trivia")}
             />

@@ -148,10 +148,26 @@ export type CrowdSnapshot = {
 
 export type ContentTag = { slug: string; name: string };
 
+export type MomentImageMeta = {
+  subject?: string;
+  alt?: string;
+  credit?: string;
+  license?: string;
+  licenseUrl?: string;
+  sourceUrl?: string;
+  provider?: string;
+  width?: number;
+  height?: number;
+  aspectRatio?: number;
+  fit?: "cover" | "contain";
+  focusY?: number;
+};
+
 export type FeedMomentOption = {
   id: string;
   label: string | null;
   imageUrl?: string | null;
+  image?: MomentImageMeta | null;
   sortOrder: number;
 };
 
@@ -161,6 +177,10 @@ export type FeedMoment = {
   cardType: string;
   prompt: string;
   promptImageUrl?: string | null;
+  promptImage?: MomentImageMeta | null;
+  imageStatus?: "attached" | "fallback" | "not-eligible" | "missing" | null;
+  imageRequired?: boolean;
+  contentFormat?: string | null;
   promptVideoUrl?: string | null;
   scoringMode?: string;
   tags?: ContentTag[];

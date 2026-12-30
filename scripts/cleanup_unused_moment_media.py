@@ -1,21 +1,69 @@
-"""Delete moment-media objects that are orphaned or only used by retired moments.
+"""Delete moment-media objects that are orphaned or only used by long-retired moments.
 
-Keeps any object referenced by live / ready / scheduled moments.
+Keeps objects referenced by live / ready / scheduled / draft moments, by open review
+items, and by content items. Uploads newer than the grace period are kept because a
+running refresh uploads before it creates the card.
 Does not modify DB rows (image-only options require image_key by constraint).
 """
 from __future__ import annotations
 
 import argparse
+import json
+import re
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
-import psycopg
+
+try:
+    import psycopg
+except ImportError:  # The backend environment ships psycopg2.
+    import psycopg2 as psycopg
 
 ROOT = Path(__file__).resolve().parents[1]
 BUCKET = "moment-media"
-ACTIVE = frozenset({"live", "ready", "scheduled"})
-PRIORITY = {"live": 0, "ready": 1, "scheduled": 2, "closed": 3, "retired": 4, "draft": 5}
+ACTIVE = frozenset({"live", "ready", "scheduled", "draft", "review", "item", "recent"})
+PRIORITY = {"live": 0, "ready": 1, "scheduled": 2, "draft": 3, "review": 4, "item": 5, "recent": 6, "closed": 7, "retired": 8}
+_MEDIA_REF = re.compile(r"[A-Za-z0-9_./-]+\.(?:jpe?g|png|webp|gif)", re.IGNORECASE)
+
+
+def media_refs(blob: object) -> set[str]:
+    """Every image path mentioned anywhere in a JSON document."""
+    text = blob if isinstance(blob, str) else json.dumps(blob or {})
+    refs = set()
+    for match in _MEDIA_REF.findall(text):
+        key = match.split(f"{BUCKET}/", 1)[-1].lstrip("/")
+        refs.add(key)
+    return refs
+
+
+def _age_ok(stamp: str | None, cutoff: datetime) -> bool:
+    """True when the object is old enough to delete. Unknown ages are kept."""
+    if not stamp:
+        return False
+    try:
+        created = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    return created < cutoff
+
+
+def select_deletions(
+    sizes: dict[str, int],
+    key_status: dict[str, str],
+    created: dict[str, str | None],
+    *,
+    now: datetime,
+    grace_hours: float = 48,
+    prefix: str = "",
+) -> tuple[set[str], list[str]]:
+    cutoff = now - timedelta(hours=grace_hours)
+    keep = {k for k, st in key_status.items() if st in ACTIVE}
+    keep |= {k for k in sizes if not _age_ok(created.get(k), cutoff) or not k.startswith(prefix)}
+    return keep, sorted(p for p in sizes if p not in keep)
 
 
 def load_env() -> dict[str, str]:
@@ -32,7 +80,9 @@ def load_env() -> dict[str, str]:
     return env
 
 
-def list_sizes(client: httpx.Client, base: str, headers: dict[str, str]) -> dict[str, int]:
+def list_sizes(
+    client: httpx.Client, base: str, headers: dict[str, str], created: dict[str, str | None] | None = None
+) -> dict[str, int]:
     sizes: dict[str, int] = {}
 
     def walk(prefix: str = "") -> None:
@@ -56,6 +106,8 @@ def list_sizes(client: httpx.Client, base: str, headers: dict[str, str]) -> dict
                     walk(full + "/")
                 else:
                     sizes[full] = size
+                    if created is not None:
+                        created[full] = it.get("updated_at") or it.get("created_at")
             if len(batch) < 1000:
                 return
             offset += 1000
@@ -64,29 +116,52 @@ def list_sizes(client: httpx.Client, base: str, headers: dict[str, str]) -> dict
     return sizes
 
 
-def best_status_by_key(dsn: str) -> dict[str, str]:
+def _note(key_status: dict[str, str], key: str | None, status: str) -> None:
+    if not key:
+        return
+    key = key.lstrip("/")
+    prev = key_status.get(key)
+    if prev is None or PRIORITY.get(status, 99) < PRIORITY.get(prev, 99):
+        key_status[key] = status
+
+
+def best_status_by_key(dsn: str, retain_days: int = 30) -> dict[str, str]:
     key_status: dict[str, str] = {}
     with psycopg.connect(dsn) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT m.status::text, m.prompt_image_key AS key
+                SELECT CASE WHEN m.status::text IN ('closed', 'retired')
+                             AND COALESCE(m.ends_at, m.updated_at) > now() - make_interval(days => %(d)s)
+                        THEN 'recent' ELSE m.status::text END, m.prompt_image_key AS key
                 FROM moments m
                 WHERE m.prompt_image_key IS NOT NULL
                 UNION ALL
-                SELECT m.status::text, o.image_key AS key
+                SELECT CASE WHEN m.status::text IN ('closed', 'retired')
+                             AND COALESCE(m.ends_at, m.updated_at) > now() - make_interval(days => %(d)s)
+                        THEN 'recent' ELSE m.status::text END, o.image_key AS key
                 FROM moment_options o
                 JOIN moments m ON m.id = o.moment_id
                 WHERE o.image_key IS NOT NULL
-                """
+                """,
+                {"d": retain_days},
             )
             for status, key in cur.fetchall():
-                if not key:
-                    continue
-                key = key.lstrip("/")
-                prev = key_status.get(key)
-                if prev is None or PRIORITY.get(status, 99) < PRIORITY.get(prev, 99):
-                    key_status[key] = status
+                _note(key_status, key, status)
+            cur.execute(
+                """
+                SELECT payload FROM generation_rejections
+                WHERE payload IS NOT NULL
+                  AND (review_status IS NULL OR review_status NOT IN ('rejected', 'approved'))
+                """
+            )
+            for (payload,) in cur.fetchall():
+                for key in media_refs(payload):
+                    _note(key_status, key, "review")
+            cur.execute("SELECT media, attributes FROM content_items")
+            for media, attributes in cur.fetchall():
+                for key in media_refs([media, attributes]):
+                    _note(key_status, key, "item")
     return key_status
 
 
@@ -127,6 +202,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--batch-size", type=int, default=100)
+    parser.add_argument("--grace-hours", type=float, default=48)
+    parser.add_argument("--retain-days", type=int, default=30)
+    parser.add_argument("--prefix", default="", help="Only consider objects under this prefix, for example feed/")
     args = parser.parse_args()
 
     env = load_env()
@@ -139,12 +217,14 @@ def main() -> None:
 
     print("Listing storage…")
     with httpx.Client(timeout=120.0) as client:
-        sizes = list_sizes(client, base, headers)
+        created: dict[str, str | None] = {}
+        sizes = list_sizes(client, base, headers, created)
     print(f"stored={len(sizes)}")
 
-    key_status = best_status_by_key(dsn)
-    keep = {k for k, st in key_status.items() if st in ACTIVE}
-    to_delete = sorted(p for p in sizes if p not in keep)
+    key_status = best_status_by_key(dsn, args.retain_days)
+    keep, to_delete = select_deletions(
+        sizes, key_status, created, now=datetime.now(UTC), grace_hours=args.grace_hours, prefix=args.prefix
+    )
 
     keep_bytes = sum(sizes[p] for p in keep if p in sizes)
     del_bytes = sum(sizes[p] for p in to_delete)

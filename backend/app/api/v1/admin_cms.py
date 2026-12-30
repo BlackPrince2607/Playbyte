@@ -735,6 +735,7 @@ class LibraryEditIn(BaseModel):
     promptHi: str | None = Field(default=None, max_length=1000)
     options: list[OptionIn] | None = Field(default=None, min_length=2, max_length=4)
     sourceReference: str | None = Field(default=None, max_length=1000)
+    promptImageKey: str | None = Field(default=None, max_length=600)
     endsAt: datetime | None = None
     attributes: dict[str, Any] | None = None
     answer: str | None = Field(default=None, max_length=500)
@@ -752,6 +753,7 @@ def _moment_snapshot(moment: Moment, options: list[MomentOption]) -> dict[str, A
         "promptHi": moment.prompt_hi,
         "status": moment.status,
         "sourceReference": moment.source_reference,
+        "promptImageKey": getattr(moment, "prompt_image_key", None),
         "endsAt": ed.iso(moment.ends_at),
         "qualityScore": moment.quality_score,
         "options": [
@@ -868,6 +870,19 @@ async def edit_library_content(
             if body.options is not None
             else [{"label": option.label, "labelHi": option.label_hi, "isCorrect": option.is_correct, "imageKey": option.image_key} for option in sorted(options, key=lambda item: item.sort_order)]
         )
+        from app.modules.content.media import normalize_media_key
+
+        try:
+            if body.options is not None:
+                for index, (given, data) in enumerate(zip(body.options, option_payload)):
+                    if "imageKey" not in given.model_fields_set and index < len(options):
+                        data["imageKey"] = options[index].image_key
+                    else:
+                        data["imageKey"] = normalize_media_key(data.get("imageKey"))
+            if "promptImageKey" in body.model_fields_set:
+                moment.prompt_image_key = normalize_media_key(body.promptImageKey)
+        except ValueError as exc:
+            raise AppError("invalid", str(exc), 422) from exc
         if not option_payload or any(not str(option.get("label") or "").strip() and not option.get("imageKey") for option in option_payload):
             raise AppError("invalid", "Each option needs text or an image.", 422)
         is_quiz = moment.scoring_mode == "correct_option" or bool(set(tags) & {"quiz", "trivia"})
@@ -896,13 +911,23 @@ async def edit_library_content(
         )
 
         previous_details = moment.quality_details if isinstance(moment.quality_details, dict) else {}
+        stored_evidence = stored_retrieved_evidence(previous_details)
+        content_changed = prompt != moment.prompt or [str(o.label or "") for o in options] != [
+            str(o.get("label") or "").strip() for o in option_payload
+        ]
+        if stored_evidence and content_changed:
+            # The stored English gloss describes the old wording only.
+            stored_evidence = [
+                {k: v for k, v in e.items() if k not in {"question", "distractors"}} if isinstance(e, dict) and e.get("grounding") else e
+                for e in stored_evidence
+            ]
         verification = verify_moment(
             prompt,
             option_payload,
             scoring_mode=moment.scoring_mode,
             content_format=moment.content_format,
             tags=list(tags),
-            evidence=stored_retrieved_evidence(previous_details),
+            evidence=stored_evidence,
         )
         if moment.status in {"live", "scheduled", "ready"} and publication_block(verification):
             raise AppError(

@@ -83,6 +83,12 @@ class Evidence:
     supports: str
     retrieved_at: str | None = None
     published_at: str | None = None
+    # English form of a Hindi answer that the excerpt actually contains. Stored so
+    # later transitions can re-check the same evidence.
+    alias: str | None = None
+    grounding: str | None = None
+    question: str | None = None
+    distractors: list[str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {k: v for k, v in asdict(self).items() if v is not None}
@@ -202,31 +208,31 @@ CURATED_EVIDENCE: tuple[dict[str, Any], ...] = (
         "excerpt": "Erling Haaland scored 36 goals in the 2022-23 Premier League season.",
     },
     {
-        "patterns": (r"india.*national animal", r"भारत का राष्ट्रीय पशु"),
+        "patterns": (r"india(?:'s|s)? national animal\s*\??$", r"भारत का राष्ट्रीय पशु (?:क्या|कौन)"),
         "answers": ("tiger", "bengal tiger", "बाघ"),
         "source": "https://en.wikipedia.org/wiki/List_of_national_animals",
         "excerpt": "The Bengal tiger is the national animal of India.",
     },
     {
-        "patterns": (r"india.*national flower", r"भारत का राष्ट्रीय फूल"),
+        "patterns": (r"india(?:'s|s)? national flower\s*\??$", r"भारत का राष्ट्रीय फूल (?:क्या|कौन)"),
         "answers": ("lotus", "कमल"),
         "source": "https://en.wikipedia.org/wiki/National_symbols_of_India",
         "excerpt": "The lotus is the national flower of India.",
     },
     {
-        "patterns": (r"first fifa world cup", r"पहला फीफा विश्व कप"),
+        "patterns": (r"(?:what|which) year was the first fifa world cup", r"when was the first fifa world cup", r"पहला फीफा विश्व कप (?:कब|किस वर्ष|किस साल)"),
         "answers": ("1930",),
         "source": "https://en.wikipedia.org/wiki/1930_FIFA_World_Cup",
         "excerpt": "The 1930 FIFA World Cup was the inaugural edition.",
     },
     {
-        "patterns": (r"2018 (fifa )?world cup", r"2018 विश्व कप"),
+        "patterns": (r"(?:who|which (?:country|team|nation)) won the 2018 (?:fifa )?world cup\s*\??$", r"2018 (?:फीफा )?विश्व कप (?:किसने|किस देश ने) जीता"),
         "answers": ("france", "फ्रांस"),
         "source": "https://en.wikipedia.org/wiki/2018_FIFA_World_Cup",
         "excerpt": "France won the 2018 FIFA World Cup.",
     },
     {
-        "patterns": (r"players are on the field for each team in a standard football", r"how many players.*football match"),
+        "patterns": (r"players are on the field for each team in a standard football", r"how many players (?:does each team have|are (?:there )?(?:on|in) each team|per team|are on the (?:field|pitch) for each team).{0,30}football match"),
         "answers": ("11",),
         "source": "https://en.wikipedia.org/wiki/Laws_of_the_Game_(association_football)",
         "excerpt": "A match is played by two teams of not more than 11 players each.",
@@ -238,7 +244,7 @@ CURATED_EVIDENCE: tuple[dict[str, Any], ...] = (
         "excerpt": "Each bowler may bowl a maximum of four overs in a Twenty20 innings.",
     },
     {
-        "patterns": (r"deepest ocean", r"सबसे गहरा महासागर"),
+        "patterns": (r"(?:which|what) is the (?:world'?s )?deepest ocean(?: (?:in|on) (?:the )?(?:world|earth))?\s*\??$", r"which ocean is the deepest", r"सबसे गहरा महासागर कौन"),
         "answers": ("pacific", "pacific ocean", "पैसिफिक महासागर", "प्रशांत महासागर"),
         "source": "https://en.wikipedia.org/wiki/Pacific_Ocean",
         "excerpt": "The Pacific Ocean contains the deepest point in the ocean, the Mariana Trench.",
@@ -286,13 +292,13 @@ CURATED_EVIDENCE: tuple[dict[str, Any], ...] = (
         "excerpt": "Tum Hi Ho is from the film Aashiqui 2.",
     },
     {
-        "patterns": (r"mother of the pandavas",),
+        "patterns": (r"who (?:is|was) the mother of the pandavas\s*\??$",),
         "answers": ("kunti",),
         "source": "https://en.wikipedia.org/wiki/Kunti",
         "excerpt": "Kunti is the mother of the Pandavas Yudhishthira, Bhima and Arjuna.",
     },
     {
-        "patterns": (r"'maknae'.*मतलब", r"maknae"),
+        "patterns": (r"'maknae'.*मतलब", r"what does ['\"]?maknae['\"]? mean", r"meaning of ['\"]?maknae"),
         "answers": ("सबसे छोटा सदस्य", "youngest member"),
         "source": "https://en.wikipedia.org/wiki/Maknae",
         "excerpt": "Maknae refers to the youngest member of a group.",
@@ -682,7 +688,17 @@ def deterministic_math(prompt: str, options: list[Any]) -> VerificationResult | 
         return None
     answer = _number(marked[0])
     text = prompt or ""
-    expected: float | None = None
+    from app.modules.content.math_templates import solve
+
+    expected: float | None = solve(text)
+    if expected is not None:
+        proof = [Evidence("deterministic:word-problem", f"Computed result: {expected:g}", f"{expected:g}")]
+        values = [_number(_label(option)) for option in options]
+        if answer is None or abs(answer - expected) > 1e-6:
+            return _result(REJECTED, "deterministic-arithmetic", "math", "incorrect-answer", proof)
+        if len(values) != len(set(values)):
+            return _result(REJECTED, "deterministic-arithmetic", "math", "duplicate-options", proof)
+        return _result(VERIFIED, "deterministic-arithmetic", "math", "", proof)
     match = re.search(r"(?i)subtract\s+₹?\s*(\d+(?:\.\d+)?)\s+from\s+₹?\s*(\d+(?:\.\d+)?)", text)
     if match:
         expected = float(match.group(2)) - float(match.group(1))
@@ -855,6 +871,22 @@ def structural_issue(prompt: str, options: list[Any]) -> str | None:
 
 
 def _fetch(url: str, timeout: float = 8.0) -> str | None:
+    from app.modules.content import sources
+
+    if sources.parse_wiki_url(url):
+        text = sources.wiki_text_for_url(url, timeout=timeout)
+        if text:
+            return text
+    cached = sources.cache_get("html:" + url)
+    if cached is not None:
+        return cached
+    text = _fetch_html(url, timeout)
+    if text:
+        sources.cache_put("html:" + url, text)
+    return text
+
+
+def _fetch_html(url: str, timeout: float = 8.0) -> str | None:
     request = urllib.request.Request(url, headers={"User-Agent": "MAJA-content-verification/1.0"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - host allowlist checked by caller
@@ -865,6 +897,20 @@ def _fetch(url: str, timeout: float = 8.0) -> str | None:
     text = re.sub(r"(?is)<(script|style).*?>.*?</\1>", " ", text)
     text = re.sub(r"(?s)<[^>]+>", " ", text)
     return " ".join(html.unescape(text).split())
+
+
+def _in_legacy_html(url: str, excerpt: str, fetch: Callable[[str], str | None]) -> bool:
+    """Excerpts captured from rendered Wikipedia HTML before plain-text retrieval."""
+    from app.modules.content import sources
+
+    if fetch is not _fetch or not sources.parse_wiki_url(url):
+        return False
+    text = sources.cache_get("html:" + url)
+    if text is None:
+        text = _fetch_html(url)
+        if text:
+            sources.cache_put("html:" + url, text)
+    return bool(text) and _norm(excerpt) in _norm(text)
 
 
 def _accepted_needles(answer: str, accepted_answers: list[str] | None) -> list[str]:
@@ -895,11 +941,12 @@ def repair_evidence_excerpts(
             continue
         url = str(entry.get("source") or entry.get("url") or "").strip()
         excerpt = " ".join(str(entry.get("excerpt") or "").split())
-        if not url or not host_is_reliable(url):
+        if not url or not host_is_reliable(url) or entry.get("grounding") == "strict":
+            # Strict excerpts were copied from the source and are never rewritten.
             repaired.append(entry)
             continue
         page = fetch(url)
-        if page is None or (excerpt and _norm(excerpt) in _norm(page)):
+        if page is None or (excerpt and (_norm(excerpt) in _norm(page) or _in_legacy_html(url, excerpt, fetch))):
             repaired.append(entry)
             continue
         replacement = None
@@ -915,6 +962,84 @@ def repair_evidence_excerpts(
         else:
             repaired.append(entry)
     return repaired
+
+
+def _strict_evidence(
+    entry: dict[str, Any],
+    url: str,
+    excerpt: str,
+    page: str,
+    answer: str,
+    accepted_answers: list[str] | None,
+    fetch: Callable[[str], str | None],
+) -> tuple[Evidence | None, str | None]:
+    from app.modules.content import grounding
+
+    if _norm(excerpt) not in _norm(page) and not _in_legacy_html(url, excerpt, fetch):
+        return None, "fabricated-evidence"
+    if str(entry.get("stance") or "supports").lower() != "supports":
+        return None, "invalid-evidence"
+    alias: str | None = None
+    checked = answer
+    if re.search(r"[\u0900-\u0963]", answer) and not re.search(r"[\u0900-\u0963]", excerpt):
+        candidates = [str(entry.get("alias") or ""), *(accepted_answers or [])]
+        if entry.get("supports") and _norm(entry.get("supports")) != _norm(answer):
+            candidates = list(accepted_answers or [])
+        alias = next((value.strip() for value in candidates if value and value.strip()), None)
+        if alias is None:
+            return None, "missing-answer-alias"
+        if not grounding.alias_confirmed(answer, alias):
+            return None, "implausible-answer-alias"
+        checked = alias
+    question = str(entry.get("question") or "").strip()
+    if not question:
+        return None, "missing-evidence-question"
+    distractors = [str(value) for value in entry.get("distractors") or [] if str(value).strip()]
+    issue = grounding.strict_evidence_issue(
+        question=question, answer=checked, excerpt=excerpt, source=url, distractors=distractors
+    )
+    if issue:
+        return None, issue
+    return (
+        Evidence(
+            url,
+            excerpt,
+            answer,
+            retrieved_at=_now(),
+            published_at=entry.get("publishedAt") or entry.get("published_at"),
+            alias=alias,
+            grounding=grounding.GROUNDING_MODE,
+            question=question,
+            distractors=distractors or None,
+        ),
+        None,
+    )
+
+
+def _bind_strict_evidence(evidence: list[Any] | None, prompt: str, options: list[Any]) -> list[Any] | None:
+    """Use the card's own question and distractors for strict checks whenever they share its script."""
+    if not isinstance(evidence, list):
+        return evidence
+    bound: list[Any] = []
+    for entry in evidence:
+        if isinstance(entry, dict) and entry.get("grounding") == "strict":
+            entry = dict(entry)
+            excerpt = str(entry.get("excerpt") or "")
+            hindi_prompt = bool(re.search(r"[\u0900-\u0963]", prompt or ""))
+            hindi_excerpt = bool(re.search(r"[\u0900-\u0963]", excerpt))
+            if hindi_prompt == hindi_excerpt:
+                entry["question"] = prompt
+                entry["distractors"] = [_label(option) for option in options if not _correct(option)]
+        bound.append(entry)
+    return bound
+
+
+def _stored_aliases(evidence: list[Any] | None, answer: str) -> list[str]:
+    return [
+        str(entry["alias"])
+        for entry in evidence or []
+        if isinstance(entry, dict) and entry.get("alias") and _norm(entry.get("supports")) == _norm(answer)
+    ]
 
 
 def check_submitted_evidence(
@@ -951,7 +1076,14 @@ def check_submitted_evidence(
         if page is None:
             problems.append("source-unavailable")
             continue
-        if _norm(excerpt) not in _norm(page):
+        if entry.get("grounding") == "strict":
+            item, problem = _strict_evidence(entry, url, excerpt, page, answer, accepted_answers, fetch)
+            if item is not None:
+                supported.append(item)
+            else:
+                problems.append(problem or "insufficient-evidence")
+            continue
+        if _norm(excerpt) not in _norm(page) and not _in_legacy_html(url, excerpt, fetch):
             problems.append("fabricated-evidence")
             continue
         item = Evidence(url, excerpt, answer, retrieved_at=_now(), published_at=entry.get("publishedAt"))
@@ -964,6 +1096,11 @@ def check_submitted_evidence(
             continue
         needles = _accepted_needles(answer, accepted_answers)
         if needles and any(needle in _norm(excerpt) for needle in needles):
+            if _norm(answer) not in _norm(excerpt):
+                item.alias = next(
+                    (value for value in accepted_answers or [] if _norm(value) and _norm(value) in _norm(excerpt)),
+                    None,
+                )
             supported.append(item)
         else:
             problems.append("evidence-does-not-support-answer")
@@ -1033,19 +1170,30 @@ def verify_moment(
     if sum(1 for option in options if _correct(option)) != 1:
         return _result(REJECTED, "deterministic-structure", "trivia", "invalid-quiz-answer")
 
-    math = deterministic_math(prompt, options)
-    if math:
-        return math
-    curated = curated_match(prompt, options)
-    if curated:
-        return curated
+    strict = isinstance(evidence, list) and any(
+        isinstance(entry, dict) and entry.get("grounding") == "strict" for entry in evidence
+    )
+    if strict:
+        # Source-grounded cards stand or fall on their own retrieved evidence.
+        # A curated contradiction still blocks them.
+        curated = curated_match(prompt, options)
+        if curated and curated.status == REJECTED:
+            return curated
+        evidence = [entry for entry in _bind_strict_evidence(evidence, prompt, options) or [] if isinstance(entry, dict) and entry.get("grounding") == "strict"]
+    else:
+        math = deterministic_math(prompt, options)
+        if math:
+            return math
+        curated = curated_match(prompt, options)
+        if curated:
+            return curated
 
     marked = marked_answers(options)[0]
     submitted = check_submitted_evidence(
         evidence,
         marked,
         fetch=fetch,
-        accepted_answers=answer_aliases(options),
+        accepted_answers=[*answer_aliases(options), *(_stored_aliases(evidence, marked) if isinstance(evidence, list) else [])],
     )
     if submitted:
         if submitted.status == VERIFIED and explanation is not None and explanation.strip() and _norm(marked) not in _norm(explanation) and len(explanation.strip()) >= 8:
@@ -1391,6 +1539,13 @@ def stored_retrieved_evidence(details: Any) -> list[Any] | None:
     return evidence if isinstance(evidence, list) and evidence else None
 
 
+def _offline_strict(stored: dict[str, Any]) -> list[Any] | None:
+    evidence = stored.get("evidence")
+    if isinstance(evidence, list) and any(isinstance(e, dict) and e.get("grounding") == "strict" for e in evidence):
+        return evidence
+    return None
+
+
 def moment_deliverable(
     prompt: str,
     options: list[Any],
@@ -1417,6 +1572,7 @@ def moment_deliverable(
         scoring_mode=scoring_mode,
         content_format=content_format,
         tags=tags,
+        evidence=_offline_strict(stored),
         fetch=lambda url: None,
     )
     if decision.status == REJECTED:
@@ -1431,6 +1587,13 @@ def moment_deliverable(
         and stored.get("ruleVersion") == RULE_VERSION
         and stored.get("evidence")
     ):
+        strict = _offline_strict(stored)
+        if strict:
+            # Stored evidence must still name the answer that is marked now.
+            marked = marked_answers(list(options or []))
+            return len(marked) == 1 and any(
+                isinstance(e, dict) and e.get("excerpt") and _norm(e.get("supports")) == _norm(marked[0]) for e in strict
+            )
         return True
     return False
 

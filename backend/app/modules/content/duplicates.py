@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from app.modules.content.lifecycle import concept_id, normalize_text, normalized_hash
 
@@ -12,11 +13,21 @@ _TOKEN_RE = re.compile(r"[0-9]+|[\u0966-\u096f]+|[a-z\u0900-\u097f]{3,}")
 
 
 def tokens(text: str) -> set[str]:
-    return set(_TOKEN_RE.findall(normalize_text(text)))
+    return set(cached_tokens(text))
+
+
+@lru_cache(maxsize=65536)
+def cached_tokens(text: str) -> frozenset[str]:
+    return frozenset(_TOKEN_RE.findall(normalize_text(text)))
+
+
+@lru_cache(maxsize=65536)
+def cached_hash(text: str) -> str:
+    return normalized_hash(text)
 
 
 def token_similarity(a: str, b: str) -> float:
-    left, right = tokens(a), tokens(b)
+    left, right = cached_tokens(a), cached_tokens(b)
     if not left or not right:
         return 0.0
     return len(left & right) / len(left | right)
@@ -50,9 +61,9 @@ def duplicate_reason(
     near = float(duplicates["nearSimilarity"] if similarity_threshold is None else similarity_threshold)
     topic = float(duplicates["topicSimilarity"] if topic_threshold is None else topic_threshold)
     game = float(duplicates["gameNearSimilarity"] if game_threshold is None else game_threshold)
-    digest = normalized_hash(prompt)
+    digest = cached_hash(prompt)
     for row in history:
-        if normalized_hash(row.prompt) == digest and row.language == language:
+        if row.language == language and cached_hash(row.prompt) == digest:
             return "exact-duplicate"
         if row.language == language and token_similarity(prompt, row.prompt) >= near:
             return "near-duplicate"
@@ -67,11 +78,20 @@ def duplicate_reason(
         ):
             return "topic-duplicate"
     for game_prompt in game_prompts or []:
-        if normalized_hash(game_prompt) == digest:
+        if cached_hash(game_prompt) == digest:
             return "game-duplicate"
         if token_similarity(prompt, game_prompt) >= game:
             return "game-near-duplicate"
     return None
+
+
+_GAMBLING = re.compile(r"(?i)\b(odds|payouts?|bets?|betting|bettors?|stakes?|staking|wagers?|wagering)\b")
+
+
+def gambling_word(text: str) -> str | None:
+    """Whole-word gambling check, so 'between', 'better' and 'mistake' pass."""
+    match = _GAMBLING.search(text or "")
+    return match.group(1).lower() if match else None
 
 
 def shared_concept(concept_key: str | None, prompt: str, answer: str | None = None) -> str:

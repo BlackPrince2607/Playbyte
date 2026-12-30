@@ -1,0 +1,262 @@
+"""Image metadata, matching, processing, serialization and cleanup regressions."""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from PIL import Image
+
+from app.api.v1.admin import MomentCreateIn
+from app.modules.content import media
+from app.modules.content.feed_health import summarize_cards, summarize_runs
+from app.modules.content.grounded_plan import encode_notes
+from app.modules.feed.service import media_url, serialize_moment
+from scripts.content_gen import feed_images as fi
+from scripts.content_gen import grounded as g
+from scripts.content_gen import grounded_run as gr
+
+KEY = "feed/cricket/Q1-abc.jpg"
+META = {"key": KEY, "subject": "Gautam Gambhir", "subjectId": "Q1", "alt": "Gautam Gambhir", "credit": "A. P.",
+        "license": "CC BY-SA 4.0", "sourceUrl": "https://commons.wikimedia.org/wiki/File:G.jpg", "width": 960,
+        "height": 400, "sha256": "f" * 64, "focusY": 0.5}
+
+
+def picture(size=(600, 800), extent=(-2, -1.5, 1, 1.5)):
+    out = io.BytesIO()
+    Image.effect_mandelbrot(size, extent, 40).convert("RGB").save(out, "JPEG")
+    return out.getvalue()
+
+
+def info(**over):
+    return {"file": "G.jpg", "url": "https://upload.wikimedia.org/a/G.jpg", "page": "https://commons.wikimedia.org/wiki/File:G.jpg",
+            "width": 600, "height": 800, "mime": "image/jpeg", "license": "CC BY 4.0", "credit": "A. P.", **over}
+
+
+def page(title="Gautam Gambhir", qid="Q1", description="Indian cricketer (born 1981)"):
+    return {"title": title, "requested": title, "wikidata": qid, "description": description, "file": "G.jpg", "hindi": ""}
+
+
+def subject(title="Gautam Gambhir", qid="Q1", pictured=None, description="Indian cricketer (born 1981)"):
+    p = page(title, qid, description)
+    return g.Subject("S1", title, "https://en.wikipedia.org/wiki/X", description, p, pictured or p, info(), [], "")
+
+
+def card(prompt, labels=("A", "B", "C", "D"), subj=None, kind="quiz", **kw):
+    return g.Card(kind=kind, prompt=prompt, labels=list(labels), prompt_en=prompt, labels_en=list(labels),
+                  correct=0 if kind == "quiz" else -1, subject=subj or subject(), content_format=kind, **kw)
+
+
+def body(**over):
+    return MomentCreateIn(**{"type": "pulse", "categoryId": str(uuid4()), "prompt": "Which one?", "contentFormat": "poll",
+                             "options": [{"label": "A"}, {"label": "B"}], **over})
+
+
+def moment(details, key=KEY, option_key=None):
+    return SimpleNamespace(
+        id=uuid4(), type="pulse", prompt="Pick one", prompt_hi=None, content_lang="en", prompt_image_key=key,
+        scoring_mode="none", category=SimpleNamespace(slug="cricket", name="Cricket"), status="live",
+        starts_at=datetime.now(UTC), ends_at=None, quality_details=details, content_format="poll",
+        options=[SimpleNamespace(id=uuid4(), label="A", label_hi=None, sort_order=0, image_key=option_key, is_correct=False),
+                 SimpleNamespace(id=uuid4(), label="B", label_hi=None, sort_order=1, image_key=None, is_correct=False)])
+
+
+# ------------------------------------------------------------------ metadata
+
+
+def test_metadata_is_validated():
+    clean = media.clean_image_meta(META, KEY)
+    assert clean["aspectRatio"] == 2.4 and clean["fit"] == "cover"
+    for bad in ({"license": "CC BY-NC 4.0"}, {"license": "Fair use"}, {"credit": ""}, {"width": 10},
+                {"key": "other.jpg"}, {"subject": ""}):
+        assert media.clean_image_meta({**META, **bad}, KEY) is None
+
+
+def test_media_keys():
+    assert media.normalize_media_key(f"https://x.supabase.co/storage/v1/object/public/moment-media/{KEY}") == KEY
+    for bad in ("../x.jpg", "https://evil.test/x.jpg", "a b.jpg"):
+        with pytest.raises(ValueError):
+            media.normalize_media_key(bad)
+    assert media_url("../x.jpg") is None
+    assert body(prompt_image_key=KEY).promptImageKey == KEY
+
+
+def test_requirements():
+    assert media.image_requirement("cricket", "poll") == "optional"
+    assert media.image_requirement("boys-girls", "poll") == "none"
+    assert media.image_requirement("cricket", "quiz", "image_guess") == "required"
+
+
+def test_media_record_states():
+    record, problems = media.build_media_record(body(promptImageKey=KEY, imageMeta={"prompt": META}), "cricket")
+    assert record["status"] == "attached" and not problems
+    record, problems = media.build_media_record(
+        body(promptImageKey=KEY, imageMeta={"prompt": {**META, "license": "Fair use"}}), "cricket")
+    assert record["status"] == "fallback" and problems == ["invalid-prompt-image-metadata"]
+    assert media.build_media_record(body(imageMeta={}), "boys-girls")[0]["status"] == "not-eligible"
+    assert media.build_media_record(body(), "cricket") == (None, [])
+
+
+def test_serialization_preserves_metadata():
+    record, _ = media.build_media_record(body(
+        promptImageKey=KEY, imageMeta={"prompt": META, "options": {"0": META}},
+        options=[{"label": "A", "imageKey": KEY, "sortOrder": 0}, {"label": "B", "sortOrder": 1}]), "cricket")
+    out = serialize_moment(moment({"media": record}, option_key=KEY), None, None)
+    assert out["promptImageUrl"].endswith("Q1-abc.jpg")
+    assert out["promptImage"]["credit"] == "A. P." and out["promptImage"]["aspectRatio"] == 2.4
+    assert "sha256" not in out["promptImage"] and "key" not in out["promptImage"]
+    assert out["imageStatus"] == "attached" and out["imageRequired"] is False
+    assert out["options"][0]["image"]["subject"] == "Gautam Gambhir" and "image" not in out["options"][1]
+
+
+def test_stale_metadata_and_fallback_serialization():
+    record, _ = media.build_media_record(body(promptImageKey=KEY, imageMeta={"prompt": META}), "cricket")
+    assert serialize_moment(moment({"media": record}, key="other.jpg"), None, None)["promptImage"] is None
+    record, _ = media.build_media_record(body(imageMeta={"reason": "x"}), "cricket")
+    out = serialize_moment(moment({"media": record}, key=None), None, None)
+    assert out["imageStatus"] == "fallback" and out["promptImageUrl"] is None
+    assert "imageStatus" not in serialize_moment(moment(None), None, None)
+
+
+def test_numeric_hindi_labels_survive():
+    m = moment(None)
+    m.content_lang, m.prompt, m.options[0].label = "hi", "कौन-सा साल?", "2011"
+    assert serialize_moment(m, None, None, lang="hi")["options"][0]["label"] == "2011"
+
+
+# ------------------------------------------------------------------ matching
+
+
+def test_matching_requires_the_subject():
+    assert g.image_plan(card("Which team did Gautam Gambhir join?"))[0][0][0] == "prompt"
+    assert g.image_plan(card("Which team did Virat Kohli join?")) == ([], "subject-not-in-question")
+    assert not fi.names_subject("Who is Salman Khan?", "Shah Rukh Khan", "person")
+    assert not fi.names_subject("Paneer tikka or dal?", "Shahi paneer")
+
+
+def test_image_never_reveals_answer():
+    subj = subject("Shahi paneer", description="Indian dish")
+    assert g.image_plan(card("What is served with Shahi paneer?", ("Paneer", "Rice", "Dal", "Roti"), subj))[1] == "image-would-reveal-answer"
+    assert g.image_plan(card("Who opened with Gautam Gambhir?", ("X", "Gautam Gambhir", "C", "D")))[1] == "image-matches-an-option"
+
+
+def test_related_image_rules():
+    subj = subject("Barfi!", "Q9", pictured=page("Ranbir Kapoor", "Q5", "Indian actor (born 1982)"), description="2012 film")
+    assert g.image_plan(card("In which town was Barfi! filmed?", subj=subj))[0]
+    assert g.image_plan(card("Who played Shruti in Barfi!?", subj=subj))[1] == "image-could-mislead"
+    assert g.image_plan(card("Who directed Barfi!?", subj=subj))[0]
+    crew = subject("Devdas", "Q8", pictured=page("Sanjay Leela Bhansali", "Q7", "Indian film director (born 1963)"), description="2002 film")
+    assert g.image_plan(card("Who directed Devdas?", subj=crew))[1] == "image-could-mislead"
+
+
+def test_versus_uses_option_tiles():
+    a, b = subject(), subject("Virender Sehwag", "Q2")
+    plan, _ = g.image_plan(card("Who opens better?", ("Gautam Gambhir", "Virender Sehwag"), a, "this_or_that", versus=[a, b]))
+    assert [slot for slot, _ in plan] == ["0", "1"]
+
+
+# ------------------------------------------------------------------ processing
+
+
+@pytest.mark.parametrize(("over", "reason"), [
+    ({"license": "CC BY-ND 2.0"}, "license-not-allowed"), ({"nonFree": True}, "license-not-allowed"),
+    ({"credit": ""}, "missing-attribution"), ({"restrictions": "trademarked"}, "restricted-use"),
+    ({"mime": "image/svg+xml"}, "unsupported-format"), ({"width": 100}, "image-too-small"),
+    ({"url": "https://evil.test/a.jpg"}, "invalid-url"), ({"file": "Team logo.png"}, "unsuitable-image"),
+])
+def test_unsuitable_sources(over, reason):
+    assert fi.image_issue(info(**over)) == reason
+
+
+def test_credits_are_readable():
+    assert fi.clean_credit("Unknown author Unknown author") == "Unknown author"
+    assert fi.clean_credit("https://www.bollywoodhungama.com/") == "bollywoodhungama.com"
+    assert fi.clean_credit("File:A and B.jpg : Shrinivask") == "Shrinivask"
+    assert fi.clean_credit("") == "Wikimedia Commons"
+
+
+def test_broken_images_detected():
+    with pytest.raises(ValueError, match="not-an-image"):
+        fi.open_image(b"<html>")
+    with pytest.raises(ValueError, match="corrupt-image"):
+        fi.open_image(picture()[:400])
+    blank = io.BytesIO()
+    Image.new("RGB", (300, 300), "white").save(blank, "PNG")
+    with pytest.raises(ValueError, match="blank-image"):
+        fi.open_image(blank.getvalue())
+    assert not gr.image_available("file:///etc/passwd")
+
+
+def test_framing_keeps_exact_size():
+    for size in ((400, 700), (900, 500), (500, 500)):
+        for frame in (fi.HERO, fi.COMPACT, fi.TILE):
+            assert fi.frame_image(Image.new("RGB", size), frame, "person")[0].size == frame
+    assert Image.open(io.BytesIO(fi.design_puzzle_image(["3", "30"]))).size == fi.COMPACT
+
+
+def test_registry_prevents_reuse(monkeypatch):
+    data = picture()
+    monkeypatch.setattr(fi, "download", lambda *_a, **_k: data)
+    reg = fi.ImageRegistry(limit=10)
+    args = {"category": "cricket", "size": fi.COMPACT, "alt": "x"}
+    made = reg.prepare(page(), info(), language="en", **args)
+    assert media.clean_image_meta(made.meta, made.key) and media.sniff_image_type(made.data) == "image/jpeg"
+    with pytest.raises(ValueError, match="subject-image-already-used"):
+        reg.prepare(page(), info(), language="en", **args)
+    reg.prepare(page(), info(), language="hi", **args)
+    with pytest.raises(ValueError, match="duplicate-image"):
+        reg.prepare(page("Someone Else", "Q2"), info(), language="en", **args)
+    with pytest.raises(ValueError, match="image-limit"):
+        fi.ImageRegistry(limit=0).prepare(page(), info(), language="en", **args)
+
+
+def test_download_failure_becomes_fallback(monkeypatch):
+    def boom(*_a, **_k):
+        raise ValueError("http-404")
+
+    monkeypatch.setattr(fi, "download", boom)
+    item = gr.illustrate(card("Which team did Gautam Gambhir join?"), category="cricket", language="en",
+                         registry=fi.ImageRegistry(), enabled=True, store=lambda _i: None)
+    assert item.failed and not item.images
+    sent = gr.moment_body(item, job={"category": "cricket", "language": "en"}, category_id="c", now=datetime.now(UTC), lifetime_days=7)
+    assert sent["imageMeta"] == {"eligible": True, "reason": "http-404"}
+
+
+# ------------------------------------------------------------------ health and lifecycle
+
+
+def test_health_summary():
+    now = datetime.now(UTC)
+    base = {"category": "cricket", "language": "en", "scoringMode": "correct_option", "startsAt": now - timedelta(hours=2),
+            "prompt": "Who won the final in Mumbai?", "details": {"verification": {"status": "verified", "evidence": [{"source": "https://en.wikipedia.org/wiki/X", "excerpt": "X won."}]}}}
+    out = summarize_cards([{**base, "imageKeys": [KEY]}, {**base, "seen": True},
+                           {"category": "boys-girls", "language": "hi", "prompt": "कुछ और"}], now=now, broken={KEY})
+    assert out["byKind"] == {"quiz": 2, "poll": 1} and out["unseen"] == 2 and out["evidenceBackedRate"] == 1
+    assert out["duplicateRate"] == pytest.approx(0.3333) and out["images"]["coverage"] == 0.5
+    assert out["images"]["brokenRate"] == 1 and out["images"]["byCategory"]["cricket"]["covered"] == 1
+    for weak in ([{}], [{"source": "deterministic:invented", "excerpt": "one answer"}]):
+        card = {**base, "details": {"verification": {"status": "verified", "evidence": weak, "verifiedAt": now.isoformat()}}}
+        assert summarize_cards([card], now=now)["evidenceBacked"] == 0
+    run = SimpleNamespace(category="cricket", status="published", candidates=4, published=2, model_calls=2,
+                          estimated_cost_usd=0.002, notes=encode_notes("x", {"tokens": 10, "counts": {"held": 1}, "images": {"failed": 1}}))
+    runs = summarize_runs([run])
+    assert runs["publicationYield"] == 0.5 and runs["costPerPublishedCard"] == 0.001 and runs["imageProcessing"] == {"failed": 1}
+
+
+def test_cleanup_keeps_referenced_and_recent():
+    path = Path(__file__).resolve().parents[2] / "scripts" / "cleanup_unused_moment_media.py"
+    spec = importlib.util.spec_from_file_location("cleanup_media", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = datetime(2026, 12, 30, tzinfo=UTC)
+    old = "2026-01-01T00:00:00Z"
+    created = {"feed/live.jpg": old, "feed/old.jpg": old, "feed/new.jpg": now.isoformat(), "feed/unknown.jpg": None, "x/y.jpg": old}
+    _, gone = module.select_deletions(dict.fromkeys(created, 1), {"feed/live.jpg": "live", "feed/old.jpg": "retired"},
+                                      created, now=now, prefix="feed/")
+    assert gone == ["feed/old.jpg"]
+    assert module.media_refs({"u": "https://h/storage/v1/object/public/moment-media/feed/a.jpg"}) == {"feed/a.jpg"}

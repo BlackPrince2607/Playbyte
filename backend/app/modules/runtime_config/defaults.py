@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from app.modules.content.budget import DEFAULT_BUDGET
 from app.modules.content.demand import (
     CATEGORIES,
     LANGUAGES,
@@ -58,6 +59,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "promptSuffix": "",
         "promptOverrides": {},
     },
+    "generationBudget": dict(DEFAULT_BUDGET),
     "publishing": {
         "requireFourTriviaOptions": True,
         "quizOnlyCategories": ["word-puzzles", "math-puzzles", "maths"],

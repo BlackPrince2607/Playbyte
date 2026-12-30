@@ -445,6 +445,19 @@ def prepare_generated_item(pack_id: str, locale: str, raw: dict[str, Any]) -> di
     return item
 
 
+def limit_jobs(jobs: list[dict[str, Any]], runs: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """Keep the most urgent jobs, serving the longest-waiting packs first."""
+    latest: dict[tuple[str, str], float] = {}
+    for run in runs:
+        started = _aware(run.get("started_at"))
+        key = (str(run.get("category") or ""), str(run.get("language") or ""))
+        if started:
+            latest[key] = max(latest.get(key, 0.0), started.timestamp())
+    ordered = sorted(jobs, key=lambda job: (job.get("reason") != "below-minimum",
+                                            latest.get((f"{RUN_PREFIX}{job['packId']}", job["locale"]), 0.0)))
+    return ordered[: max(0, limit)]
+
+
 async def claim_game_replenishment(session: AsyncSession, report: dict[str, Any]) -> dict[str, Any]:
     from app.modules.runtime_config.store import current_config, refresh_runtime_config
 
@@ -471,6 +484,11 @@ async def claim_game_replenishment(session: AsyncSession, report: dict[str, Any]
         for row in rows
     ]
     planned = select_replenishment_jobs(report, runs)
+    from app.modules.content.budget import DEFAULT_BUDGET, PIPELINE
+
+    budget = {**DEFAULT_BUDGET, **(cfg.get("generationBudget") or {})}
+    if budget.get("pipeline") == PIPELINE:
+        planned = limit_jobs(planned, runs, int(budget["gameJobsPerRun"]))
     jobs = []
     for job in planned:
         run = GenerationRun(
@@ -498,4 +516,4 @@ async def claim_game_replenishment(session: AsyncSession, report: dict[str, Any]
     )
     session.add(check)
     await session.flush()
-    return {"jobs": jobs, "checkedAt": check.notes, "arcadeSkipped": list(ARCADE_GAMES)}
+    return {"jobs": jobs, "checkedAt": check.notes, "arcadeSkipped": list(ARCADE_GAMES), "budget": budget}

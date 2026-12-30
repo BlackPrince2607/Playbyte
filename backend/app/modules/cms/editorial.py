@@ -497,6 +497,7 @@ def serialize_moment(
         "promptHi": row.get("prompt_hi"),
         "promptImageUrl": media_url(row.get("prompt_image_key")),
         "promptImageKey": row.get("prompt_image_key"),
+        "media": details.get("media") if isinstance(details.get("media"), dict) else None,
         "promptVideoUrl": row.get("prompt_video_url"),
         "scoringMode": row.get("scoring_mode"),
         "tags": tags,
@@ -573,6 +574,14 @@ def serialize_review(row: dict[str, Any], topics: dict[str, dict[str, Any]] | No
     topic = None
     if topics and payload.get("topicId"):
         topic = topics.get(str(payload.get("topicId")))
+    from app.modules.feed.service import media_url
+
+    def _review_url(key: Any) -> str | None:
+        try:
+            return media_url(key) if isinstance(key, str) and key else None
+        except RuntimeError:
+            return None
+
     options = payload.get("options") or []
     normalized_options = []
     for index, option in enumerate(options):
@@ -584,6 +593,7 @@ def serialize_review(row: dict[str, Any], topics: dict[str, dict[str, Any]] | No
                     "label": option.get("label") or option.get("text"),
                     "labelHi": option.get("labelHi"),
                     "imageKey": option.get("imageKey"),
+                    **({"imageUrl": _review_url(option["imageKey"])} if option.get("imageKey") else {}),
                     "isCorrect": bool(option.get("isCorrect")),
                     "sortOrder": option.get("sortOrder", index),
                 }
@@ -612,6 +622,7 @@ def serialize_review(row: dict[str, Any], topics: dict[str, dict[str, Any]] | No
         "tags": payload.get("tags") or [],
         "scoringMode": payload.get("scoringMode"),
         "promptImageKey": payload.get("promptImageKey"),
+        "promptImageUrl": _review_url(payload.get("promptImageKey")),
         "promptVideoUrl": payload.get("promptVideoUrl"),
         "topicId": payload.get("topicId"),
         "topicKey": payload.get("topicKey"),

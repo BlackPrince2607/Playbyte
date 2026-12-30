@@ -30,6 +30,7 @@ import {
   number,
   Option,
   percent,
+  type CardMedia,
 } from "@/lib/cms";
 
 type Detail = {
@@ -46,6 +47,7 @@ type Detail = {
   tags: string[];
   scoringMode?: string;
   promptImageUrl?: string | null;
+  media?: CardMedia | null;
   promptVideoUrl?: string | null;
   topicName?: string | null;
   topicStatus?: string | null;
@@ -438,6 +440,7 @@ export default function LibraryDetailPage() {
                   language={data.language}
                   format={data.format}
                   imageUrl={data.promptImageUrl}
+                  media={data.media}
                   videoUrl={data.promptVideoUrl}
                   isQuiz={data.scoringMode === "correct_option"}
                   attributes={data.attributes}

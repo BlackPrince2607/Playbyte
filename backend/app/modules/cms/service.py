@@ -96,7 +96,9 @@ async def create_moment(
             tags = [*tags, "poll"]
 
     lowered = " ".join((o.get("label") or "") for o in normalized).lower() + " " + prompt.lower()
-    if any(w in lowered for w in ("odds", "payout", "bet", "stake", "wager")):
+    from app.modules.content.duplicates import gambling_word
+
+    if gambling_word(lowered):
         raise AppError("invalid", "Prediction copy cannot use gambling language.", 422)
 
     hi = (prompt_hi or "").strip() or None

@@ -19,6 +19,16 @@ on:
         required: false
         default: false
         type: boolean
+      max_calls:
+        description: Optional lower cap on total model calls for this run.
+        required: false
+        default: ""
+        type: string
+      skip_retire:
+        description: Leave every existing card untouched.
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: refresh-feed-content
@@ -46,6 +56,9 @@ jobs:
           OPENAI_MODEL: gpt-4o-mini
           REFRESH_POOLS: ${{ inputs.pools }}
           REFRESH_IGNORE_COOLDOWN: ${{ inputs.ignore_cooldown }}
+          REFRESH_MAX_CALLS: ${{ inputs.max_calls }}
+          REFRESH_SKIP_RETIRE: ${{ inputs.skip_retire }}
+          REFRESH_WORKFLOW_CRON: "0 */4 * * *"
         run: |
           if [ -z "$MAJA_API_URL" ] || [ -z "$MAJA_ADMIN_KEY" ] || [ -z "$OPENAI_API_KEY" ]; then
             echo "Missing MAJA_API_URL, MAJA_ADMIN_KEY, or OPENAI_API_KEY secrets."
@@ -58,6 +71,12 @@ jobs:
           if [ "$REFRESH_IGNORE_COOLDOWN" = "true" ]; then
             extra+=(--ignore-cooldown)
           fi
+          if [ -n "$REFRESH_MAX_CALLS" ]; then
+            extra+=(--max-calls "$REFRESH_MAX_CALLS")
+          fi
+          if [ "$REFRESH_SKIP_RETIRE" = "true" ]; then
+            extra+=(--skip-retire)
+          fi
           if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
             extra+=(--scheduled)
           fi
@@ -66,4 +85,14 @@ jobs:
             --admin-key "$MAJA_ADMIN_KEY" \
             --window-hours 4 \
             --include-images \
+            --report refresh-report.json \
             "${extra[@]}"
+
+      - name: Keep run report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-report
+          path: refresh-report.json
+          if-no-files-found: ignore
+          retention-days: 14

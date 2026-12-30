@@ -1,0 +1,1447 @@
+"""Source-grounded generation and verification for one category/language pool.
+
+Facts are read from retrieved Wikipedia articles and offered to the model as
+numbered sentences. The model cites a sentence id, and the stored excerpt is
+copied from the article, so evidence text never comes from the model.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import re
+import time
+import urllib.error
+import urllib.request
+from collections import Counter
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from app.modules.content.budget import BudgetExhausted, BudgetLedger
+from app.modules.content.duplicates import (
+    PublishedPrompt,
+    duplicate_reason,
+    gambling_word,
+    shared_concept,
+)
+from app.modules.content.grounding import (
+    _HEDGE,
+    GROUNDING_MODE,
+    alias_confirmed,
+    contains_phrase,
+    context_terms,
+    distractor_in_evidence,
+    fold,
+    mentions_loosely,
+    strict_evidence_issue,
+)
+from app.modules.content.sources import get_json, wiki_api, wiki_extract, wiki_url
+from scripts.content_gen import feed_images as fi
+from scripts.content_gen.grounded_subjects import CATEGORY_CUES, POLL_THEMES, SUBJECTS
+
+DEVANAGARI = re.compile(r"[\u0900-\u0963]")
+LATIN = re.compile(r"[A-Za-z]")
+NUMERIC = re.compile(r"^[\d\s.,:%+\-−×/=₹$€£()°]+$")
+
+# ------------------------------------------------------------------ model client
+
+
+class ModelError(RuntimeError):
+    def __init__(self, message: str, input_tokens: int = 0, output_tokens: int = 0):
+        super().__init__(message)
+        self.input_tokens, self.output_tokens = input_tokens, output_tokens
+
+
+def chat_body(model: str, messages: list[dict[str, str]], *, temperature: float, max_tokens: int, routed: bool) -> dict[str, Any]:
+    body: dict[str, Any] = {"model": model, "messages": messages, "response_format": {"type": "json_object"}}
+    name = model.split("/")[-1]
+    if re.match(r"(gpt-[5-9]|o\d)", name):
+        # Reasoning models reject sampling settings and the older token limit.
+        if routed:
+            body["max_tokens"] = max_tokens
+            body["reasoning"] = {"effort": "low"}
+        else:
+            body["max_completion_tokens"] = max_tokens
+            body["reasoning_effort"] = "low"
+    else:
+        body["temperature"] = temperature
+        body["max_tokens"] = max_tokens
+    return body
+
+
+_UNAVAILABLE_MODELS: set[str] = set()
+
+
+def chat_json(messages: list[dict[str, str]], *, timeout: float, temperature: float,
+              max_tokens: int = 8000, model: str = "") -> tuple[dict[str, Any], int, int]:
+    """Call the configured model. A model the provider does not offer falls back to OPENAI_MODEL."""
+    if model in _UNAVAILABLE_MODELS:
+        model = ""
+    try:
+        return _chat_json(messages, timeout=timeout, temperature=temperature, max_tokens=max_tokens, model=model)
+    except ModelError as exc:
+        text = str(exc).lower()
+        if not model or not re.match(r"provider-http-(400|403|404)", text) or not re.search(
+                r"model.{0,80}(not|invalid|unknown|unsupported|does not exist|access)|(invalid|unknown|unsupported|no such|no endpoints).{0,40}model"
+                r"|model_not_found|unsupported (parameter|value).{0,60}reasoning", text):
+            raise
+        _UNAVAILABLE_MODELS.add(model)
+        print(f"WARN model {model} unavailable; using OPENAI_MODEL instead", flush=True)
+        return _chat_json(messages, timeout=timeout, temperature=temperature, max_tokens=max_tokens, model="")
+
+
+def _chat_json(messages: list[dict[str, str]], *, timeout: float, temperature: float,
+               max_tokens: int, model: str) -> tuple[dict[str, Any], int, int]:
+    from scripts.content_gen.agent import resolve_chat_endpoint
+
+    key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not key:
+        raise ModelError("OPENAI_API_KEY is not set")
+    base, default_model = resolve_chat_endpoint(key)
+    routed = "openrouter.ai" in base
+    model = model or default_model
+    if routed and "/" not in model:
+        model = f"openai/{model}"
+    elif not routed and model.startswith("openai/"):
+        model = model.split("/", 1)[1]
+    body = chat_body(model, messages, temperature=temperature, max_tokens=max_tokens, routed=routed)
+    request = urllib.request.Request(f"{base}/chat/completions", data=json.dumps(body).encode(), method="POST",
+                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                              "User-Agent": "MajaFeedRefresh/2.0"})
+    deadline = time.monotonic() + timeout
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - configured provider
+            chunks = []
+            while True:
+                # Some providers keep the socket alive with whitespace, so enforce a wall clock.
+                if time.monotonic() > deadline:
+                    raise ModelError(f"timeout after {timeout:.0f}s")
+                chunk = response.read1(65536) if hasattr(response, "read1") else response.read()
+                if not chunk:
+                    break
+                chunks.append(chunk)
+        payload = json.loads(b"".join(chunks).decode())
+    except urllib.error.HTTPError as exc:
+        raise ModelError(f"provider-http-{exc.code}: {exc.read(300).decode(errors='replace')}") from exc
+    except TimeoutError as exc:
+        raise ModelError(f"timeout after {timeout:.0f}s") from exc
+    except urllib.error.URLError as exc:
+        raise ModelError(f"provider-unreachable: {exc.reason}") from exc
+    except (ValueError, OSError) as exc:
+        raise ModelError(f"provider-bad-response: {exc}") from exc
+    usage = payload.get("usage") or {}
+    used_in, used_out = int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
+    try:
+        content = payload["choices"][0]["message"]["content"] or ""
+        content = re.sub(r"^```(?:json)?|```$", "", content.strip()).strip()
+        parsed = json.loads(content)
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise ModelError("invalid-json", used_in, used_out) from exc
+    if not isinstance(parsed, dict):
+        raise ModelError("invalid-json", used_in, used_out)
+    return parsed, used_in, used_out
+
+
+def budgeted_call(ledger: BudgetLedger, kind: str, pool: str, messages: list[dict[str, str]], *, retry: bool,
+                  temperature: float, call: Callable[..., Any] = chat_json) -> dict[str, Any]:
+    ledger.acquire(kind, pool, retry=retry)
+    remaining = ledger.budget.max_runtime_seconds - ledger.elapsed
+    timeout = max(10.0, min(float(ledger.budget.call_timeout_seconds), remaining))
+    started = time.monotonic()
+    model = ledger.budget.verification_model if kind == "verification" else ledger.budget.generation_model
+    extra = {"model": model} if model else {}
+    try:
+        parsed, used_in, used_out = call(messages, timeout=timeout, temperature=temperature, **extra)
+    except Exception as exc:
+        ledger.record(kind, pool, retry=retry, ok=False, seconds=time.monotonic() - started,
+                      input_tokens=getattr(exc, "input_tokens", 0), output_tokens=getattr(exc, "output_tokens", 0),
+                      error=str(exc) or type(exc).__name__)
+        raise
+    ledger.record(kind, pool, retry=retry, ok=True, seconds=time.monotonic() - started,
+                  input_tokens=used_in, output_tokens=used_out)
+    return parsed
+
+
+# ------------------------------------------------------------------ discovery
+
+_SKIP_SECTIONS = re.compile(
+    r"(?i)see also|references|external links|notes|further reading|bibliography|sources|citations|footnotes|"
+    r"discography|filmography|controvers|legal|personal life|death|political|politics|reception|critical|"
+    r"accolades|awards and nominations|ratings|television ratings|other ventures|philanthropy|in the media|"
+    r"public image|artistry|influences|statistics|career statistics|honours|adaptations|remakes|soundtrack|"
+    r"track listing|charts|certifications|release history|personnel|credits|lawsuit|arrest|allegation|views"
+)
+_UNSAFE = re.compile(
+    r"(?i)\b(died|murder\w*|suicide|rape\w*|sexual\w*|assault\w*|abus\w*|arrest\w*|cancer|"
+    r"terror\w*|massacre|riot\w*|scandal|controvers\w*|alleg\w*|accus\w*|lawsuit|court case|divorc\w*|"
+    r"extramarital|drugs|election|bjp|politic\w*|religio\w* violence|"
+    r"partition of|kashmir|hospital\w*|injur\w*|funeral|passed away|obituary|nude|naked|sex|sexual\w*|"
+    r"pregnan\w*|abortion|caste|communal violence|lynch\w*|war crime|genocide|"
+    r"erotic\w*|covid|bankrupt\w*|fraud|betting|gambl\w*|casino|porn\w*|prostitut\w*|slave\w*)\b"
+)
+_UNSAFE_HI_DEATH = re.compile(r"(मौत|मृत्यु)")
+_UNSAFE_HI = re.compile(r"(हत्या|आत्महत्या|बलात्कार|यौन|बलात्|तलाक|गिरफ्तार|आतंक|दंगा|चुनाव|राजनीति|सट्टा|जुआ)")
+_VOLATILE = re.compile(
+    r"(?i)\b(currently|current|presently|as of|to date|so far|since \d{4}|upcoming|scheduled|is set to|will be|"
+    r"expected to|will (?:host|be|take|play|release|star|feature)|is to be|set to|reportedly|rumou?r\w*|allegedly|is believed|believed to|said to|according to some|some sources|"
+    r"disputed|debated|unclear|possibly|perhaps|probably|may have|might have|citation|this article|see also|"
+    r"plays for|who plays as|captains the|is the captain|serves as|incumbent|net worth|followers|subscribers|"
+    r"according to|asserts?|argues?|opines?|writes that|wrote that|notes that|noted that|states that|stated that|"
+    r"scholars?|historians?|critics?|reviewers?|etymolog\w*|derives from|derived from the|the (?:word|term|name) .{0,30}(?:means|comes|derives)|"
+    r"has (?:won|scored|taken|received|earned|appeared|starred|played|sold)|have (?:won|sold)|"
+    r"grossed|grossing|box office|crore|million views|billion|streams|peaked at|charted|number \d+ on|"
+    r"this (?:match|series|season|film|album|song|performance|tournament|game|period|time|version|episode)|"
+    r"the (?:same|following|next|previous|aforementioned|latter|former) (?:match|series|season|year|film|album|tournament|game|month|day|week)|"
+    r"later that|earlier that|that (?:year|season|match|series|month)|the latter|the former|in the (?:second|third|fourth|fifth|first) (?:test|odi|t20i|match|game)|"
+    r"he also|she also|they also|it also|however|nevertheless|meanwhile|subsequently|thereafter|in addition)\b"
+)
+_YEAR = re.compile(r"\b(1[5-9]|20)\d{2}\b")
+_TIMED = {"cricket", "football", "kpop", "bollywood", "tv-serials"}
+_VOLATILE_Q = re.compile(
+    r"(?i)\b(will|going to|current|currently|presently|right now|nowadays|latest|most recent|this season|this year|upcoming|"
+    r"highest[- ]paid|richest|net worth|how old|what age|now|today|these days|present[- ]day captain)\b|वर्तमान|मौजूदा|आजकल|इस समय|फिलहाल"
+)
+_RECORD_Q = re.compile(r"(?i)\b(most|highest|fastest|youngest|oldest|record|all-time|leading (run|goal|wicket|scorer)|only|longest|biggest|best-selling)\b")
+_VAGUE_Q = re.compile(
+    r"(?i)(\b(supplied|provided|given|cited|this|the above) (account|fact|facts|text|passage|source|excerpt|article|evidence)\b|\baccording to\b|\bas per\b|\bbased on the\b|\bin the (supplied|given)\b|\bwax (figure|statue)\b|\b(genus|binomial)\b|\bmeans?\b.{0,3}\?|\bsay .{0,30} means\b|\b(named|mentioned|pictured|shown|referenced) (here|above|below)\b|\b(pictured|depicted|shown in the (image|picture))\b|^what (did|does|has|have) .{0,40}\b(achieve|accomplish|do|receive|earn|gain|become|get)\b|^what happened|"
+    r"^what is (true|special|notable|significant|unique|known)|^which (of the following|statement|achievement|accomplishment|feat|milestone|honou?r)|"
+    r"\bwhat (achievement|accomplishment|feat|milestone|distinction|record|recognition)\b|\b(achieve|achieved|achievement|accomplished|accomplishment)\b|"
+    r"^(which|what) (match|game|series|innings|season|occasion|event|incident)\b(?!.*\b(1[5-9]|20)\d{2}\b)|"
+    r"\b(saw|witnessed)\b|\b\d+ for \d+\b|\b\d+/\d+\b|\bwhat (role|part) did .{0,30} play in (the )?(history|development)\b|"
+    r"\b(meaning of|mean\??$|literal|etymology|word .{0,20} (come|derive)|name .{0,20} (come|derive|mean))|"
+    r"\bwhat (type|kind|sort|category) of\b|\bwhat is .{0,40} (considered|regarded|described) (as|to be)\b|"
+    r"\bhow (is|was) .{0,40} (described|regarded|considered|known)\b|\bwhat (is|was) .{0,40} (known|famous|noted) for\b|"
+    r"\b(main|primary|key|chief|principal|most important) (ingredient|component)\b|"
+    r"\balso (became|become|turned|won|starred|played|featured|appeared|was|is)\b|\bcommercial(ly)? success\w*|\bcritically acclaimed\b|"
+    r"\b(later|early|earlier|some|other) (literature|texts?|sources|accounts|traditions|versions)\b|\bwhich (kind|type|sort|category) of\b|"
+    r"\b(described|regarded|considered) as\?|,? as (described|depicted|mentioned|told|portrayed) (in|by)\b|\bwhich (district|corporation|tehsil|taluk)\b|"
+    r"\b(in|from) (one|a|another|a certain) (?:\w+ )?(account|version|legend|tradition|telling|story)\b|"
+    r"\b(one-day cup|county championship|t20 blast|county cricket|honorary|deputy superintendent)\b)"
+)
+_PLURAL_Q = re.compile(
+    r"(?i)^(which|what) (?:\w+ ){0,2}(tournaments|cups|titles|trophies|awards|films|movies|shows|series are|teams|clubs|roles|characters|"
+    r"songs|albums|countries|states|regions|places|cities|ingredients|festivals|medals|records|leagues|actors|actresses|players|members|"
+    r"directors|weapons|names|children|sons|daughters|brothers|sisters|wives|works|books|honou?rs|prizes|competitions|championships)\b|"
+    r"\b(one of the|some of the|among the|primarily|mainly|mostly|typically|generally|usually|often|commonly)\b|"
+    r"^(what|which) (event|ceremony|incident|thing|activity|development)\b|^what (took place|occurred)\b|"
+    r"\b(a|an) (popular|common|favou?rite|staple)\b|\bpopular (sweet|dish|snack|food|treat|choice)\b|"
+    r"\b(play(ed)?|featur\w*|appear\w*|starr?\w*) (?:\w+ ){0,3}(a|an) (lead|leading|main|supporting|pivotal|key|prominent|major) (role|part)\b"
+)
+_PRESENT_TEAM_Q = re.compile(
+    r"(?i)\b(does|do|is|are)\b.{0,50}\b(represent|play for|plays for|captain|lead|coach|manage|belong|member|signed|contract|sponsor)\w*|"
+    r"\b(who|which \w+) (captains|coaches|manages|owns|leads|represents|plays for)\b|\b(team|club|franchise|side) (does|do|is)\b")
+_CAST_Q = re.compile(r"(?i)^(who|which (actor|actress|singer|player|cricketer|footballer|star|celebrity|host|presenter|member|comedian))\b|"
+                     r"\b(played|portrayed|starred|acted|sung|sang|hosted) by whom\b|\bwho (play|star|portray|host|sing|act)")
+_COUNT_Q = re.compile(r"(?i)\bhow (many|much|long|far|tall|high|big|large|often)\b|\bwhat (percentage|number|score|price|amount)\b")
+_TRIVIAL_Q = re.compile(
+    r"(?i)(what (is|was) .{0,40}(full|real|birth) name|in which year was .{0,40} born|when was .{0,40} born|"
+    r"where was .{0,40} born|birthplace|nationality|what (is|was) .{0,30}profession|what sport does|"
+    r"which country is .{0,30} from|what language is the (film|series|show)|what genre|"
+    r"which (country|national (team|side)) did .{0,40} (represent|play for)\b(?!.*\b(1[5-9]|20)\d{2}\b))"
+)
+# A player has one national side, so asking which one they won a World Cup with is trivial.
+_OWN_NATION_Q = re.compile(r"(?i)\bwhich (country|nation|(national )?(team|side))\b.*\b(world cup|world title|world t20|t20 world cup|champions trophy|asia cup|euro \d{4})\b")
+_WITH_Q = re.compile(r"(?i)\b(with|for|represent\w*|led|lead|captain\w*|help\w*)\b")
+_VERSUS_Q = re.compile(r"(?i)\b(against|shar\w+|joint|beat|defeat\w*|face[ds]?|facing|opponent|host\w*)\b")
+_VARIANT = re.compile(r"(?i)\b(some (narrate|describe|hold|maintain|identify|consider|regard|texts|sources|traditions|legends)|"
+                      r"others (describe|narrate|hold|maintain|identify|consider|regard|say)|another (legend|account|tradition)|"
+                      r"one (legend|account|tradition|version)|in (a|one|another) (legend|account|tradition|version)|"
+                      r"vary(ing)? (accounts|versions)|accounts vary|versions vary)\b")
+# Evidence that names one example among several cannot anchor an open "Which X did Y ..." question.
+_EXAMPLE = re.compile(r"(?i)\b(includ(e|es|ed|ing)|such as|among (them|others|which)|for example|for instance|e\.g\.)\b")
+_BOUNDED = re.compile(r"(?i)\b(first|last|final|debut\w*|only|maiden|title role|\d{4})\b")
+# Answers the category name itself gives away.
+_OBVIOUS = {
+    "indian-foods": {"india", "indian", "indian subcontinent", "subcontinent", "south asia", "asia", "hindi"},
+    "kpop": {"south korea", "korea", "korean", "seoul", "asia", "east asia"},
+    "bollywood": {"india", "hindi", "mumbai", "bombay", "indian"},
+    "tv-serials": {"india", "hindi", "indian"},
+    "cricket": {"cricket"},
+    "football": {"football", "soccer"},
+}
+_ABBREV = re.compile(r"(?:\b[A-Z]|\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|No|vs|Mt|c|ca|approx|Inc|Ltd|Co|Gen|Col|Lt|Pt|Smt|Shri|Rs|U\.S|U\.K))\.$")
+_INTERESTING = re.compile(
+    r"(?i)\b(first|known as|nicknamed|called|won|award|directed|played|portrayed|starred|debut\w*|originat\w*|"
+    r"made (?:from|with|of)|consists|ingredient|invented|discovered|built|founded|formed|defeated|scored|"
+    r"son of|daughter of|wife of|husband of|brother|sister|father|mother|weapon|vehicle|mount|vahana|"
+    r"located|situated|famous for|named after|inspired|based on|adapted|composed|sung|sang|wrote|written|"
+    r"capital|largest|tallest|longest|oldest|captained|final|title|trophy|member|released)\b"
+)
+
+
+def split_sentences(paragraph: str) -> list[str]:
+    parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"“'(])", " ".join(paragraph.split()))
+    out: list[str] = []
+    for part in parts:
+        if out and (_ABBREV.search(out[-1]) or out[-1].count("(") > out[-1].count(")") or part.startswith("(")):
+            out[-1] = f"{out[-1]} {part}"
+        else:
+            out.append(part)
+    return out
+
+
+def article_facts(raw: str, *, limit: int = 9, rng: random.Random | None = None, focus: str = "",
+                  category: str = "") -> list[dict[str, str]]:
+    """Pick self-contained, checkable sentences. Each keeps its neighbours as context."""
+    rng = rng or random.Random(0)
+    scored: list[tuple[float, int, dict[str, str]]] = []
+    section, depth, order = "", 0, 0
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        heading = re.fullmatch(r"(=+)\s*(.*?)\s*=+", line)
+        if heading:
+            level = len(heading.group(1))
+            if level == 2 or not _SKIP_SECTIONS.search(section):
+                section = heading.group(2)
+            depth += 1
+            continue
+        if section and _SKIP_SECTIONS.search(section):
+            continue
+        sentences = split_sentences(line)
+        for i, sentence in enumerate(sentences):
+            order += 1
+            if not 45 <= len(sentence) <= 320 or not sentence.endswith((".", "!", '."', ".”")):
+                continue
+            if _UNSAFE.search(sentence) or _VOLATILE.search(sentence) or _HEDGE.search(sentence) or _VARIANT.search(sentence) or sentence.count(",") > 9:
+                continue
+            if re.match(r"(?i)(this|these|those|such|there|here|then|thus|also|another|both|later|afterwards|following|during (this|that|the (match|series|season|tour)))\b", sentence):
+                continue
+            if category in _TIMED and depth > 3 and not _YEAR.search(sentence):
+                # Deep career details without a date cannot anchor an unambiguous question.
+                continue
+            if len(re.findall(r"\d+", sentence)) > 5:
+                continue
+            if re.search(r"(?i)\b(one of the (greatest|best|finest|most)|considered|regarded as|widely (seen|viewed|hailed)|arguably|greatest)\b", sentence):
+                continue
+            if category == "indian-foods" and re.search(r"(?i)indian subcontinent|south asia", sentence):
+                continue
+            if re.search(r"[\u0900-\u0DFF\uAC00-\uD7AF\u4E00-\u9FFF]", sentence) and len(sentence) > 260:
+                continue
+            score = (3.5 if not section else max(-1.0, 1.5 - depth * 0.2)) + min(3, len(_INTERESTING.findall(sentence)))
+            if re.search(r"(?i)\b(honorary|county cricket|one-day cup|t20 blast|commercial(ly)? success|critically acclaimed)\b", sentence):
+                score -= 3
+            if re.match(r"(He|She|It|They|His|Her|Its|Their)\b", sentence):
+                score -= 0.7
+            score += 0.5 * min(4, len(re.findall(r"(?<!^)\b[A-Z][a-z]{2,}", sentence)))
+            if _YEAR.search(sentence):
+                score += 0.5
+            if focus and contains_phrase(sentence, focus):
+                score += 2.5
+            score += rng.random() * 1.5
+            context = " ".join(sentences[max(0, i - 1): i + 2])
+            scored.append((score, order, {"text": sentence, "context": context[:900], "prev": sentences[i - 1] if i else "",
+                                          "next": sentences[i + 1] if i + 1 < len(sentences) else ""}))
+        if order > 400:
+            break
+    best = sorted(scored, key=lambda row: -row[0])[:limit]
+    return [row[2] for row in sorted(best, key=lambda row: row[1])]
+
+
+@dataclass
+class Subject:
+    sid: str
+    title: str
+    url: str
+    description: str
+    page: dict[str, Any]
+    pictured: dict[str, Any]
+    image: dict[str, Any] | None
+    facts: list[dict[str, str]]
+    text: str
+    trending: str = ""
+
+    @property
+    def name(self) -> str:
+        return fi.base_title(self.title)
+
+    @property
+    def pictured_name(self) -> str:
+        return fi.base_title(self.pictured["title"])
+
+    @property
+    def related(self) -> bool:
+        return self.pictured["title"] != self.title
+
+    @property
+    def image_id(self) -> str:
+        return self.pictured.get("wikidata") or ""
+
+
+def fetch_headlines(category: str, limit: int = 8) -> list[dict[str, Any]]:
+    from scripts.content_gen.news_trends import (
+        CATEGORY_FEEDS,
+        fetch_feed,
+        parse_rss_items,
+        trends_from_headlines,
+    )
+
+    if category not in {"cricket", "football", "bollywood", "tv-serials", "kpop"}:
+        return []
+    rows: list[dict[str, str]] = []
+    for url in CATEGORY_FEEDS.get(category, ())[:3]:
+        try:
+            rows.extend(parse_rss_items(fetch_feed(url, timeout=6))[:15])
+        except Exception:  # noqa: BLE001 - trends are optional
+            continue
+    trends = trends_from_headlines(category, rows, now=datetime.now(UTC))
+    return [t for t in trends if not _UNSAFE.search(t["topic"])][:limit]
+
+
+def _fits_category(category: str, page: dict[str, Any]) -> bool:
+    cues = CATEGORY_CUES.get(category) or ()
+    blob = f" {page.get('description', '')} ".lower()
+    if category == "kpop" and "korea" not in blob and "k-pop" not in blob:
+        return False
+    if category in {"bollywood", "tv-serials"} and "india" not in blob and "hindi" not in blob:
+        return False
+    return not cues or any(cue in blob for cue in cues)
+
+
+_OFF_TOPIC = re.compile(r"(?i)\b(politician|chief minister|prime minister|minister|name list|given name|surname|"
+                        r"cheer to|military operations|production company|village in)\b")
+
+
+def redirect_ok(category: str, requested: str, page: dict[str, Any]) -> bool:
+    """A redirect that lands on an unrelated article must not stand in for the subject."""
+    description = page.get("description") or ""
+    if category != "general-knowledge" and _OFF_TOPIC.search(description):
+        return False
+    if fold(fi.base_title(requested)) == fold(fi.base_title(page["title"])):
+        return True
+    if category == "kpop":
+        return _fits_category(category, page)
+    if category in {"bollywood", "tv-serials"}:
+        return _fits_category(category, page) or any(c in f" {description} ".lower() for c in CATEGORY_CUES[category])
+    if category == "indian-foods":
+        return not re.search(r"(?i)\b(born|species|minister|actor)\b", description)
+    return True
+
+
+def trending_subjects(category: str, headlines: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+    """Map headlines onto known subjects, or discover a new pictured person."""
+    found: list[tuple[str, str, str]] = []
+    unknown: dict[str, str] = {}
+    for row in headlines:
+        topic = row["topic"]
+        hit = next(((a, p) for a, p in SUBJECTS.get(category, [])
+                    if len(fi.base_title(a)) > 4 and contains_phrase(topic, fi.base_title(a))), None)
+        if hit:
+            found.append((hit[0], hit[1], topic))
+            continue
+        for name in re.findall(r"\b[A-Z][a-z]+(?: [A-Z][a-z]+){1,2}\b", topic)[:2]:
+            unknown.setdefault(name, topic)
+    if unknown and len(found) < 2:
+        for name, page in fi.lookup_pages(list(unknown)[:10]).items():
+            if page["file"] and fi.subject_kind(page["description"]) == "person" and _fits_category(category, page):
+                found.append((page["title"], page["title"], unknown[name]))
+    return found
+
+
+def expand_subjects(category: str, seeds: list[str], rng: random.Random) -> list[tuple[str, str]]:
+    """Discover further subjects linked from known articles once the seed list runs low."""
+    if not seeds or not CATEGORY_CUES.get(category):
+        return []
+    payload = get_json(wiki_api(), {"action": "query", "format": "json", "formatversion": 2, "generator": "links",
+                                    "titles": rng.choice(seeds), "gplnamespace": 0, "gpllimit": 200,
+                                    "prop": "description|pageimages", "piprop": "name", "pilicense": "free", "pilimit": 50})
+    pages = ((payload or {}).get("query") or {}).get("pages") or []
+    out = [(p["title"], p["title"]) for p in pages
+           if p.get("pageimage") and _fits_category(category, {"description": p.get("description", "")})
+           and not re.search(r"(?i)^(list|lists|index|outline) of|\b(award|awards|district|language|election)\b", p["title"])]
+    rng.shuffle(out)
+    return out[:20]
+
+
+def discover(category: str, language: str, *, want: int, recent: list[str], registry: fi.ImageRegistry,
+             rng: random.Random, headlines: list[dict[str, Any]] | None = None, need_facts: bool = True,
+             exclude: set[str] | None = None) -> list[Subject]:
+    exclude = set(exclude or ())
+    used_rank = {fold(name): i for i, name in enumerate(reversed(recent))}  # recent is newest first
+    catalogue = list(SUBJECTS.get(category, []))
+    rng.shuffle(catalogue)
+    fresh = [row for row in catalogue if fold(row[0]) not in used_rank and fold(fi.base_title(row[0])) not in used_rank]
+    stale = sorted((row for row in catalogue if row not in fresh),
+                   key=lambda row: used_rank.get(fold(row[0]), used_rank.get(fold(fi.base_title(row[0])), 0)))
+    if len(fresh) < want * 2:
+        fresh += [row for row in expand_subjects(category, [a for a, _ in catalogue], rng) if fold(row[0]) not in used_rank]
+    hot = [row for row in trending_subjects(category, headlines or []) if fold(row[0]) not in used_rank][:2]
+    ordered = [*hot, *((a, p, "") for a, p in fresh), *((a, p, "") for a, p in stale)]
+    ordered = [row for row in ordered if row[0] not in exclude][: max(want * 3, 12)]
+
+    pages = fi.lookup_pages([t for a, p, _ in ordered for t in (a, p)])
+    infos = fi.commons_info([pages[p]["file"] for _, p, _ in ordered if p in pages and pages[p]["file"]])
+    chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None, str]] = []
+    spare: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None, str]] = []
+    taken: set[str] = set()
+    for a, p, trend in ordered:
+        page, pictured = pages.get(a), pages.get(p)
+        if not page or not redirect_ok(category, a, page):
+            continue
+        if pictured and not redirect_ok(category, p, pictured):
+            pictured = None
+        pictured = pictured or page
+        ident = pictured.get("wikidata") or pictured["title"]
+        if ident in taken or page["title"] in exclude:
+            continue
+        info = infos.get(pictured["file"]) if pictured["file"] else None
+        if fi.image_issue(info) or registry.in_use(ident, language):
+            if not registry.in_use(ident, language):
+                spare.append((page, pictured, None, trend))
+            continue
+        taken.add(ident)
+        chosen.append((page, pictured, info, trend))
+        if len(chosen) >= want + 2:
+            break
+    chosen += spare[: max(0, want - len(chosen))]
+
+    def load(row):
+        return wiki_extract(row[0]["title"], timeout=12)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        articles = list(pool.map(load, chosen))
+    subjects: list[Subject] = []
+    for (page, pictured, info, trend), article in zip(chosen, articles, strict=True):
+        if not article or article["disambiguation"]:
+            continue
+        focus = fi.base_title(pictured["title"]) if pictured["title"] != page["title"] else ""
+        if focus and not contains_phrase(article["text"], focus):
+            # The pairing is only trusted when the article itself names the person.
+            continue
+        if focus and category in {"cricket", "football"} and not _YEAR.search(page["title"]):
+            # A club spans many eras. Keep only facts from the pictured player's own time there.
+            article = {**article, "raw": "\n".join(
+                s for line in article["raw"].splitlines() for s in split_sentences(line)
+                if fi.names_subject(s, pictured["title"], fi.subject_kind(pictured["description"])))}
+        facts = article_facts(article["raw"], limit=8 if need_facts else 4, rng=rng, focus=focus, category=category)
+        if len(facts) < (3 if need_facts else 1):
+            continue
+        subjects.append(Subject(f"S{len(subjects) + 1}", article["title"], wiki_url(article["title"]),
+                                page["description"], page, pictured, info, facts, article["text"], trend))
+        if len(subjects) >= want:
+            break
+    return subjects
+
+
+# ------------------------------------------------------------------ prompts
+
+_STYLE = {
+    "bollywood": "Ask about roles, co-stars, directors, songs and debuts. Ask about an award only when the question names both the award body and the film.",
+    "tv-serials": "Ask about characters played, channels, co-stars and storylines of the show. For an actor subject, ask only about their television work.",
+    "mythology": "Ask about relationships, weapons, mounts, boons and episodes. Be respectful. Never mock deities. Frame as 'In the Mahabharata...' where useful.",
+    "cricket": "Ask which team, opponent, venue, tournament or nickname. Tie match facts to a named tournament and year. Never ask about bowling figures or minor scores.",
+    "football": "Ask which club, opponent, tournament, host city or nickname. Tie match facts to a named tournament and year.",
+    "indian-foods": "Ask which state or city a dish comes from, or which distinctive ingredient, spice or cooking method it uses. Do not ask for the 'main' ingredient or the meaning of its name. "
+                    "The answer is never India, the Indian subcontinent or South Asia. Mix origins with ingredients and methods.",
+    "general-knowledge": "Prefer surprising, memorable facts over textbook definitions. Avoid minor awards and local festivals.",
+    "kpop": "Ask about members, agencies, debut songs, albums and roles.",
+}
+
+_ANGLES = ["a specific situation the reader is in", "a head-to-head comparison", "a playful hypothetical",
+           "a nostalgic memory", "a friendly hot take to agree or disagree with using worded options",
+           "what the reader would do", "which quality matters more", "a dilemma with a trade-off"]
+
+
+def generation_messages(category: str, language: str, subjects: list[Subject], *, quizzes: int, polls: int,
+                        avoid: list[str], rng: random.Random, feedback: list[str] | None = None,
+                        themes: list[str] | None = None, suffix: str = "") -> list[dict[str, str]]:
+    from scripts.content_gen.category_profiles import profile_for
+    from scripts.content_gen.taxonomy import category_scope, formats_for
+
+    profile = profile_for(category, language)
+    scope = category_scope(category)
+    hindi = language == "hi"
+    this_or_that = "this_or_that" in formats_for(category)
+    rules = [
+        f"You write short, fun feed cards for an Indian mobile trivia app. Category: {scope['label']}.",
+        f"Scope: {profile.get('topicBoundaries', '')} {profile.get('qualityStandards', '')}",
+        "Return one JSON object with two arrays: {\"quizzes\": [...], \"polls\": [...]}. "
+        f"Fill `quizzes` with {quizzes} items and `polls` with {polls} items." + (" Leave `polls` empty." if not polls else ""),
+        "Every prompt is one natural question, 30-80 characters, at most 14 words. Every option is at most 32 characters. "
+        "Set `subject` to the bare id such as \"S1\" and `fact` to the bare fact id such as \"S1.2\".",
+        "Vary sentence openings. Never start two cards with the same three words. No emoji, no markdown.",
+        "Avoid politics, religion disputes, tragedy, health, romance gossip, gambling words (bet, odds, stakes).",
+    ]
+    if hindi:
+        rules += [
+            "Hindi cards use paired fields. In every pair, `en` is English and `hi` is the same text in natural, conversational Hindi written only in Devanagari. "
+            "A `hi` value with Latin letters is discarded. Write every name, team, song title and acronym in Devanagari by sound "
+            "(बीटीएस, आईपीएल, न्यूज़ीलैंड, मुंबई इंडियंस, 'बॉय विद लव'). Use the supplied `hindiName` when given, and the spelling Indian audiences know (3 इडियट्स, not ईडियट्स). `explanation` is in Hindi.",
+            "For Hindi quizzes choose answers that are proper names (people, places, teams, works), never numbers or years.",
+            "Use ordinary digits (2019). Write Hindi the way people speak it: active voice ('किसने जीता?', not 'किसके द्वारा जीता गया'), correct gender ('के पिता', 'की माँ'). "
+            "Keep the real name of a dish or work in Devanagari instead of translating a description of it. Never transliterate ordinary English words like 'leavened'.",
+        ]
+        if profile.get("hindiVoice"):
+            rules.append(profile["hindiVoice"])
+    else:
+        rules.append("Write natural Indian English. No Hinglish words. Put film and show titles in single quotes.")
+    if quizzes:
+        rules += [
+            f"Write exactly {quizzes} items in `quizzes`. All fields are required. Shape: " + (
+                '{"subject":"S1","fact":"S1.2","question":{"en":"Which team did India beat in the 2011 World Cup final?",'
+                '"hi":"2011 विश्व कप फाइनल में भारत ने किस टीम को हराया?"},"correct":{"en":"Sri Lanka","hi":"श्रीलंका"},'
+                '"wrong":[{"en":"Pakistan","hi":"पाकिस्तान"},{"en":"Australia","hi":"ऑस्ट्रेलिया"}, ... 5 pairs in total],'
+                '"explanation":"भारत ने 2011 का फाइनल श्रीलंका के खिलाफ जीता।"}' if hindi else
+                '{"subject":"S1","fact":"S1.2","prompt":"...","answer":"...","distractors":["a","b","c","d","e"],"explanation":"..."}'),
+            "QUIZ RULES: Use only the supplied facts. Each quiz uses a different subject when possible. " + _STYLE.get(category, ""),
+            ("question.en must include the subject's `name` value exactly, and question.hi must include the same name in Devanagari. "
+               if hindi else "The question must include the subject's `name` value exactly as given. ")
+            + "A picture of that subject is shown, so the answer must be something else. Work the name in naturally and never mention that it is named or pictured.",
+            "Ask a specific Who / Which / Where question that names the kind of answer expected, e.g. 'Which club did X join in 2019?'. "
+            "Never ask 'What did X achieve', 'What is X known for', 'What type of', 'Which match saw', 'What event took place', 'How many', or what a word means. "
+            "Never ask a plural question ('Which tournaments...') or one with several true answers. Avoid facts that list several things of the same kind. "
+            "The answer must fit the question word: a place for Where, a person for Who.",
+            "The English answer (correct.en for Hindi) must be copied word for word from the cited fact, 1-4 words. "
+            "The question must not hint at the answer: no shared year, no 'Indian ... of which country', and distractors must all fit the question's scope.",
+            "The cited fact alone must prove the whole answer, including every name and year in the question. Exactly one option may be correct, "
+            "and the subject must not have other true answers in real life. Add the year, event or work when needed to make it unambiguous.",
+            "Give 5 distractors: real, well-known things of exactly the same type, era, region and length as the answer, that are definitely wrong. "
+            "Keep them short, without adding a country to every place. "
+            "Do not choose an answer that contains a year. "
+            "Never invent events, titles or award names. Never use anything mentioned in that subject's facts, a parent or subsidiary of the answer, "
+            "or another name for the answer. People used as distractors share the answer's gender and profession.",
+            "Never write 'according to', 'the supplied account', 'the text' or 'the fact'. Ask in the past tense about teams and roles. "
+            "No negation questions. No questions about current roles, ages, birth dates, nationality, or records that may change.",
+            "Pick the most interesting, well-known fact a casual fan has a fair chance of knowing. Avoid obscure dates, exact counts, minor awards and future events. "
+            "At most one question may have a year as its answer and at most one may be about an award. `explanation` is one short sentence naming the answer.",
+            "Skip county cricket, reserve leagues, districts, contractors, a player's nationality, honorary titles, box-office verdicts and side details about things named after the subject. "
+            "Never use 'also' in a question. Never let the category give the answer away (India for an Indian dish, South Korea for K-pop). "
+            "Each quiz in the batch should ask about a different kind of fact. "
+            "Never ask which country a player represented or won a tournament with. Ask about at most one debut per batch. "
+            "Do not ask which place was named after the subject. Skip facts that give one example from a list "
+            "('including', 'such as'), call something merely 'popular', or describe one version of a legend among several.",
+        ]
+    if polls:
+        kinds = "\"poll\" (3 or 4 options) or \"this_or_that\" (exactly 2 options)" if this_or_that else "\"poll\" (2 to 4 options)"
+        rules += [
+            f"Write exactly {polls} items in `polls`, using different subjects from the quizzes where possible. kind is {kinds}. "
+            + ('Shape: {"kind":"poll","subject":"S2","question":{"en":"...","hi":"..."},"choices":[{"en":"...","hi":"..."},{"en":"...","hi":"..."}]}'
+               if hindi else 'Shape: {"kind":"poll","subject":"S2","prompt":"...","options":["...","..."]}'),
+            "POLL RULES: No right answer. Make it specific and debatable, with balanced, tempting options. "
+            "Sound like a friend asking, in plain everyday words. Do not open with 'For X, ...'. Every option must directly answer the question. "
+            "Never use 'favourite', 'do you like', 'which do you prefer', 'what would you choose', 'पसंदीदा', 'आप क्या चुनेंगे', or plain Yes/No.",
+            "Angles to rotate: " + "; ".join(rng.sample(_ANGLES, 4)) + ".",
+            "Do not assert facts beyond those supplied. No predictions about specific upcoming events.",
+        ]
+        if subjects:
+            rules.append("A poll's prompt includes its subject's `name` value" + (" in both question.en and question.hi." if hindi else ".")
+                         + " No rating scales (very / moderately / not at all) and no 'Can't say'.")
+            if this_or_that:
+                rules.append("For this_or_that you may instead pit two supplied subjects of the same kind against each other "
+                             "(player with player, team with team, film with film): set kind \"this_or_that\", "
+                             "\"versus\":[\"S2\",\"S3\"], and still fill the choices with their names in that order.")
+        if category == "mythology":
+            rules.append("Mythology polls ask which story or character inspires the reader; never judge or rank deities' worth.")
+        if category == "boys-girls":
+            rules.append("Use one supplied theme per card and put it in `subject`. Light, kind, relatable. Never insult or stereotype a gender. "
+                         "Often offer behaviour options rather than just 'Boys'/'Girls'.")
+    if suffix:
+        rules.append(suffix[:600])
+    payload: dict[str, Any] = {}
+    if subjects:
+        payload["subjects"] = [{
+            "id": s.sid, "name": s.name,
+            "about": s.description,
+            **({"hindiName": s.page.get("hindi")} if hindi and s.page.get("hindi") else {}),
+            **({"inTheNews": s.trending} if s.trending else {}),
+            "facts": {f"{s.sid}.{i + 1}": f["text"] for i, f in enumerate(s.facts)},
+        } for s in subjects]
+    if themes:
+        payload["themes"] = themes
+    if avoid:
+        payload["alreadyPublishedDoNotRepeat"] = avoid[:25]
+    if feedback:
+        payload["fixTheseProblemsFromLastAttempt"] = feedback[:8]
+    return [{"role": "system", "content": "\n".join(rules)},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+
+
+def verification_messages(cards: list[Card], category: str, language: str) -> list[dict[str, str]]:
+    items = []
+    for i, card in enumerate(cards):
+        item = {"id": i, "article": card.subject.title if card.subject else "", "question": card.prompt,
+                "options": card.labels, "evidence": card.excerpt, "context": card.context}
+        if language == "hi":
+            item["questionEn"] = card.prompt_en
+            item["optionsEn"] = card.labels_en
+        items.append(item)
+    system = (
+        "You are a strict fact checker for quiz cards. For each item, answer using the evidence and context, plus well-established knowledge.\n"
+        "Return JSON: {\"results\":[{\"id\":0,\"choice\":<0-based index of the single correct option, or -1>,\"supported\":bool,"
+        "\"unique\":bool,\"clear\":bool,\"plausible\":bool,\"translationOk\":bool,\"suitable\":bool,\"issue\":\"short reason or empty\"}]}.\n"
+        "Be demanding. A card is published to the public only if every check is true. When in doubt, answer false.\n"
+        "supported: the evidence itself directly establishes that choice. Context may only clarify who a pronoun refers to. "
+        "False if the link between question and answer is missing from the evidence, relies on outside assumptions, or misreads who did what.\n"
+        "unique: no other option is also correct or arguably correct, now or historically, and the question as worded has one clear answer "
+        "in real life (false for 'Which club did X win a title with?' when X won that title with several clubs).\n"
+        "Also false when the evidence lists several valid answers of the same kind, when the question is open-ended (what did X achieve / win / do) and the subject has other achievements of that kind, "
+        "or when the evidence presents one opinion, legend or disputed origin among several. "
+        "Also false when a wrong option is another name, a parent company or a part of the answer, when the evidence offers the answer "
+        "as one example ('including', 'such as', 'a popular'), or when the evidence itself says accounts differ.\n"
+        "clear: the question is self-contained, grammatical, unambiguous, and does not give away its answer. "
+        "False if it refers to an event without saying which one (missing year, tournament or work), if the answer does not fit the question word, "
+        "or if it rests on an opinion such as 'one of the greatest'.\n"
+        "plausible: every wrong option is a believable candidate from the same world, era and region as the answer. "
+        "False when options come from unrelated centuries or continents (Alexander the Great offered as a Mughal emperor), "
+        "or when a reader who knows nothing could pick the answer because the others are absurd.\n"
+        "translationOk: for Hindi, the Hindi question and every option mean the same as the English and read naturally. "
+        "False for awkward machine translation, wrong gender agreement, or ordinary English words spelled in Devanagari. True for English.\n"
+        "suitable: fits the category, is not offensive, and will stay true over time. False for cumulative totals of active people, "
+        "for present-tense questions about which team or role someone holds, when a wrong option is invented, absurd, or of a different type "
+        "than the answer, and when most wrong options are obviously impossible (for example men offered as someone's sister). "
+        "Also false when the answer is simply a famous player's own country, when the category alone gives the answer away, when the fact is so obscure that a casual fan could only guess "
+        "(minor domestic fixtures, side events named after the subject, off-topic trivia), or when the question is stilted or garbled.\n"
+        "Judge every item independently and return a result for each id."
+    )
+    return [{"role": "system", "content": system},
+            {"role": "user", "content": json.dumps({"category": category, "language": language, "items": items}, ensure_ascii=False)}]
+
+
+# ------------------------------------------------------------------ validation
+
+
+@dataclass
+class Card:
+    kind: str  # quiz | poll | this_or_that
+    prompt: str
+    labels: list[str]
+    correct: int = -1
+    prompt_en: str = ""
+    labels_en: list[str] = field(default_factory=list)
+    subject: Subject | None = None
+    versus: list[Subject] = field(default_factory=list)
+    theme: str = ""
+    excerpt: str = ""
+    context: str = ""
+    explanation: str = ""
+    content_type: str = ""
+    content_format: str = ""
+    score: float = 0.0
+    verdict: dict[str, Any] = field(default_factory=dict)
+    concept: str = ""
+    visual: list[str] = field(default_factory=list)
+
+    @property
+    def is_quiz(self) -> bool:
+        return self.kind == "quiz"
+
+    @property
+    def options(self) -> list[dict[str, Any]]:
+        return [{"label": label, "isCorrect": i == self.correct} for i, label in enumerate(self.labels)]
+
+    @property
+    def subject_key(self) -> str:
+        return self.subject.title if self.subject else self.theme
+
+    def evidence(self, language: str) -> list[dict[str, Any]] | None:
+        if not self.is_quiz or not self.subject or not self.excerpt:
+            return None
+        entry: dict[str, Any] = {"source": self.subject.url, "excerpt": self.excerpt, "grounding": GROUNDING_MODE}
+        if language == "hi":
+            entry["question"] = self.prompt_en
+            entry["distractors"] = [label for i, label in enumerate(self.labels_en) if i != self.correct]
+            if DEVANAGARI.search(self.labels[self.correct]):
+                entry["alias"] = self.labels_en[self.correct]
+        return [entry]
+
+
+_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+
+def _text(value: Any) -> str:
+    if not isinstance(value, (str, int, float)) or isinstance(value, bool):
+        return ""
+    return " ".join(str(value).translate(_DIGITS).split())
+
+
+def _find_subject(value: Any, subjects: dict[str, Subject]) -> Subject | None:
+    raw = _text(value)
+    if raw in subjects:
+        return subjects[raw]
+    match = re.match(r"(S\d+)\b", raw)
+    if match:
+        return subjects.get(match.group(1))
+    return next((s for s in subjects.values() if raw and fold(raw) in {fold(s.name), fold(s.pictured_name)}), None)
+
+
+def _texts(value: Any) -> list[str]:
+    return [_text(v) for v in value] if isinstance(value, list) else []
+
+
+def _cap(label: str) -> str:
+    return label[:1].upper() + label[1:] if label[:1].islower() else label
+
+
+def language_issue(language: str, prompt: str, labels: list[str]) -> str | None:
+    blob = " ".join([prompt, *labels])
+    if re.search(r"[\u0600-\u06FF\u0980-\u0DFF\uAC00-\uD7AF|·<>{}\[\]]|https?:|(?i:mustmention|hindiname|prompten)|\bS\d{1,2}\b", blob):
+        return "invalid-characters"
+    if language == "hi":
+        if not DEVANAGARI.search(prompt):
+            return "not-hindi"
+        if LATIN.search(blob):
+            return "latin-in-hindi"
+        if any(not DEVANAGARI.search(label) for label in labels):
+            return "label-without-devanagari"
+        return None
+    if DEVANAGARI.search(blob):
+        return "devanagari-in-english"
+    return None
+
+
+def opening(prompt: str) -> str:
+    return " ".join(fold(prompt).split()[:3])
+
+
+_LAZY = re.compile(r"(?i)\b(your favou?rite|favou?rite .{0,20}\?$|do you like|which .{0,30} do you prefer|what would you (choose|pick)|which idea (around|about|behind)|enjoy exploring)\b|पसंदीदा")
+_POLL_AS_FACT = re.compile(r"(?i)^(who (directed|wrote|sang|invented|founded)|in which year|what year)\b")
+
+
+def _content_type(category: str, fmt: str, prompt_en: str, rng: random.Random) -> str:
+    from scripts.content_gen.taxonomy import WORD_PUZZLE_TYPES, types_for
+
+    allowed = [t for t in types_for(category, fmt) if t not in WORD_PUZZLE_TYPES and t not in {"prediction", "dialogue", "dialogues"}]
+    if not allowed:
+        return "facts" if fmt in {"quiz", "trivia"} else "opinion"
+    low = prompt_en.lower()
+    if fmt in {"quiz", "trivia"}:
+        for word in ("who", "which"):
+            if low.startswith(word) and word in allowed:
+                return word
+        rest = [t for t in allowed if t not in {"who", "which", "movie_guess", "song_guess", "recognition"}]
+        return rng.choice(rest or allowed)
+    for pref in (("versus",) if fmt == "this_or_that" else ("opinion", "debate", "pick_one", "hypothetical")):
+        if pref in allowed and rng.random() < 0.6:
+            return pref
+    return rng.choice(allowed)
+
+
+_ABROAD = re.compile(r"(?i)\b(myanmar|burm\w*|thailand|thai|vietnam\w*|china|chinese|japan\w*|korea\w*|indonesia\w*|malaysia\w*|"
+                     r"philippin\w*|mexico|mexican|italy|italian|france|french|america\w*|europe\w*|africa\w*|turk\w*|persia\w*|iran\w*|pakistan\w*|khyber|sindh|baloch\w*|lahore|karachi|peshawar\w*|afghan\w*|bangladesh\w*|dhaka|sri lanka\w*|nepal\w*)\b")
+_BOTANY = re.compile(r"(?i)\b(first described|taxonom\w*|botanical name|binomial|cultivar\w*|genus|chromosome\w*|hectare\w*|tonnes)\b")
+_HINT_SKIP = frozenset("the and of in at for with cup world national team club film award cricket football league "
+                       "international championship series final university college temple city state player tournament debut single album "
+                       "best actor actress under season ground stadium railway bridge music entertainment group".split())
+
+
+_DEMONYM = {"india": "india", "australia": "australia", "england": "english", "pakistan": "pakistan", "sri lanka": "sri lanka",
+            "south africa": "south africa", "new zealand": "new zealand", "west indies": "west india", "bangladesh": "bangladesh",
+            "afghanistan": "afghan", "zimbabwe": "zimbabw", "brazil": "brazil", "argentina": "argentin", "france": "french",
+            "germany": "german", "spain": "spanish", "portugal": "portug", "italy": "italian", "netherlands": "dutch",
+            "belgium": "belgi", "croatia": "croatia", "uruguay": "uruguay", "wales": "welsh", "egypt": "egypt",
+            "norway": "norweg", "sweden": "swed", "poland": "polish", "south korea": "south korea", "japan": "japan"}
+_TEAM_SUFFIX = re.compile(r"(?i)^(the )?|( (national|cricket|football|men's|women's))*( team| side)$")
+
+
+def own_country(description: str, question: str, answer: str) -> bool:
+    """Asking which country a player represented, when their nationality already says so."""
+    if _VERSUS_Q.search(question) or re.search(r"(?i)\b(host\w*|venue|held|took place|played in|staged|toured|tour of)\b", question):
+        return False
+    name = fold(_TEAM_SUFFIX.sub("", answer.strip()))
+    about = fold(description)
+    for country, demonym in _DEMONYM.items():
+        if (name == country or (name.startswith(demonym) and len(name.split()) <= len(country.split()))) and demonym in about:
+            return True
+    return False
+
+
+def is_example(text: str, answer: str) -> bool:
+    """True when the answer follows a marker that presents it as one of several."""
+    marker = _EXAMPLE.search(text)
+    return bool(marker) and answer.lower() in text[marker.end():].lower()
+
+
+def gives_away(question: str, answer: str, wrong: list[str]) -> bool:
+    """A word or year shared by the question and the answer, and by no distractor, leaks the answer."""
+    asked = fold(question).split()
+    if re.search(r"(?i)\b(named (after|in honou?r of|for)|honou?r of)\b", question) and any(
+            len(a) >= 5 and len(w) >= 5 and a[:3] == w[:3] for a in fold(answer).split() for w in asked):
+        return True
+    others = {w for d in wrong for w in fold(d).split()}
+    for word in fold(answer).split():
+        if word in others:
+            continue
+        if word.isdigit():
+            if word in asked:
+                return True
+            continue
+        if len(word) < 4 or word in _HINT_SKIP:
+            continue
+        stem = word[:5] if len(word) >= 5 else word
+        if any(w == word or (len(word) >= 5 and len(w) >= 5 and w.startswith(stem)) for w in asked):
+            return True
+    return False
+
+
+def _sport_kind(subject: Subject) -> str:
+    """Players pair with players, teams with teams and grounds with grounds."""
+    if _YEAR.search(subject.title):
+        return "event"
+    if re.search(r"(?i)stadium|ground|arena|venue|park", subject.description):
+        return "venue"
+    if subject.related or re.search(r"(?i)\b(club|team|franchise)\b", subject.description):
+        return "team"
+    return "player" if fi.subject_kind(subject.description) == "person" else "other"
+
+
+def _unpair(raw: dict[str, Any]) -> dict[str, Any]:
+    """Flatten paired {en, hi} fields into the flat candidate shape."""
+    if not isinstance(raw.get("question"), dict):
+        return raw
+
+    def side(value: Any, lang: str) -> Any:
+        return value.get(lang) if isinstance(value, dict) else ""
+
+    out = {**raw, "prompt": side(raw["question"], "hi"), "promptEn": side(raw["question"], "en")}
+    if "correct" in raw:
+        out["answer"], out["answerEn"] = side(raw["correct"], "hi"), side(raw["correct"], "en")
+    for paired, flat in (("wrong", "distractors"), ("choices", "options")):
+        if isinstance(raw.get(paired), list):
+            out[flat] = [side(v, "hi") for v in raw[paired]]
+            out[flat + "En"] = [side(v, "en") for v in raw[paired]]
+    return out
+
+
+def build_card(raw: Any, *, category: str, language: str, subjects: dict[str, Subject], rng: random.Random,
+               themes: list[str] | None = None) -> tuple[Card | None, str | None]:
+    from scripts.content_gen.taxonomy import formats_for
+
+    if not isinstance(raw, dict):
+        return None, "malformed-card"
+    kind = _text(raw.get("kind")).lower().replace("-", "_").replace(" ", "_")
+    if kind == "trivia":
+        kind = "quiz"
+    if kind not in {"quiz", "poll", "this_or_that"}:
+        return None, "unknown-kind"
+    hindi = language == "hi"
+    if hindi:
+        raw = _unpair(raw)
+    prompt = _text(raw.get("prompt"))
+    prompt_en = _text(raw.get("promptEn")) if hindi else prompt
+    subject = _find_subject(raw.get("subject"), subjects)
+    card = Card(kind=kind, prompt=prompt, labels=[], prompt_en=prompt_en, subject=subject)
+
+    if kind == "quiz":
+        cited = _text(raw.get("fact"))
+        match = re.match(r"(S\d+)\.(\d+)", cited)
+        if subject is None and match:
+            subject = card.subject = subjects.get(match.group(1))
+        if subject is None:
+            return None, "unknown-subject"
+        if not match and cited.isdigit():
+            match = re.fullmatch(r"(S\d+)\.(\d+)", f"{subject.sid}.{cited}")
+        if not match or match.group(1) != subject.sid or not 1 <= int(match.group(2)) <= len(subject.facts):
+            return None, "unknown-fact"
+        fact = subject.facts[int(match.group(2)) - 1]
+        answer, wrong = _text(raw.get("answer")), _texts(raw.get("distractors"))
+        answer_en = _text(raw.get("answerEn")) if hindi else answer
+        wrong_en = _texts(raw.get("distractorsEn")) if hindi else wrong
+        if not answer or len(wrong) < 3 or not all(wrong):
+            return None, "invalid-options"
+        if hindi and LATIN.search(answer):
+            return None, "latin-in-hindi"
+        if _COUNT_Q.search(prompt_en) and (category != "general-knowledge" or re.search(r"(?i)\b(has|have)\b", prompt_en)):
+            return None, "count-question"
+        if _VAGUE_Q.search(prompt_en):
+            return None, "vague-question"
+        if _PLURAL_Q.search(prompt_en):
+            return None, "ambiguous-question"
+        if hindi and (not prompt_en or not answer_en or len(wrong_en) != len(wrong) or not all(wrong_en)):
+            return None, "missing-english-gloss"
+        if not contains_phrase(fact["text"], answer_en):
+            # The model sometimes cites a neighbouring id. Use the supplied sentence that holds the answer.
+            asked = context_terms(prompt_en)
+            others = [f for f in subject.facts if contains_phrase(f["text"], answer_en)]
+            if others:
+                fact = max(others, key=lambda f: len(asked & context_terms(f["text"])))
+        keep: list[int] = []
+        seen = {fold(answer), fold(answer_en)}
+        for i, (label, label_en) in enumerate(zip(wrong, wrong_en, strict=True)):
+            if fold(label) in seen or fold(label_en) in seen:
+                continue
+            if distractor_in_evidence(fact["text"], label_en, answer=answer_en, question=prompt_en):
+                continue
+            if contains_phrase(label_en, answer_en) or contains_phrase(answer_en, label_en) or len(label) > 34:
+                continue
+            if contains_phrase(label, answer) or contains_phrase(answer, label):
+                continue
+            if bool(NUMERIC.match(label_en)) != bool(NUMERIC.match(answer_en)):
+                continue
+            if hindi and (LATIN.search(label) or not (DEVANAGARI.search(label) or re.fullmatch(r"\d{3,4}", label))):
+                continue
+            seen |= {fold(label), fold(label_en)}
+            keep.append(i)
+        if len(keep) < 3:
+            return None, "weak-distractors"
+        # Prefer distractors the article never mentions, so they are unlikely to be second answers.
+        keep = sorted(keep, key=lambda i: (mentions_loosely(fact["context"], wrong_en[i]), contains_phrase(subject.text, wrong_en[i])))[:3]
+        wrong, wrong_en = [wrong[i] for i in keep], [wrong_en[i] for i in keep]
+        if hindi and NUMERIC.match(answer) and re.fullmatch(r"\d{3,4}", answer):
+            answer = f"साल {answer}"
+            wrong = [f"साल {w}" if re.fullmatch(r"\d{3,4}", w) else w for w in wrong]
+        if not hindi:
+            answer, wrong = _cap(answer), [_cap(w) for w in wrong]
+            answer_en, wrong_en = answer, wrong
+        order = list(range(4))
+        rng.shuffle(order)
+        labels, labels_en = [answer, *wrong], [answer_en, *wrong_en]
+        card.labels, card.labels_en, card.correct = [labels[i] for i in order], [labels_en[i] for i in order], order.index(0)
+        card.excerpt, card.context = fact["text"], fact["context"]
+        card.explanation = _text(raw.get("explanation"))[:300]
+        if len(card.explanation) < 8 or not contains_phrase(card.explanation, answer) or (
+                hindi and LATIN.search(card.explanation)):
+            card.explanation = ""
+        issue = strict_evidence_issue(question=prompt_en, answer=answer_en, excerpt=card.excerpt, source=subject.url,
+                                      distractors=wrong_en)
+        if issue in {"evidence-unrelated-to-question", "question-year-not-in-evidence", "question-detail-not-in-evidence"}:
+            for wider in ((f"{fact['prev']} {fact['text']}" if fact.get("prev") else ""),
+                          (f"{fact['text']} {fact['next']}" if fact.get("next") else "")):
+                if wider and wider in subject.text and not _UNSAFE.search(wider) and not strict_evidence_issue(
+                        question=prompt_en, answer=answer_en, excerpt=wider, source=subject.url, distractors=wrong_en):
+                    card.excerpt, issue = wider, None
+                    break
+        if issue:
+            return None, issue
+        if hindi:
+            if DEVANAGARI.search(answer) and not alias_confirmed(answer, answer_en):
+                return None, "implausible-answer-alias"
+            if contains_phrase(prompt, answer):
+                return None, "answer-in-question"
+        if any(contains_phrase(w, answer_en) or contains_phrase(answer_en, w) for w in wrong_en):
+            return None, "overlapping-options"
+        if category in {"cricket", "football"} and _PRESENT_TEAM_Q.search(prompt_en):
+            return None, "volatile-fact"
+        if _VOLATILE_Q.search(prompt_en) or _VOLATILE_Q.search(prompt):
+            return None, "volatile-fact"
+        if _RECORD_Q.search(prompt_en) and category in {"cricket", "football", "kpop", "bollywood", "tv-serials"} \
+                and not re.search(r"\b(1[5-9]|20)\d{2}\b", prompt_en):
+            return None, "unbounded-record"
+        if _VARIANT.search(card.excerpt):
+            return None, "disputed-account"
+        if is_example(fact["text"], answer_en) and re.match(r"(?i)(in |on |at |for )?(which|what)\b", prompt_en) \
+                and not _BOUNDED.search(prompt_en) and category not in {"indian-foods", "general-knowledge"}:
+            return None, "example-from-a-list"
+        if category in {"cricket", "football"} and _OWN_NATION_Q.search(prompt_en) and _WITH_Q.search(prompt_en) \
+                and not _VERSUS_Q.search(prompt_en) and not re.search(r"(?i)\b(ipl|club|franchise|league)\b", prompt_en):
+            return None, "trivial-question"
+        if _TRIVIAL_Q.search(prompt_en) or fold(answer_en).removeprefix("the ") in _OBVIOUS.get(category, ()):
+            return None, "trivial-question"
+        if category in {"cricket", "football"} and re.search(r"(?i)\b(final|semi-?final|match|series|test|odi|t20i?|innings|season)\b", prompt_en) \
+                and not _YEAR.search(prompt_en) and not _YEAR.search(answer_en) and not re.search(r"(?i)\b(debut|first|last|final (test|odi|match|international)|nickname)\b", prompt_en):
+            return None, "missing-event-context"
+        if category in {"cricket", "football"} and _sport_kind(subject) == "player" \
+                and own_country(subject.description, prompt_en, answer_en):
+            return None, "trivial-question"
+        if gives_away(prompt_en, answer_en, wrong_en):
+            return None, "answer-hinted-in-question"
+        if _YEAR.search(answer_en) and sum(bool(_YEAR.search(w)) for w in wrong_en) >= 2:
+            # Stamping one year on every option tends to invent events that never happened.
+            return None, "year-stamped-options"
+        if category == "indian-foods" and (_ABROAD.search(f"{answer_en} {prompt_en}") or _BOTANY.search(card.excerpt)):
+            return None, "off-category"
+        if len(answer_en.split()) > 5 or len(answer) > 34:
+            return None, "answer-too-long"
+        if any(int(y) >= datetime.now(UTC).year for y in re.findall(r"\b(20\d{2})\b", f"{prompt_en} {answer_en}")):
+            return None, "unsettled-event"
+        if re.search(r"(?i)\b(not|never|except|isn't|wasn't|didn't)\b", prompt_en):
+            return None, "negative-question"
+        card.content_format = "trivia" if rng.random() < 0.6 else "quiz"
+        card.concept = f"fact:{fold(subject.title)}:{fold(answer_en)}"
+    else:
+        labels = _texts(raw.get("options"))
+        labels_en = _texts(raw.get("optionsEn")) if hindi else labels
+        versus = [_find_subject(v, subjects) for v in raw.get("versus") or []] if isinstance(raw.get("versus"), list) else []
+        if not labels and len(versus) == 2 and all(versus):
+            labels_en = [s.pictured_name for s in versus if s]
+            labels = [s.pictured.get("hindi") or "" for s in versus if s] if hindi else labels_en
+        if not 2 <= len(labels) <= 4 or not all(labels):
+            return None, "invalid-options"
+        if len(versus) == 2 and all(versus) and versus[0] is not versus[1] and len(labels) == 2:
+            if category in {"cricket", "football"} and _sport_kind(versus[0]) != _sport_kind(versus[1]):
+                return None, "mismatched-pairing"
+            if len(labels_en) == 2 and all(
+                    fi.names_subject(label, s.pictured_name, fi.subject_kind(s.pictured["description"]))
+                    or fi.names_subject(label, s.name) for label, s in zip(labels_en, versus, strict=True)):
+                card.versus = [s for s in versus if s]
+                card.subject = card.subject or versus[0]
+        if subjects and card.subject is None:
+            card.subject = next((s for s in subjects.values() if prompt_en and (
+                fi.names_subject(prompt_en, s.pictured["title"]) or fi.names_subject(prompt_en, s.title))), None)
+            if card.subject is None:
+                return None, "unknown-subject"
+        if not subjects:
+            card.theme = _text(raw.get("subject"))[:80] or (themes or [""])[0]
+        formats = formats_for(category)
+        if kind == "this_or_that" and (len(labels) != 2 or "this_or_that" not in formats):
+            kind = card.kind = "poll"
+        card.labels, card.labels_en = labels, labels_en if len(labels_en) == len(labels) else []
+        card.content_format = kind
+        if _LAZY.search(prompt) or _LAZY.search(prompt_en):
+            return None, "lazy-poll"
+        if _POLL_AS_FACT.search(prompt_en):
+            return None, "factual-question-as-poll"
+        if any(fold(label) in {"yes", "no", "maybe", "हाँ", "नहीं", "हा", "शायद"} or label in {"हाँ", "हां", "नहीं", "शायद"} for label in labels):
+            return None, "yes-no-poll"
+        if sum(bool(re.match(r"(?i)(very|moderately|somewhat|slightly|not at all|not \w+ at all|neutral|can.?t say|extremely|highly)\b", label)) for label in card.labels_en) >= 2:
+            return None, "rating-scale-poll"
+
+    issue = language_issue(language, card.prompt, card.labels)
+    if issue:
+        return None, issue
+    english = " ".join([card.prompt_en, *card.labels_en])
+    shown = " ".join([card.prompt, *card.labels])
+    if _UNSAFE.search(english) or _UNSAFE_HI.search(shown) or (category != "mythology" and _UNSAFE_HI_DEATH.search(shown)):
+        return None, "sensitive-topic"
+    if gambling_word(english):
+        return None, "gambling-language"
+    if len({fold(label) for label in card.labels}) != len(card.labels):
+        return None, "duplicate-options"
+    card.content_type = _content_type(category, card.content_format, card.prompt_en, rng)
+    return card, None
+
+
+def quality_issue(card: Card, *, category: str, language: str, history: list[PublishedPrompt],
+                  settings: dict[str, Any] | None = None) -> str | None:
+    """Run the same checks the API applies, before any verification call is spent."""
+    from app.modules.content.quality import (
+        Candidate,
+        QualityThresholds,
+        QualityWeights,
+        evaluate_candidate,
+    )
+    from app.modules.content.verification import verify_moment
+    from scripts.content_gen.agent import (
+        lazy_poll_issue,
+        mobile_prompt_issue,
+        off_category_topic_issue,
+        opinion_in_knowledge_issue,
+        volatile_fact_issue,
+    )
+    from scripts.content_gen.taxonomy import format_to_tags
+
+    settings = settings or {}
+    fmt = card.content_format
+    issue = (mobile_prompt_issue(card.prompt, card.labels) or lazy_poll_issue(fmt, card.prompt_en or card.prompt)
+             or opinion_in_knowledge_issue(fmt, card.prompt_en or card.prompt)
+             or off_category_topic_issue(category, card.prompt_en or card.prompt, card.labels_en or card.labels))
+    if not issue and card.is_quiz:
+        issue = volatile_fact_issue(card.prompt_en or card.prompt)
+    if issue:
+        return issue
+    scoring = "correct_option" if card.is_quiz else "none"
+    tags = format_to_tags(fmt, category)
+    evidence = card.evidence(language)
+    source = card.subject.url if evidence and card.subject else None
+    concept = shared_concept(card.concept or None, card.prompt)
+    dup = settings.get("duplicates") or {}
+    issue = duplicate_reason(prompt=card.prompt, language=language, concept=concept, topic_id=None, history=history,
+                             similarity_threshold=dup.get("nearSimilarity"))
+    if issue:
+        return issue
+    if card.is_quiz:
+        pages = {card.subject.url: card.subject.text} if card.subject else {}
+        result = verify_moment(card.prompt, card.options, scoring_mode=scoring, content_format=fmt,
+                               content_type=card.content_type, tags=tags, evidence=evidence, fetch=pages.get)
+        if result.status != "verified":
+            return result.reason or "unverified"
+        if not evidence and not result.method.startswith("deterministic"):
+            return "unverified"
+        card.verdict = {"local": result.method}
+    quality = settings.get("quality") or {}
+    kwargs: dict[str, Any] = {}
+    if quality.get("weights"):
+        total = sum(quality["weights"].values()) or 1
+        kwargs["weights"] = QualityWeights(**{k: v / total for k, v in quality["weights"].items()})
+    if quality.get("approveThreshold") is not None:
+        kwargs["thresholds"] = QualityThresholds(float(quality["approveThreshold"]), float(quality.get("reviewThreshold", 75)))
+    candidate = Candidate(prompt=card.prompt, options=card.options, category=category, language=language,
+                          content_format=fmt, content_type=card.content_type, scoring_mode=scoring, tags=tags,
+                          content_class=content_class(category, card), source_reference=source, concept_id=concept,
+                          concept_key=card.concept or None, explanation=card.explanation or None, evidence=evidence,
+                          history=history)
+    if evidence and card.subject:
+        # The excerpt was just checked against this retrieved article.
+        candidate.extra["fetch"] = {card.subject.url: card.subject.text}.get
+    result_q = evaluate_candidate(candidate, **kwargs)
+    card.score = result_q.overall_score
+    if result_q.outcome != "approved":
+        return result_q.rejection_reasons[0] if result_q.rejection_reasons else "quality-review"
+    return None
+
+
+def content_class(category: str, card: Card) -> str:
+    if card.is_quiz:
+        return "educational" if category in {"general-knowledge", "mythology"} else "evergreen"
+    return "opinion"
+
+
+def judge(card: Card, verdict: Any, language: str) -> str | None:
+    """Fail closed: every check must be explicitly true and the blind choice must match."""
+    if not isinstance(verdict, dict):
+        return "verification-missing"
+    choice = verdict.get("choice")
+    if type(choice) is not int or choice != card.correct:
+        return "verifier-disagrees"
+    for name in ("supported", "unique", "clear", "plausible", "suitable", *(("translationOk",) if language == "hi" else ())):
+        if verdict.get(name) is not True:
+            return f"verifier-{name}"
+    return None
+
+
+# ------------------------------------------------------------------ pool run
+
+COUNT_NAMES = ("attempted", "generated", "validated", "verified", "rejected", "held", "newlyPublished", "recovered", "failed")
+
+
+@dataclass
+class PoolResult:
+    category: str
+    language: str
+    target: int
+    cards: list[Card] = field(default_factory=list)
+    counts: Counter[str] = field(default_factory=lambda: Counter({n: 0 for n in COUNT_NAMES}))
+    rejections: list[dict[str, str]] = field(default_factory=list)
+    error: str = ""
+    deferred: str = ""
+    tried: set[str] = field(default_factory=set)
+    # Verified or validated surplus, used only when the API turns a chosen card away.
+    spares: list[Card] = field(default_factory=list)
+
+    @property
+    def key(self) -> str:
+        return f"{self.category}:{self.language}"
+
+    def reject(self, prompt: str, stage: str, reason: str) -> None:
+        self.counts["rejected"] += 1
+        self.rejections.append({"prompt": prompt[:200], "stage": stage, "reason": reason[:200]})
+
+
+_DEBUT = re.compile(r"(?i)\b(debut\w*|first (film|movie|lead\w*|starring|acting|screen|television|tv|show|serial|single|song|album|role)"
+                    r"|launch(ed|ing)? (his|her|their)|began (his|her|their)|start(ed)? (his|her|their))\b")
+_AWARD = re.compile(r"(?i)\b(award|prize|filmfare|oscar|honou?r)\b")
+
+
+def _similar_in_batch(card: Card, others: list[Card], *, strict: bool = True) -> str | None:
+    from app.modules.content.duplicates import token_similarity
+
+    for other in others:
+        if card.subject_key and card.subject_key == other.subject_key:
+            return "same-subject-in-batch"
+        if {s.sid + s.title for s in card.versus} & {s.sid + s.title for s in [*other.versus, *([other.subject] if other.subject else [])]}:
+            return "same-subject-in-batch"
+        if card.subject and any(card.subject.title == s.title for s in other.versus):
+            return "same-subject-in-batch"
+        if strict and opening(card.prompt) == opening(other.prompt):
+            return "repeated-template"
+        if strict and card.is_quiz and other.is_quiz and _AWARD.search(card.prompt_en) and _AWARD.search(other.prompt_en):
+            return "too-many-award-questions"
+        if strict and card.is_quiz and other.is_quiz and _DEBUT.search(card.prompt_en) and _DEBUT.search(other.prompt_en):
+            return "too-many-debut-questions"
+        if token_similarity(card.prompt, other.prompt) >= 0.45:
+            return "near-duplicate-in-batch"
+        if card.is_quiz and other.is_quiz and NUMERIC.match(card.labels_en[card.correct] if card.labels_en else "x") \
+                and NUMERIC.match(other.labels_en[other.correct] if other.labels_en else "x"):
+            return "too-many-numeric-answers"
+        if card.concept and card.concept == other.concept:
+            return "concept-duplicate"
+    return None
+
+
+def has_picturable_subject(card: Card) -> bool:
+    return bool(image_plan(card)[0])
+
+
+def image_plan(card: Card) -> tuple[list[tuple[str, Subject]], str]:
+    """Which subjects may illustrate this card: [("prompt"|"0"|"1", subject)]."""
+    if card.versus:
+        if all(s.image and (fi.names_subject(label, s.pictured_name, fi.subject_kind(s.pictured["description"]))
+                            or (s.related and fi.names_subject(label, s.title)))
+               for s, label in zip(card.versus, card.labels_en, strict=False)):
+            return [(str(i), s) for i, s in enumerate(card.versus)], ""
+    subject = card.subject
+    if subject is None:
+        return [], "no-subject"
+    if not subject.image:
+        return [], "no-licensed-image"
+    kind = fi.subject_kind(subject.pictured["description"])
+    text = card.prompt_en or card.prompt
+    named = fi.names_subject(text, subject.pictured["title"], kind) or (
+        not subject.related and subject.page.get("requested") and fi.names_subject(text, subject.page["requested"], kind))
+    if not named and subject.pictured.get("hindi") and DEVANAGARI.search(card.prompt):
+        named = contains_phrase(card.prompt, subject.pictured["hindi"])
+    if not named and subject.related and fi.names_subject(text, subject.title):
+        # A poster-less work may be shown through its lead, when the work's article names them.
+        # Beside a question asking for another person, that face would mislead.
+        if card.is_quiz and _CAST_Q.search(text):
+            crew = re.search(r"(?i)\b(direct|compos|produc|creat|wr[io]t|choreograph)", text)
+            if not crew or re.search(r"(?i)director|filmmaker|producer|composer|writer|creator", subject.pictured["description"]):
+                return [], "image-could-mislead"
+        named = True
+    if not named:
+        return [], "subject-not-in-question"
+    if card.is_quiz:
+        answer = card.labels_en[card.correct]
+        if fi.reveals_answer(subject.pictured["title"], answer, kind):
+            return [], "image-would-reveal-answer"
+        if any(fi.names_subject(label, subject.pictured["title"], kind) or contains_phrase(subject.pictured_name, label)
+               for label in card.labels_en):
+            return [], "image-matches-an-option"
+        info = subject.image
+        if len(fold(answer)) > 3 and contains_phrase(info.get("file", "").replace("_", " "), answer):
+            return [], "image-would-reveal-answer"
+    return [("prompt", subject)], ""
+
+
+def generate_pool(job: dict[str, Any], *, ledger: BudgetLedger, history: list[PublishedPrompt], recent_prompts: list[str],
+                  recent_subjects: list[str], registry: fi.ImageRegistry, settings: dict[str, Any] | None = None,
+                  headlines: list[dict[str, Any]] | None = None, call: Callable[..., Any] = chat_json,
+                  finder: Callable[..., list[Subject]] = discover, rng: random.Random | None = None,
+                  sleep: Callable[[float], None] = time.sleep, result: PoolResult | None = None,
+                  retry_only: bool = False) -> PoolResult:
+    """One pass over a pool. With retry_only, spend spare budget to fill a shortfall."""
+    category, language = job["category"], job["language"]
+    target = int(job["count"])
+    quiz_target, poll_target = int(job.get("quizTarget") or 0), int(job.get("pollTarget") or 0)
+    settings = settings or {}
+    rng = rng or random.Random()
+    result = result or PoolResult(category, language, target)
+    key = result.key
+    have_q = sum(c.is_quiz for c in result.cards)
+    need_q, need_p = max(0, quiz_target - have_q), max(0, poll_target - (len(result.cards) - have_q))
+    # Polls that filled in for missing quizzes give way when a retry finds quizzes.
+    filler = [c for c in result.cards if not c.is_quiz][poll_target:] if retry_only and need_q else []
+    if retry_only and need_q and ledger.blocked("verification", key, retry=True):
+        filler = []
+        need_q = 0
+        if poll_target and category != "general-knowledge":
+            need_p = target - len(result.cards)
+    if need_q + need_p == 0:
+        return result
+    budget_n = ledger.budget.candidates_per_pool
+    ask_q = min(8, max(need_q * 2 + 1, round(budget_n * need_q / (need_q + need_p)))) if need_q else 0
+    ask_p = min(7, max(need_p + 2, budget_n - ask_q if not need_q else need_p + 2)) if need_p else 0
+
+    subjects: list[Subject] = []
+    themes: list[str] = []
+    if category in SUBJECTS:
+        try:
+            subjects = finder(category, language, want=min(10, max(5, ask_q + min(ask_p, 3))), recent=recent_subjects,
+                              registry=registry, rng=rng, headlines=headlines, need_facts=bool(need_q),
+                              exclude={c.subject_key for c in result.cards} | result.tried)
+        except Exception as exc:  # noqa: BLE001
+            result.error = f"discovery-failed: {exc}"[:200]
+            return result
+        if not subjects:
+            result.error = "sources-unavailable"
+            return result
+        result.tried |= {s.title for s in subjects}
+    else:
+        pool_themes = POLL_THEMES.get(category, [])
+        seen = {fold(s) for s in recent_subjects[:30]}
+        themes = [t for t in pool_themes if fold(t) not in seen] or list(pool_themes)
+        themes = rng.sample(themes, min(len(themes), ask_p + 1))
+
+    overrides = settings.get("promptOverrides") or {}
+    suffix = " ".join(filter(None, [settings.get("promptSuffix") or "", overrides.get(f"{category}:{language}") or overrides.get(category) or ""]))
+    feedback = [f"{r['reason']}: {r['prompt'][:80]}" for r in result.rejections[-8:]] if retry_only else None
+    messages = generation_messages(category, language, subjects, quizzes=ask_q, polls=ask_p, avoid=recent_prompts,
+                                   rng=rng, feedback=feedback, themes=themes, suffix=suffix)
+    try:
+        if retry_only:
+            sleep(ledger.budget.retry_backoff_seconds)
+        payload = budgeted_call(ledger, "generation", key, messages, retry=retry_only, temperature=0.7, call=call)
+    except BudgetExhausted as exc:
+        if not retry_only:
+            result.deferred = str(exc)
+        return result
+    except Exception as exc:  # noqa: BLE001
+        result.counts["attempted"] += 1
+        result.error = f"generation-failed: {exc}"[:200]
+        return result
+    result.counts["attempted"] += 1
+    result.error = ""
+    raw_cards = list(payload.get("cards") or []) if isinstance(payload.get("cards"), list) else []
+    for name, kind in (("quizzes", "quiz"), ("polls", "poll")):
+        for raw in payload.get(name) if isinstance(payload.get(name), list) else []:
+            if isinstance(raw, dict):
+                raw_cards.append({**raw, "kind": "quiz" if kind == "quiz" else (raw.get("kind") if raw.get("kind") == "this_or_that" else "poll")})
+    if not raw_cards:
+        result.error = "generation-empty"
+        return result
+
+    by_id = {s.sid: s for s in subjects}
+    quizzes: list[Card] = []
+    polls: list[Card] = []
+    for raw in raw_cards[:16]:
+        if isinstance(raw, dict) and ((raw.get("kind") == "quiz" and not need_q) or (raw.get("kind") != "quiz" and not need_p)):
+            continue
+        result.counts["generated"] += 1
+        prompt = _text(_unpair(raw).get("prompt")) if isinstance(raw, dict) else ""
+        try:
+            card, issue = build_card(raw, category=category, language=language, subjects=by_id, rng=rng, themes=themes)
+            if card and not issue:
+                issue = quality_issue(card, category=category, language=language, history=history, settings=settings)
+        except Exception as exc:  # noqa: BLE001 - one malformed candidate must not sink the pool
+            card, issue = None, f"validation-error: {type(exc).__name__}"
+        if card and not issue:
+            issue = _similar_in_batch(card, [*result.cards, *(quizzes if card.is_quiz else polls)], strict=False)
+        if issue or card is None:
+            result.reject(prompt, "validation", issue or "invalid")
+            continue
+        result.counts["validated"] += 1
+        (quizzes if card.is_quiz else polls).append(card)
+
+    quizzes.sort(key=lambda c: (not has_picturable_subject(c), -c.score))
+    polls.sort(key=lambda c: (not has_picturable_subject(c), -c.score))
+    verified: list[Card] = []
+    if quizzes:
+        batch = quizzes[: need_q + 3]
+        try:
+            reply = budgeted_call(ledger, "verification", key, verification_messages(batch, category, language),
+                                  retry=retry_only, temperature=0.0, call=call)
+            rows = reply.get("results") if isinstance(reply.get("results"), list) else []
+            verdicts = {row.get("id"): row for row in rows if isinstance(row, dict) and type(row.get("id")) is int}
+        except Exception as exc:  # noqa: BLE001 - fail closed for quizzes only
+            verdicts = {}
+            result.error = f"verification-failed: {exc}"[:200]
+        for i, card in enumerate(batch):
+            issue = judge(card, verdicts.get(i), language)
+            if issue:
+                detail = _text((verdicts.get(i) or {}).get("issue"))
+                result.reject(card.prompt, "verification", f"{issue}: {detail}" if detail else issue)
+                continue
+            card.verdict["model"] = "passed"
+            result.counts["verified"] += 1
+            verified.append(card)
+    if not retry_only:
+        ledger.release(key, "verification")
+
+    chosen = [c for c in result.cards if c not in filler]
+
+    def take(pool: list[Card], n: int) -> None:
+        # Prefer varied wording first; a shared opening alone does not waste a verified card.
+        for strict in (True, False):
+            for card in pool:
+                if n <= 0 or len(chosen) >= target:
+                    return
+                if card not in chosen and not _similar_in_batch(card, chosen, strict=strict):
+                    chosen.append(card)
+                    n -= 1
+
+    take(polls, need_p)
+    take(verified, need_q)
+    take(filler, target)
+    # Fill any gap with surplus cards of an allowed kind.
+    take(verified, target)
+    if poll_target and category != "mythology":
+        take(polls, min(target, 2) if quiz_target else target)
+    chosen.sort(key=lambda c: not c.is_quiz)
+    result.cards = chosen
+    spare_pool = [*result.spares, *verified, *(polls if poll_target else [])]
+    result.spares = [c for c in spare_pool if c not in chosen][:4]
+    return result

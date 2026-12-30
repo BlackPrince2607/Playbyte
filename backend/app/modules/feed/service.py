@@ -115,7 +115,14 @@ def _hindi_display(text: str | None) -> str:
 def media_url(key: str | None) -> str | None:
     if not key:
         return None
-    return get_object_storage().public_url("moment-media", key)
+    from app.modules.content.media import normalize_media_key
+
+    try:
+        cleaned = normalize_media_key(key)
+    except ValueError:
+        # A malformed key would only produce a broken URL.
+        return None
+    return get_object_storage().public_url("moment-media", cleaned) if cleaned else None
 
 
 async def interest_ids(session: AsyncSession, user_id: UUID | None, guest_id: UUID | None) -> set[UUID]:
@@ -220,8 +227,15 @@ def _trivia_option_count_ok(m: Moment) -> bool:
     return len(options) == 4 and sum(bool(option.is_correct) for option in options) == 1
 
 
+_NUMERIC_LABEL_RE = re.compile(r"^[\d\s.,:%+\-−×/=₹$€£()°]+$")
+
+
 def _localized_copy(value: str | None, hindi_value: str | None, content_lang: str, lang: str | None) -> str:
     if content_lang == "hi":
+        raw = (value or "").strip()
+        # Years and scores read the same in Hindi.
+        if raw and any(ch.isdigit() for ch in raw) and _NUMERIC_LABEL_RE.match(raw):
+            return raw
         return _hindi_display(value)
     return _hindi_display(hindi_value) if _wants_hindi(lang) else _latin_display(value)
 
@@ -1001,12 +1015,29 @@ def serialize_moment(
     def _option_label(o: Any) -> str:
         return _localized_copy(o.label, getattr(o, "label_hi", None), content_lang, lang)
 
+    from app.modules.content.media import public_option_meta, public_prompt_meta, stored_media
+
+    details = getattr(m, "quality_details", None)
+    media = stored_media(details)
+    prompt_url = media_url(m.prompt_image_key)
+    media_fields: dict[str, Any] = {}
+    if media:
+        media_fields["promptImage"] = public_prompt_meta(details, m.prompt_image_key) if prompt_url else None
+        media_fields["imageStatus"] = media.get("status")
+        media_fields["imageRequired"] = media.get("requirement") == "required"
+        media_fields["contentFormat"] = getattr(m, "content_format", None)
+
+    def _option_media(o: Any) -> dict[str, Any]:
+        meta = public_option_meta(details, o.sort_order, o.image_key) if media else None
+        return {"image": meta} if meta else {}
+
     return {
         "type": "moment",
         "id": str(m.id),
         "cardType": m.type,
         "prompt": prompt,
-        "promptImageUrl": media_url(m.prompt_image_key),
+        "promptImageUrl": prompt_url,
+        **media_fields,
         "promptVideoUrl": getattr(m, "prompt_video_url", None) or None,
         "scoringMode": m.scoring_mode,
         "tags": tags or [],
@@ -1019,6 +1050,7 @@ def serialize_moment(
                 "id": str(o.id),
                 "label": _option_label(o),
                 "imageUrl": media_url(o.image_key),
+                **_option_media(o),
                 "sortOrder": o.sort_order,
             }
             for o in options
