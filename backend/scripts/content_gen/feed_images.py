@@ -39,7 +39,7 @@ _UNSUITABLE = re.compile(
     r"(?i)\b(nude|nudity|naked|erotic\w*|topless|corpse|dead bod\w+|autopsy|massacre|lynching|gore|cadaver|dissection|"
     r"genital\w*|pornograph\w*|sexual|violence|riots?|mugshot|caricature|screenshot|placeholder|no image|"
     r"locator maps?|location maps?|maps? of|diagrams?|flow ?charts?|coat of arms|signatures? of|autographs?|"
-    r"wordmark|qr code|execution of|funeral of)\b"
+    r"wordmark|qr code|execution of|funeral of|decapitat\w*|behead\w*)\b"
 )
 _UNSUITABLE_NAME = re.compile(r"(?i)(^|\b)(logo|signature|autograph|map|chart|diagram|icon|flag of)\b")
 _PERSON = re.compile(
@@ -201,6 +201,23 @@ def subject_kind(description: str) -> str:
     if _GROUP.search(description or ""):
         return "group"
     return "person" if _PERSON.search(description or "") else "thing"
+
+
+def shared_portrait(info: dict[str, Any] | None, title: str, description: str) -> bool:
+    """An uncropped photo naming the person beside someone else may be dominated by the other face."""
+    if not info or subject_kind(description) != "person":
+        return False
+    name = re.sub(r"[_]", " ", info.get("file", ""))
+    if re.search(r"(?i)crop", name):
+        return False
+    who = re.escape(base_title(title))
+    other = r"[A-Z][a-z]+ [A-Z][a-z]+"
+    joint = r"(?:,\s*|\s+(?:and|&|with|alongside|along with)\s+)"
+    found = re.search(rf"(?i:{who})(?i:{joint})({other})|({other})(?i:{joint})(?i:{who})", name)
+    if not found:
+        return False
+    around = name[found.start(1 if found.group(1) else 2):][:40]
+    return not re.search(r"(?i)\b(trophy|award|cup|medal|prime|chief|new|world|film|the)\b", around)
 
 
 # ------------------------------------------------------------------ matching

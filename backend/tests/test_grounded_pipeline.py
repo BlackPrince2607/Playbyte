@@ -774,3 +774,25 @@ def test_opponent_in_a_whole_tournament_is_ambiguous():
     assert not g.open_opponent("Which team did Babar Azam face in the 2017 Champions Trophy final?")
     assert not g.open_opponent("Which team did Shubman Gill face when he scored his first Test century?")
     assert not g.open_opponent(QUESTION)
+
+
+def test_undated_club_membership_is_rejected():
+    now = "She represents Railways in domestic cricket and Gujarat Giants in the Women's Premier League."
+    assert g.article_facts(now, category="cricket") == []
+    subj = subject("Renuka Singh", fact=now)
+    raw = quiz_raw(prompt="Which team did Renuka Singh represent in the Women's Premier League?", answer="Gujarat Giants",
+                   distractors=["Royal Challengers Bengaluru", "Delhi Capitals", "Mumbai Indians"])
+    assert build(raw, subj=subj)[1] == "volatile-fact"
+    assert g.open_membership("Which IPL side did Bhuvneshwar Kumar play for when it won the title?")
+    assert g.open_membership("Which club did Thibaut Courtois win a La Liga title with?")
+    assert not g.open_membership(QUESTION)
+    assert not g.open_membership("Which IPL team did Faf du Plessis help win two titles?")
+    assert not g.open_membership("Which team did Axar Patel face on his Test debut?")
+    assert not g.open_membership("Which state team did Sanju Samson make his first-class debut for?")
+
+
+def test_overlapping_compass_regions_are_not_distractors():
+    assert g.overlapping_region("southern Siberia", "Eastern Siberia")
+    assert g.overlapping_region("eastern Australia", "Southern Australia")
+    assert not g.overlapping_region("eastern Australia", "New Zealand")
+    assert not g.overlapping_region("Kerala", "Goa")

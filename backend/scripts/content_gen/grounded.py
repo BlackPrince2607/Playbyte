@@ -192,7 +192,7 @@ _VOLATILE = re.compile(
     r"(?i)\b(currently|current|presently|as of|to date|so far|since \d{4}|upcoming|scheduled|is set to|will be|"
     r"expected to|will (?:host|be|take|play|release|star|feature)|is to be|set to|reportedly|rumou?r\w*|allegedly|is believed|believed to|said to|according to some|some sources|"
     r"disputed|debated|unclear|possibly|perhaps|probably|may have|might have|citation|this article|see also|"
-    r"plays for|who plays as|captains the|is the captain|serves as|incumbent|net worth|followers|subscribers|"
+    r"plays for|who plays as|(?:he|she|who) (?:also )?represents|is contracted|plays (?:domestic|club|franchise|t20|league) cricket|captains the|is the captain|serves as|incumbent|net worth|followers|subscribers|"
     r"according to|asserts?|argues?|opines?|writes that|wrote that|notes that|noted that|states that|stated that|"
     r"scholars?|historians?|critics?|reviewers?|etymolog\w*|derives from|derived from the|the (?:word|term|name) .{0,30}(?:means|comes|derives)|"
     r"has (?:won|scored|taken|received|earned|appeared|starred|played|sold)|have (?:won|sold)|"
@@ -325,6 +325,8 @@ def article_facts(raw: str, *, limit: int = 9, rng: random.Random | None = None,
             if re.search(r"(?i)\b(one of the (greatest|best|finest|most)|considered|regarded as|widely (seen|viewed|hailed)|arguably|greatest)\b", sentence):
                 continue
             if category == "indian-foods" and re.search(r"(?i)indian subcontinent|south asia", sentence):
+                continue
+            if category in {"cricket", "football"} and _CURRENT_SIDE.search(sentence):
                 continue
             if re.search(r"[\u0900-\u0DFF\uAC00-\uD7AF\u4E00-\u9FFF]", sentence) and len(sentence) > 260:
                 continue
@@ -495,7 +497,8 @@ def discover(category: str, language: str, *, want: int, recent: list[str], regi
         if ident in taken or page["title"] in exclude:
             continue
         info = infos.get(pictured["file"]) if pictured["file"] else None
-        if fi.image_issue(info) or registry.in_use(ident, language):
+        if fi.image_issue(info) or fi.shared_portrait(info, pictured["title"], pictured["description"]) \
+                or registry.in_use(ident, language):
             if not registry.in_use(ident, language):
                 spare.append((page, pictured, None, trend))
             continue
@@ -607,10 +610,10 @@ def generation_messages(category: str, language: str, subjects: list[Subject], *
             "and the subject must not have other true answers in real life. Add the year, event or work when needed to make it unambiguous.",
             "Give 5 distractors: real, well-known things of exactly the same type, era, region and length as the answer, that are definitely wrong. "
             "Keep them short, without adding a country to every place. "
-            "Do not choose an answer that contains a year. "
+            "Do not choose an answer that contains a year or a compass region such as 'southern Siberia' or 'eastern Australia'. "
             "Never invent events, titles or award names. Never use anything mentioned in that subject's facts, a parent or subsidiary of the answer, "
             "or another name for the answer. People used as distractors share the answer's gender and profession.",
-            "Never write 'according to', 'the supplied account', 'the text' or 'the fact'. Ask in the past tense about teams and roles. "
+            "Never write 'according to', 'the supplied account', 'the text' or 'the fact'. Ask in the past tense about teams and roles, and always name the year of that spell. Skip facts about the team someone plays for now. "
             "No negation questions. No questions about current roles, ages, birth dates, nationality, or records that may change.",
             "Pick the most interesting, well-known fact a casual fan has a fair chance of knowing. Avoid obscure dates, exact counts, minor awards and future events. "
             "At most one question may have a year as its answer and at most one may be about an award. `explanation` is one short sentence naming the answer.",
@@ -694,7 +697,8 @@ def verification_messages(cards: list[Card], category: str, language: str) -> li
         "Also false when the evidence lists several valid answers of the same kind, when the question is open-ended (what did X achieve / win / do) and the subject has other achievements of that kind, "
         "or when the evidence presents one opinion, legend or disputed origin among several. "
         "Also false when a wrong option is another name, a parent company or a part of the answer, when the evidence offers the answer "
-        "as one example ('including', 'such as', 'a popular'), or when the evidence itself says accounts differ.\n"
+        "as one example ('including', 'such as', 'a popular'), or when the evidence itself says accounts differ. "
+        "Also false when the evidence only states a player's present team and the question turns it into an undated past one.\n"
         "clear: the question is self-contained, grammatical, unambiguous, and does not give away its answer. "
         "False if it refers to an event without saying which one (missing year, tournament or work), if the answer does not fit the question word, "
         "or if it rests on an opinion such as 'one of the greatest'. False when a place named in the question points to the answer "
@@ -891,6 +895,32 @@ def open_opponent(question: str) -> bool:
     return bool(_OPPONENT_Q.search(question) and _TOURNAMENT.search(question) and not _ONE_MATCH.search(question))
 
 
+# A present-day club says nothing about the clubs a player turned out for before.
+_CURRENT_SIDE = re.compile(r"(?i)\b(he|she|who|and)\s+(also\s+|domestically\s+)?(represents|plays)\b|\b(is|are) (currently )?(contracted|signed|under contract)\b|"
+                           r"\b(he|she) is (an? |the )?(captain|vice-captain|member|player) (of|for)\b|\bdomestically,? (he|she) (plays|represents)\b")
+_CLUB_Q = re.compile(r"(?i)\b(which|what) (?:[\w'-]+ ){0,3}(team|side|club|franchise|outfit)\b")
+_MEMBERSHIP_Q = re.compile(r"(?i)\b(represent\w*|play(ed)? (for|with)|played for|turn(ed)? out|win|won|captain(ed)?|led|lead|guide[d]?|help(ed)?|"
+                           r"join(ed)?|sign(ed)?|move[d]?|with|for|coach(ed)?|manage[d]?)\b")
+_ONE_SPELL = re.compile(r"(?i)\b((1[5-9]|20)\d{2}|first|last|debut\w*|maiden|only|inaugural|after|before|following|"
+                        r"(two|three|four|five|six|seven|eight|\d+) (titles|trophies|cups|seasons|years|times)|twice|thrice|"
+                        r"most|longest|record|treble|double)\b")
+
+
+def open_membership(question: str) -> bool:
+    """'Which IPL side did X play for when it won the title?' fits every club X won with."""
+    return bool(_CLUB_Q.search(question) and _MEMBERSHIP_Q.search(question) and not _ONE_SPELL.search(question)
+                and not _VERSUS_Q.search(question) and not _OPPONENT_Q.search(question))
+
+
+_COMPASS = re.compile(r"(?i)^(?:the )?((?:north|south|east|west)[\w-]*ern|central)\s+(?:part of\s+|region of\s+)?(.+)$")
+
+
+def overlapping_region(answer: str, wrong: str) -> bool:
+    """'Southern Siberia' and 'Eastern Siberia' overlap, so both can be right."""
+    a, b = _COMPASS.match(answer.strip()), _COMPASS.match(wrong.strip())
+    return bool(a and b and fold(a.group(2)) == fold(b.group(2)))
+
+
 _TEAM_Q = re.compile(r"(?i)^(which|what) (team|side|country|nation|club|franchise)\b")
 
 
@@ -1038,7 +1068,7 @@ def build_card(raw: Any, *, category: str, language: str, subjects: dict[str, Su
                 continue
             if contains_phrase(label_en, answer_en) or contains_phrase(answer_en, label_en) or len(label) > 34:
                 continue
-            if contains_phrase(label, answer) or contains_phrase(answer, label):
+            if contains_phrase(label, answer) or contains_phrase(answer, label) or overlapping_region(answer_en, label_en):
                 continue
             if bool(NUMERIC.match(label_en)) != bool(NUMERIC.match(answer_en)):
                 continue
@@ -1114,6 +1144,11 @@ def build_card(raw: Any, *, category: str, language: str, subjects: dict[str, Su
         if category in {"cricket", "football"} and _sport_kind(subject) == "player" \
                 and own_country(subject.description, prompt_en, answer_en):
             return None, "trivial-question"
+        if category in {"cricket", "football"} and _sport_kind(subject) == "player":
+            if _CURRENT_SIDE.search(fact["text"]) and not _YEAR.search(prompt_en):
+                return None, "volatile-fact"
+            if open_membership(prompt_en):
+                return None, "missing-event-context"
         if gives_away(prompt_en, answer_en, wrong_en) or implied_answer(prompt_en, answer_en, wrong_en):
             return None, "answer-hinted-in-question"
         if _YEAR.search(answer_en) and sum(bool(_YEAR.search(w)) for w in wrong_en) >= 2:

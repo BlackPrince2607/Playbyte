@@ -279,3 +279,14 @@ def test_possessives_and_later_cast_questions():
     subj = subject("Barfi!", "Q9", pictured=page("Priyanka Chopra", "Q5", "Indian actress (born 1982)"), description="2012 film")
     assert g.image_plan(card("With which actress did Ranbir Kapoor star in Barfi!?", subj=subj))[1] == "image-could-mislead"
     assert g.image_plan(card("In Barfi!, which leading actress played Jhilmil?", subj=subj))[1] == "image-could-mislead"
+
+
+def test_group_shots_do_not_stand_in_for_one_person():
+    about = "Indian actor (born 1968)"
+    group = {"file": "Dilip Joshi, Abhishek Bachchan 'Bol Bachchan' team on the sets 12.jpg"}
+    assert fi.shared_portrait(group, "Dilip Joshi", about)
+    assert fi.shared_portrait({"file": "Shah Rukh Khan and Kajol at an event.jpg"}, "Kajol", about)
+    assert not fi.shared_portrait({"file": "Ranbir Kapoor and Sai Pallavi at event (cropped).jpg"}, "Ranbir Kapoor", about)
+    assert not fi.shared_portrait({"file": "Bang Chan of Stray Kids, February 23, 2026 (1).png"}, "Bang Chan", about)
+    assert not fi.shared_portrait({"file": "Virat Kohli with Border Gavaskar Trophy.jpg"}, "Virat Kohli", about)
+    assert not fi.shared_portrait({"file": "NewJeans, Seoul Arts Center.jpg"}, "NewJeans", "South Korean girl group")
