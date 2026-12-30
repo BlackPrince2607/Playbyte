@@ -7,6 +7,7 @@ key it describes, so metadata for a replaced image is never served.
 from __future__ import annotations
 
 import re
+from contextvars import ContextVar
 from typing import Any
 
 _KEY_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9/_\-.]{0,512}$")
@@ -177,3 +178,18 @@ def media_entries(details: Any) -> list[dict[str, Any]]:
     if isinstance(media.get("options"), dict):
         entries.extend(value for value in media["options"].values() if isinstance(value, dict))
     return entries
+
+
+_NO_ATTRIBUTION = re.compile(r"(?i)^(cc0|cc[ -]zero|public domain|pd\b|pd-|no restrictions|copyrighted free use|generated-by-maja)")
+# Sent by app builds that show an image's credit beside it.
+CREDIT_HEADER = "X-Image-Credits"
+client_shows_credits: ContextVar[bool] = ContextVar("client_shows_credits", default=False)
+
+
+def needs_attribution(meta: dict[str, Any] | None) -> bool:
+    return bool(meta) and not _NO_ATTRIBUTION.match(str(meta.get("license") or "").strip())
+
+
+def withheld_from_client(meta: dict[str, Any] | None) -> bool:
+    """Licensed images stay off builds that cannot display the credit their licence requires."""
+    return needs_attribution(meta) and not client_shows_credits.get()

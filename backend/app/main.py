@@ -45,6 +45,7 @@ def create_app() -> FastAPI:
             "X-Local-Date",
             "X-App-Version",
             "X-App-Build",
+            "X-Image-Credits",
             "If-None-Match",
         ],
         expose_headers=["ETag", "X-Request-Id"],
@@ -55,6 +56,9 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def request_id_mw(request: Request, call_next):
         request.state.request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+        from app.modules.content.media import CREDIT_HEADER, client_shows_credits
+
+        client_shows_credits.set(request.headers.get(CREDIT_HEADER) == "1")
         try:
             from app.modules.runtime_config.store import refresh_runtime_config
 

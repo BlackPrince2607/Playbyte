@@ -102,7 +102,48 @@ def test_media_record_states():
     assert media.build_media_record(body(), "cricket") == (None, [])
 
 
-def test_serialization_preserves_metadata():
+@pytest.fixture
+def credits_client():
+    token = media.client_shows_credits.set(True)
+    yield
+    media.client_shows_credits.reset(token)
+
+
+def test_licensed_images_need_a_client_that_shows_credits():
+    free = {**META, "license": "Public domain"}
+    record, _ = media.build_media_record(body(
+        promptImageKey=KEY, imageMeta={"prompt": META, "options": {"0": META}},
+        options=[{"label": "A", "imageKey": KEY, "sortOrder": 0}, {"label": "B", "sortOrder": 1}]), "cricket")
+    out = serialize_moment(moment({"media": record}, option_key=KEY), None, None)
+    assert out["promptImageUrl"] is None and out["promptImage"] is None and out["imageStatus"] == "fallback"
+    assert out["options"][0]["imageUrl"] is None and "image" not in out["options"][0]
+    record, _ = media.build_media_record(body(promptImageKey=KEY, imageMeta={"prompt": free}), "cricket")
+    out = serialize_moment(moment({"media": record}), None, None)
+    assert out["promptImageUrl"] and out["imageStatus"] == "attached"
+    assert serialize_moment(moment(None), None, None)["promptImageUrl"]
+    assert all(media.needs_attribution({"license": name}) for name in ("CC BY 3.0", "CC BY-SA 4.0", "GODL-India"))
+    assert not any(media.needs_attribution({"license": name}) for name in ("CC0", "Public domain", "generated-by-maja"))
+
+
+def test_credit_header_reaches_the_serializer():
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    app = create_app()
+    app.add_api_route("/probe-credits", lambda: {"on": media.client_shows_credits.get()})
+
+    async def probe():
+        return {"on": media.client_shows_credits.get()}
+
+    app.add_api_route("/probe-credits-async", probe)
+    client = TestClient(app)
+    for path in ("/probe-credits", "/probe-credits-async"):
+        assert client.get(path, headers={media.CREDIT_HEADER: "1"}).json() == {"on": True}
+        assert client.get(path).json() == {"on": False}
+
+
+def test_serialization_preserves_metadata(credits_client):
     record, _ = media.build_media_record(body(
         promptImageKey=KEY, imageMeta={"prompt": META, "options": {"0": META}},
         options=[{"label": "A", "imageKey": KEY, "sortOrder": 0}, {"label": "B", "sortOrder": 1}]), "cricket")

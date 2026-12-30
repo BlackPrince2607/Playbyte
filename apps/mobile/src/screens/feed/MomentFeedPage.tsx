@@ -14,7 +14,7 @@ import { useAuth } from "../../context/AuthContext";
 import { displayCopy } from "../../lib/displayLang";
 import { scoreLocalVote } from "../../lib/localResponses";
 import { momentStatus, pairUp } from "../../lib/momentCard";
-import { denseMediaLayout, fallbackFrameHeight, numericLabel, optionsCredit, promptFrame, promptMedia, safeImageUrl, tileRowHeight } from "../../lib/momentImage";
+import { denseMediaLayout, fallbackFrameHeight, numericLabel, optionsCreditLinks, promptFrame, promptMedia, safeImageUrl, tileRowHeight, uncreditedImageUrl } from "../../lib/momentImage";
 import { promptMinFontScale, promptTextStyle } from "../../lib/promptSize";
 import { seededCount, withSeededCrowd } from "../../lib/seededEngagement";
 import { recordShare, setLike } from "../../lib/social";
@@ -245,7 +245,7 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
     return {
       kind: "moment",
       prompt: promptText,
-      promptImageUrl: safeImageUrl(local.promptImageUrl),
+      promptImageUrl: uncreditedImageUrl(local.promptImageUrl, local.promptImage),
       chip,
       chipTone: quiz ? "quiz" : "poll",
       lede,
@@ -258,7 +258,7 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
         return {
           id: o.id,
           label: displayCopy(o.label, language) || numericLabel(o.label),
-          imageUrl: safeImageUrl(o.imageUrl),
+          imageUrl: local.options.every((x) => !x.imageUrl || uncreditedImageUrl(x.imageUrl, x.image)) ? safeImageUrl(o.imageUrl) : null,
           percent: showResults && total > 0 ? Math.round((count / total) * 100) : undefined,
           selected: showResults && isMine,
           correct: showResults && quiz && isCorrect,
@@ -357,7 +357,7 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
   const frame = media.kind === "image" && hasMedia ? promptFrame(frameInput, media.image.ratio, local.imageRequired === true) : null;
   const fallbackIcon = categoryIcon(local.category?.slug ?? tagSlug, local.category?.name);
   const fallbackHeight = media.kind === "fallback" ? fallbackFrameHeight(frameInput, media.required) : 0;
-  const tilesCredit = imageOptions ? optionsCredit(local.options) : undefined;
+  const tilesCredit = imageOptions ? optionsCreditLinks(local.options) : [];
   // Never fall back to raw label — that reintroduces the other language's script.
   const optionLabel = (label: string | null | undefined) => displayCopy(label, language) || numericLabel(label);
   // While picking, stay on the unanswered copy so status + scores flip together once.
@@ -503,7 +503,7 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
                     {row.length === 1 ? <View style={styles.gridSpacer} /> : null}
                   </View>
                 ))}
-                {tilesCredit ? <MomentImageCredit credit={tilesCredit} /> : null}
+                {tilesCredit.length ? <MomentImageCredit links={tilesCredit} /> : null}
               </View>
             ) : (
               <View style={[styles.list, dense && styles.listDense]}>{local.options.map((o) => renderOption(o, false))}</View>

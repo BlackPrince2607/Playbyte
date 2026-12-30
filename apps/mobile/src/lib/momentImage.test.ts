@@ -18,11 +18,13 @@ import {
   numericLabel,
   optionMedia,
   optionsCredit,
+  optionsCreditLinks,
   promptFrame,
   promptMedia,
   resolveImage,
   safeImageUrl,
   tileRowHeight,
+  uncreditedImageUrl,
 } from "./momentImage";
 
 const URL_A = "https://cdn.test/storage/v1/object/public/moment-media/feed/cricket/Q1-abc.jpg";
@@ -175,6 +177,17 @@ describe("image layout", () => {
     assert.equal(numericLabel("1983"), "1983");
     assert.equal(numericLabel("₹400"), "₹400");
     assert.equal(numericLabel("Dhoni 7"), "");
+  });
+
+  it("keeps licensed images off surfaces without credits", () => {
+    assert.equal(uncreditedImageUrl(URL_A, { ...meta, license: "CC BY-SA 4.0" }), null);
+    assert.equal(uncreditedImageUrl(URL_A, { ...meta, license: "Public domain" }), URL_A);
+    assert.equal(uncreditedImageUrl(URL_A, null), URL_A);
+    const source = "https://commons.wikimedia.org/wiki/File:A.jpg";
+    const links = optionsCreditLinks([{ id: "1", label: "A", sortOrder: 0, imageUrl: URL_A, image: { ...meta, sourceUrl: source } }]);
+    assert.deepEqual(links, [{ credit: imageCredit(meta), sourceUrl: source }]);
+    const api = readFileSync(new URL("../api.ts", import.meta.url), "utf8");
+    assert.match(api, /"X-Image-Credits": "1"/);
   });
 
   it("is wired into the feed card and answer tiles", () => {

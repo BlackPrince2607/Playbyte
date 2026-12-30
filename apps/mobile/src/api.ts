@@ -108,6 +108,8 @@ async function fetchApi<T>(path: string, init: RequestInit, authRetries: number)
       ? { "X-App-Version": Application.nativeApplicationVersion }
       : {}),
     ...(Application.nativeBuildVersion ? { "X-App-Build": Application.nativeBuildVersion } : {}),
+    // This build shows image credits, so the API may send images whose licence requires one.
+    "X-Image-Credits": "1",
     ...(init.headers as Record<string, string>),
   };
   const auth = await authorizationHeader();

@@ -85,6 +85,25 @@ export function optionsCredit(options: FeedMomentOption[]): string | undefined {
   return credits.length ? [...new Set(credits)].join(" / ") : undefined;
 }
 
+export type CreditLink = { credit: string; sourceUrl?: string };
+
+export function optionsCreditLinks(options: FeedMomentOption[]): CreditLink[] {
+  const links = new Map<string, CreditLink>();
+  for (const option of options) {
+    const image = optionMedia(option);
+    if (image?.credit && !links.has(image.credit)) links.set(image.credit, { credit: image.credit, sourceUrl: image.sourceUrl });
+  }
+  return [...links.values()];
+}
+
+const NO_ATTRIBUTION = /^(cc0|cc[ -]zero|public domain|pd\b|pd-|no restrictions|copyrighted free use|generated-by-maja)/i;
+
+/** Surfaces without a credit line, such as share posters, may only reuse images that need none. */
+export function uncreditedImageUrl(url: unknown, meta: MomentImageMeta | null | undefined): string | null {
+  if (meta && !NO_ATTRIBUTION.test(text(meta.license) ?? "")) return null;
+  return safeImageUrl(url);
+}
+
 export function momentImageUrls(moment: Pick<FeedMoment, "promptImageUrl" | "options">): string[] {
   const urls = [moment.promptImageUrl, ...(moment.options ?? []).map((o) => o.imageUrl)]
     .map(safeImageUrl)
@@ -154,7 +173,7 @@ export function fallbackFrameHeight(input: FrameInput, required: boolean): numbe
 export function tileRowHeight(input: FrameInput): number {
   const rows = Math.max(1, Math.ceil(input.optionCount / 2));
   const { width, free } = mediaBudget({ ...input, optionCount: 0 });
-  const each = (free - 20 - (rows - 1) * 12) / rows;
+  const each = (free - 34 - (rows - 1) * 12) / rows;
   return Math.round(Math.max(140, Math.min(width * 0.72, each)));
 }
 

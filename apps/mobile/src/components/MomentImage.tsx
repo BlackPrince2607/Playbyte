@@ -6,6 +6,7 @@ import {
   imageLoadReducer,
   imageMemory,
   initialLoadState,
+  type CreditLink,
   type ResolvedImage,
 } from "../lib/momentImage";
 import { feedSpec, radius } from "../theme/colors";
@@ -128,10 +129,18 @@ export const MomentImage = memo(
     JSON.stringify(a.style) === JSON.stringify(b.style),
 );
 
-export function MomentImageCredit({ credit }: { credit: string }) {
+export function MomentImageCredit({ links }: { links: CreditLink[] }) {
   return (
-    <Text style={styles.creditLine} numberOfLines={1}>
-      {credit}
+    <Text style={styles.creditLine} numberOfLines={2}>
+      {links.map(({ credit, sourceUrl }, i) => (
+        <Text
+          key={credit}
+          accessibilityRole={sourceUrl ? "link" : "text"}
+          onPress={sourceUrl ? () => void Linking.openURL(sourceUrl).catch(() => undefined) : undefined}
+        >
+          {i ? ` / ${credit}` : credit}
+        </Text>
+      ))}
     </Text>
   );
 }

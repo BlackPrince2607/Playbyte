@@ -1015,21 +1015,41 @@ def serialize_moment(
     def _option_label(o: Any) -> str:
         return _localized_copy(o.label, getattr(o, "label_hi", None), content_lang, lang)
 
-    from app.modules.content.media import public_option_meta, public_prompt_meta, stored_media
+    from app.modules.content.media import (
+        public_option_meta,
+        public_prompt_meta,
+        stored_media,
+        withheld_from_client,
+    )
 
     details = getattr(m, "quality_details", None)
     media = stored_media(details)
     prompt_url = media_url(m.prompt_image_key)
     media_fields: dict[str, Any] = {}
+    option_meta = {o.sort_order: public_option_meta(details, o.sort_order, o.image_key) for o in options} if media else {}
+    withheld: set[int] = set()
     if media:
-        media_fields["promptImage"] = public_prompt_meta(details, m.prompt_image_key) if prompt_url else None
-        media_fields["imageStatus"] = media.get("status")
+        prompt_meta = public_prompt_meta(details, m.prompt_image_key) if prompt_url else None
+        status = media.get("status")
+        hide_prompt = withheld_from_client(prompt_meta)
+        if any(withheld_from_client(meta) for meta in option_meta.values()):
+            # Tiles are shown as a set or not at all.
+            withheld = {order for order, meta in option_meta.items() if meta}
+        if hide_prompt:
+            prompt_url = prompt_meta = None
+        if (hide_prompt or withheld) and not prompt_url and not any(
+                o.image_key and o.sort_order not in withheld for o in options):
+            status = "fallback"
+        media_fields["promptImage"] = prompt_meta
+        media_fields["imageStatus"] = status
         media_fields["imageRequired"] = media.get("requirement") == "required"
         media_fields["contentFormat"] = getattr(m, "content_format", None)
 
     def _option_media(o: Any) -> dict[str, Any]:
-        meta = public_option_meta(details, o.sort_order, o.image_key) if media else None
-        return {"image": meta} if meta else {}
+        if o.sort_order in withheld:
+            return {"imageUrl": None}
+        meta = option_meta.get(o.sort_order)
+        return {"imageUrl": media_url(o.image_key), **({"image": meta} if meta else {})}
 
     return {
         "type": "moment",
@@ -1049,7 +1069,6 @@ def serialize_moment(
             {
                 "id": str(o.id),
                 "label": _option_label(o),
-                "imageUrl": media_url(o.image_key),
                 **_option_media(o),
                 "sortOrder": o.sort_order,
             }
