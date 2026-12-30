@@ -796,3 +796,10 @@ def test_overlapping_compass_regions_are_not_distractors():
     assert g.overlapping_region("eastern Australia", "Southern Australia")
     assert not g.overlapping_region("eastern Australia", "New Zealand")
     assert not g.overlapping_region("Kerala", "Goa")
+
+
+def test_debut_phrasings():
+    for q in ("Which film gave Bobby Deol his first lead role?", "With which film did Farhan Akhtar start directing?",
+              "In which film did Ajay Devgn begin his acting career?", "Which was Farhan Akhtar's first directorial venture?"):
+        assert g._DEBUT.search(q), q
+    assert not g._DEBUT.search(QUESTION)

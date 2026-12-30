@@ -178,6 +178,13 @@ def image_issue(info: dict[str, Any] | None) -> str | None:
         return "license-not-allowed"
     if info["license"].lower().startswith("cc") and "by" in info["license"].lower() and not info.get("credit"):
         return "missing-attribution"
+    categories = info.get("categories") or ""
+    if re.search(r"(?i)copyright violations|deletion requests|media missing permission|no (source|permission|license) since", categories):
+        return "license-under-review"
+    if info["license"].lower().startswith("cc") and re.fullmatch(r"(?i)(unknown( author)?|anonymous|)", clean_credit(info.get("credit") or "")
+                                                              if info.get("credit") else ""):
+        # Only a known rights holder can waive or license a work.
+        return "license-without-rights-holder"
     if "trademark" in (info.get("restrictions") or "").lower() or "communist" in (info.get("restrictions") or "").lower():
         return "restricted-use"
     if info.get("mime") not in {"image/jpeg", "image/png", "image/webp"}:
@@ -213,7 +220,11 @@ def shared_portrait(info: dict[str, Any] | None, title: str, description: str) -
     who = re.escape(base_title(title))
     other = r"[A-Z][a-z]+ [A-Z][a-z]+"
     joint = r"(?:,\s*|\s+(?:and|&|with|alongside|along with)\s+)"
-    found = re.search(rf"(?i:{who})(?i:{joint})({other})|({other})(?i:{joint})(?i:{who})", name)
+    pattern = rf"(?i:{who})(?i:{joint})({other})|({other})(?i:{joint})(?i:{who})"
+    found = re.search(pattern, name)
+    if not found:
+        name = (info.get("description") or "")[:80]
+        found = re.match(pattern, name)
     if not found:
         return False
     around = name[found.start(1 if found.group(1) else 2):][:40]

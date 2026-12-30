@@ -610,10 +610,10 @@ def generation_messages(category: str, language: str, subjects: list[Subject], *
             "and the subject must not have other true answers in real life. Add the year, event or work when needed to make it unambiguous.",
             "Give 5 distractors: real, well-known things of exactly the same type, era, region and length as the answer, that are definitely wrong. "
             "Keep them short, without adding a country to every place. "
-            "Do not choose an answer that contains a year or a compass region such as 'southern Siberia' or 'eastern Australia'. "
+            "Do not choose an answer that contains a year (avoid 'Which tournament did X win in 1983?') or a compass region such as 'southern Siberia' or 'eastern Australia'. "
             "Never invent events, titles or award names. Never use anything mentioned in that subject's facts, a parent or subsidiary of the answer, "
             "or another name for the answer. People used as distractors share the answer's gender and profession.",
-            "Never write 'according to', 'the supplied account', 'the text' or 'the fact'. Ask in the past tense about teams and roles, and always name the year of that spell. Skip facts about the team someone plays for now. "
+            "Never write 'according to', 'the supplied account', 'the text' or 'the fact'. Ask in the past tense about teams and roles, and name the year when asking which club someone played for. Skip facts about the team someone plays for now. "
             "No negation questions. No questions about current roles, ages, birth dates, nationality, or records that may change.",
             "Pick the most interesting, well-known fact a casual fan has a fair chance of knowing. Avoid obscure dates, exact counts, minor awards and future events. "
             "At most one question may have a year as its answer and at most one may be about an award. `explanation` is one short sentence naming the answer.",
@@ -1340,7 +1340,8 @@ class PoolResult:
         self.rejections.append({"prompt": prompt[:200], "stage": stage, "reason": reason[:200]})
 
 
-_DEBUT = re.compile(r"(?i)\b(debut\w*|first (film|movie|lead\w*|starring|acting|screen|television|tv|show|serial|single|song|album|role)"
+_DEBUT = re.compile(r"(?i)\b(debut\w*|first (?:[\w-]+ ){0,2}(film|movie|lead\w*|starring|acting|screen|television|tv|show|serial|single|song|album|role|direct\w*)"
+                    r"|(start|start(ed)?|beg[ai]n|launch(ed)?) .{0,25}(career|acting|directing|as an? (actor|actress|director|lead))"
                     r"|launch(ed|ing)? (his|her|their)|began (his|her|their)|start(ed)? (his|her|their))\b")
 _VENUE = re.compile(r"(?i)^where was .{0,60}\b(final|match|tournament|cup|trophy)\b.{0,30}\b(played|held|hosted)|"
                     r"\bwhich (venue|stadium|ground|city) hosted\b")
@@ -1421,6 +1422,9 @@ def image_plan(card: Card) -> tuple[list[tuple[str, Subject]], str]:
         # A poster-less work may be shown through its lead, when the work's article names them.
         # Beside a question asking for another person, that face would mislead.
         if card.is_quiz and _TEAM_Q.search(text) and _YEAR.search(subject.title):
+            return [], "image-could-mislead"
+        if card.is_quiz and re.search(r"\b(did|does|was|is) [A-Z][a-z]+ [A-Z][a-z]+ (play|portray|essay|act|enact)\b|\bplayed by [A-Z]", text) \
+                and re.search(r"(?i)\b(role|character|part)\b", text):
             return [], "image-could-mislead"
         if card.is_quiz and _CAST_Q.search(text):
             crew = re.search(r"(?i)\b(direct|compos|produc|creat|wr[io]t|choreograph)", text)

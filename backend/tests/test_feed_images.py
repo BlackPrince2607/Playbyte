@@ -290,3 +290,15 @@ def test_group_shots_do_not_stand_in_for_one_person():
     assert not fi.shared_portrait({"file": "Bang Chan of Stray Kids, February 23, 2026 (1).png"}, "Bang Chan", about)
     assert not fi.shared_portrait({"file": "Virat Kohli with Border Gavaskar Trophy.jpg"}, "Virat Kohli", about)
     assert not fi.shared_portrait({"file": "NewJeans, Seoul Arts Center.jpg"}, "NewJeans", "South Korean girl group")
+
+
+def test_doubtful_licences_and_other_actors_roles():
+    assert fi.image_issue(info(license="CC0", credit="Unknown author Unknown author")) == "license-without-rights-holder"
+    assert fi.image_issue(info(license="CC0")) is None
+    assert fi.image_issue(info(license="Public domain", credit="Unknown author")) is None
+    assert fi.image_issue(info(categories="Copyright violations")) == "license-under-review"
+    shared = {"file": "Rinku.jpg", "description": "Virat Kohli and Rinku Singh share a moment"}
+    assert fi.shared_portrait(shared, "Rinku Singh", "Indian cricketer (born 1997)")
+    subj = subject("Karamchand", "Q9", pictured=page("Pankaj Kapur", "Q5", "Indian actor (born 1954)"), description="1985 TV series")
+    assert g.image_plan(card("Which role did Sushmita Mukherjee play in Karamchand?", subj=subj))[1] == "image-could-mislead"
+    assert g.image_plan(card("Which role did Pankaj Kapur play in Karamchand?", subj=subj))[0]
