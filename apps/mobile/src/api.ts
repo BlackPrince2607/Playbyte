@@ -163,6 +163,8 @@ export type MomentImageMeta = {
   aspectRatio?: number;
   fit?: "cover" | "contain";
   focusY?: number;
+  /** Share of the width filled by the centred photo; the rest is blurred backdrop. */
+  contentWidth?: number;
 };
 
 export type FeedMomentOption = {

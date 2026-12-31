@@ -706,6 +706,8 @@ def test_refresh_script_routes_to_grounded_pipeline(monkeypatch):
         path_ = url.replace("http://api", "")
         if "categories" in path_:
             return {"pipeline": PIPELINE, "categories": [{"id": "c2", "slug": "maths"}]}
+        if path_.endswith("/runtime-config"):
+            return {"config": {"generationBudget": {"pipeline": PIPELINE}}}
         return api(method, path_, body)
 
     monkeypatch.setattr(module, "req", req)

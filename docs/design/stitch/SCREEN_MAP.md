@@ -11,6 +11,7 @@
 | Choose Your Language - PLAY | `LanguageScreen` | Locale persist | Language grid |
 | Choose Your Interests - PLAY | `InterestsScreen` | `PUT /v1/me/interests` | 2-col cards. At least one category is required before Continue / Save. Feed moments and question games stay inside the saved picks. |
 | PLAY - Refined Game Feed Layout | `FeedScreen` + `MomentFeedPage` | `GET /v1/feed` | Card shell + action rail. Feed wordmark removed so small screens keep a full unclipped card. Trailer polls keep this shell and add an in-card video. New moments come first. When those finish, `CaughtUpFeedPage` shows the caught-up tick, then cards this viewer skipped or saw and has not answered, labelled Seen. Games can still continue. |
+| **Maja - Image Guess Poll (TikTok-Style Feed)** (`62082700…`) / **Maja - Guess the Cricket Player Quiz** | `MomentFeedPage` with images | `GET /v1/feed` | Question, then a full-width picture (16px corners, faint white border), then answers. New photos use a 16:9 frame. Older 2.4:1 photos keep their stored shape so edge subjects stay visible. Existing `feedCard` type and `feedSpec` colors are kept. |
 | PLAY - Social Poll Results | `MomentFeedPage` answered | respond + result poll | FriendChoiceStrip + % bars |
 | PLAY - Refined Trivia Quiz Feed | `MomentFeedPage` quiz | same | Quiz tags / correct states |
 | PLAY - Speed Puzzle Feed | `GameIntroPage` + inline `GuessFeedPage` | `/v1/games/:key/plays` | Same action rail as moment cards (like, comment, share, challenge) |
@@ -44,6 +45,7 @@
 - Language preference is device-local; UI remains English until localization ships.
 - Notification toggles save preferences only — push delivery and inbox are deferred.
 - Feed drops the top Maja wordmark so each card can use the full column under the status bar.
+- Stitch has no design for image answer options. Two-image cards fill each tile edge to edge with the photo, and stack the pair as full-width rows on tall screens where that shows a larger uncropped photo. Credits sit on or under the photos.
 - Feed hint chips spend real coins instead of the mock 10-coin / −3 score labels.
 - A missed streak can be restored on the day it was lost for 50 coins. A freeze bought separately still covers one future missed day.
 - Deferred contracts: `docs/api-deferred-stitch.md`. Security: `docs/security-supabase-posture.md`.

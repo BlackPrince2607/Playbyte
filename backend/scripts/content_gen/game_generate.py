@@ -30,6 +30,13 @@ _PROMPTS = {
 }
 
 
+class GeneratedBatch(list):
+    """Prepared candidates, plus how many model items were discarded while preparing them."""
+
+    malformed = 0
+    surplus = 0
+
+
 def generate_game_candidates(pack_id: str, locale: str, count: int, existing_answers: list[str]) -> list[dict[str, Any]]:
     if count < 1:
         return []
@@ -70,10 +77,13 @@ def generate_game_candidates(pack_id: str, locale: str, count: int, existing_ans
     raw_items = payload.get("items") if isinstance(payload, dict) else None
     if not isinstance(raw_items, list):
         raise ValueError("Game generator did not return items")
-    prepared = []
+    prepared = GeneratedBatch()
+    prepared.surplus = max(0, len(raw_items) - count)
     for raw in raw_items[:count]:
         if isinstance(raw, dict):
             prepared.append(prepare_generated_item(pack_id, locale, raw))
+        else:
+            prepared.malformed += 1
     return prepared
 
 

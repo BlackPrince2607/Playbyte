@@ -373,6 +373,28 @@ def _cover(image, size: tuple[int, int], focus_y: float = 0.5):
     return image.crop(box).resize(size, Image.LANCZOS)
 
 
+def _framed_front(image, size: tuple[int, int], kind: str):
+    """The part of an image shown whole inside `size`, or None when the image fills the frame."""
+    ratio, target = image.width / image.height, size[0] / size[1]
+    if kind == "person" and ratio < 0.8 and 0.9 <= target <= 1.2:
+        return None
+    threshold = 0.78 if kind in {"person", "group"} else 0.62
+    if min(ratio, target) / max(ratio, target) >= threshold:
+        return None
+    if kind == "person" and ratio < 0.9 and target > 1.2:
+        # Keep head and shoulders so the face stays readable in a wide frame.
+        return image.crop((0, 0, image.width, min(image.height, round(image.width * 1.05))))
+    return image
+
+
+def content_width(image, size: tuple[int, int], kind: str) -> float:
+    """Share of the frame's width the sharp, centred photo fills. The app may trim the backdrop beside it."""
+    front = _framed_front(image, size, kind)
+    if front is None:
+        return 1.0
+    return min(1.0, round(front.width / front.height / (size[0] / size[1]) + 0.005, 2))
+
+
 def frame_image(image, size: tuple[int, int], kind: str):
     """Fit an image to a fixed frame without cutting off faces.
 
@@ -382,21 +404,16 @@ def frame_image(image, size: tuple[int, int], kind: str):
     from PIL import Image, ImageEnhance, ImageFilter
 
     ratio, target = image.width / image.height, size[0] / size[1]
-    kept = min(ratio, target) / max(ratio, target)
     focus = 0.2 if kind in {"person", "group"} else 0.45
     if kind == "person" and ratio < 0.8 and 0.9 <= target <= 1.2:
         # A tall portrait in a square tile: keep head and shoulders so the face stays readable.
         return _cover(image, size, 0.1), "cover"
-    threshold = 0.78 if kind in {"person", "group"} else 0.62
-    if kept >= threshold:
+    front = _framed_front(image, size, kind)
+    if front is None:
         return _cover(image, size, focus), "cover"
     back = _cover(image, (size[0] // 8, size[1] // 8), focus).filter(ImageFilter.GaussianBlur(4))
     back = ImageEnhance.Brightness(back.resize(size, Image.BILINEAR)).enhance(0.45)
     back = Image.blend(back, Image.new("RGB", size, INK), 0.35)
-    front = image
-    if kind == "person" and ratio < 0.9 and target > 1.2:
-        # Keep head and shoulders so the face stays readable in a wide frame.
-        front = image.crop((0, 0, image.width, min(image.height, round(image.width * 1.05))))
     scale = min(size[0] / front.width, size[1] / front.height)
     front = front.resize((max(1, round(front.width * scale)), max(1, round(front.height * scale))), Image.LANCZOS)
     back.paste(front, ((size[0] - front.width) // 2, (size[1] - front.height) // 2))
@@ -508,7 +525,7 @@ class ImageRegistry:
             "credit": credit, "license": info["license"], "sourceUrl": info.get("page"), "provider": "wikimedia-commons",
             "match": "related-subject" if relation else "exact-subject", "sha256": sha, "phash": phash,
             "checkedAt": datetime.now(UTC).isoformat(timespec="seconds"), "width": size[0], "height": size[1],
-            "fit": "cover", "focusY": 0.5,
+            "fit": "cover", "focusY": 0.5, "contentWidth": content_width(image, size, kind),
         }
         if info.get("licenseUrl", "").startswith("https://"):
             meta["licenseUrl"] = info["licenseUrl"]

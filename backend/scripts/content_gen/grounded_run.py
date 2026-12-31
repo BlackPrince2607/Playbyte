@@ -108,10 +108,6 @@ class Illustrated:
     failed: bool = False
 
 
-def _frame(card: g.Card) -> tuple[int, int]:
-    return fi.COMPACT if len(card.labels) > 3 else fi.HERO
-
-
 def _puzzle_image(card: g.Card, category: str) -> fi.PreparedImage:
     data = fi.design_puzzle_image(card.visual, fi.COMPACT)
     sha = hashlib.sha256(data).hexdigest()
@@ -148,7 +144,7 @@ def illustrate(card: g.Card, *, category: str, language: str, registry: fi.Image
                 alt = (subject.pictured.get("hindi") if language == "hi" else "") or subject.pictured_name
                 prepared[slot] = registry.prepare(
                     subject.pictured, subject.image or {}, language=language, category=category,
-                    size=_frame(card) if slot == "prompt" else fi.TILE, alt=alt,
+                    size=fi.HERO if slot == "prompt" else fi.TILE, alt=alt,
                     relation=f"lead of {subject.name}" if subject.related else "")
         for image in prepared.values():
             store(image)
@@ -254,6 +250,8 @@ class Runner:
         self.stored: set[str] = set()
         self.news: dict[str, list[dict[str, Any]]] = {}
         self.retired = 0
+        self.plan_pipeline: str | None = None
+        self.plan_refused: str | None = None
 
     # -------------------------------------------------------------- planning
 
@@ -270,8 +268,9 @@ class Runner:
         if not self.retire:
             body["rotate"] = False
         plan = self.api("POST", "/v1/admin/content/generation-plan", body)
-        if plan.get("pipeline") != PIPELINE or not isinstance(plan.get("jobs"), list):
+        if not isinstance(plan, dict) or plan.get("pipeline") != PIPELINE or not isinstance(plan.get("jobs"), list):
             raise RuntimeError("The API did not return a grounded generation plan")
+        self.plan_pipeline = plan["pipeline"]
         return plan
 
     def _preview_plan(self) -> dict[str, Any]:
@@ -618,7 +617,10 @@ class Runner:
                 self.history.setdefault(_pool(row)[1], []).append(PublishedPrompt(
                     row["prompt"], _pool(row)[1], row.get("contentConceptId"), row.get("topicId"), str(row.get("status") or "live")))
         self.context = self.api("GET", "/v1/admin/content/pipeline-context")
+        if not isinstance(self.context, dict):
+            raise RuntimeError("Invalid pipeline context response")
         plan = self._plan()
+        self.plan_pipeline = plan.get("pipeline")
         self.cfg = {**DEFAULT_BUDGET, **(plan.get("settings") or {})}
         self.settings = {k: plan.get(k) or {} for k in ("quality", "duplicates", "promptOverrides")}
         self.settings["promptSuffix"] = plan.get("promptSuffix") or ""
@@ -626,7 +628,10 @@ class Runner:
         if plan.get("generationDisabled"):
             self.errors.append("generation is disabled by runtime config")
         if plan.get("scheduleDisabled"):
-            self.errors.append("scheduled generation is disabled by runtime config")
+            self.plan_refused = "scheduled generation is disabled by runtime config"
+            self.errors.append(self.plan_refused)
+        if self.cfg.get("pipeline") != PIPELINE:
+            self.plan_refused = f"Generation plan settings name pipeline {self.cfg.get('pipeline')!r}, expected {PIPELINE}"
         self.ledger = BudgetLedger(Budget.from_config(plan.get("budget") or self.cfg))
         self.registry = fi.ImageRegistry(used=list(self.context.get("images") or []), limit=int(self.cfg["maxImagesPerRun"]),
                                          timeout=float(self.cfg["imageTimeoutSeconds"]))
@@ -641,6 +646,8 @@ class Runner:
                 + (f" (need: {row['need']})" if row.get("need") else ""))
         finished: set[str] = set()
         try:
+            if self.cfg.get("pipeline") != PIPELINE:
+                raise RuntimeError(self.plan_refused)
             for run in self.runs:
                 if run.job["category"] not in self.categories or (wanted is not None and _pool(run.job) not in wanted):
                     raise RuntimeError(f"Planner claimed unexpected pool {run.key}")
@@ -667,7 +674,7 @@ class Runner:
                 if run.key not in finished:
                     run.result.error = run.result.error or f"aborted: {exc}"[:200]
                     self._finish(run)
-        if self.retire and not self.dry_run:
+        if self.retire and not self.dry_run and self.cfg.get("pipeline") == PIPELINE:
             self._rotate()
             self._retire_expired()
         return self._report(unclaimed)
@@ -693,7 +700,8 @@ class Runner:
         problems = self.verdict(unclaimed)
         budget = self.ledger.summary()
         report = {
-            "pipeline": PIPELINE, "ok": not problems, "dryRun": self.dry_run, "problems": problems, "warnings": self.warnings,
+            "pipeline": PIPELINE, "planPipeline": self.plan_pipeline,
+            **({"planRefused": self.plan_refused} if self.plan_refused else {}), "ok": not problems, "dryRun": self.dry_run, "problems": problems, "warnings": self.warnings,
             "requested": sum(r.result.target for r in self.runs), "counts": dict(counts), "retired": self.retired,
             "budget": budget,
             "costPerPublishedCard": round(budget["costUsd"] / counts["newlyPublished"], 6) if counts["newlyPublished"] else None,

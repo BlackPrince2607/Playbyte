@@ -47,6 +47,7 @@ jobs:
       - run: pnpm install
       - run: pnpm --filter @maja/admin typecheck
       - run: pnpm --filter @maja/admin lint
+      - run: pnpm --filter @maja/admin test
       - run: pnpm --filter @maja/admin build
         env:
           NEXT_PUBLIC_API_URL: http://localhost:8000

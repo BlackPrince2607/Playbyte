@@ -512,6 +512,8 @@ class ContentItemsIn(BaseModel):
     items: list[Any] = Field(min_length=1, max_length=1000)
     # Reject the whole batch on any invalid item (default) or skip bad items.
     partial: bool = False
+    # Also return the stored status and verification outcome of every item.
+    reportOutcomes: bool = False
 
 
 class ContentPackIn(BaseModel):
@@ -543,9 +545,10 @@ async def upsert_content_items(
     items = accepted
     if errors and not body.partial:
         raise AppError("invalid_content", f"{len(errors)} invalid item(s): " + "; ".join(errors[:5]), 422)
-    count = await upsert_items(session, items)
+    outcomes: list[dict] | None = [] if body.reportOutcomes else None
+    count = await (upsert_items(session, items, outcomes=outcomes) if outcomes is not None else upsert_items(session, items))
     session.add(AuditLog(actor_id=actor.user_id, action="content.upsert", resource="content_items", resource_id=str(count)))
-    return {"upserted": count, "rejected": errors}
+    return {"upserted": count, "rejected": errors, **({"outcomes": outcomes} if outcomes is not None else {})}
 
 
 @router.put("/content/packs/{pack_id}", dependencies=[Depends(require_admin_manager)])
@@ -752,7 +755,10 @@ async def finish_generation_run_route(
         run.estimated_cost_usd = body.estimatedCostUsd
     if body.modelCalls is not None:
         run.model_calls = body.modelCalls
-    if body.candidates:
+    counted = (body.metrics or {}).get("counts")
+    # Mini-game runs record the measured count, including a measured zero.
+    measured = str(run.category or "").startswith("game:") and isinstance(counted, dict) and "generated" in counted
+    if body.candidates or measured:
         run.candidates = body.candidates
     return {"id": str(run.id), "status": run.status}
 
@@ -842,6 +848,12 @@ async def post_generation_plan(
     from app.modules.content.inventory import claim_generation_plan
 
     pools = [pool.model_dump() for pool in body.pools] if body.pools is not None else None
+    from app.modules.runtime_config.store import refresh_runtime_config
+
+    active = (await refresh_runtime_config(session))["generationBudget"]["pipeline"]
+    requested = body.pipeline or "legacy"
+    if requested != active:
+        raise AppError("pipeline_mismatch", f"Requested generation pipeline {requested} but {active} is active.", 409)
     if body.pipeline:
         from app.modules.content.grounded_plan import claim_grounded_plan
 
@@ -883,14 +895,20 @@ async def get_generation_categories(
     rows = await session.scalars(
         select(Category).where(Category.active.is_(True), Category.slug.in_(CATEGORIES)).order_by(Category.sort_order)
     )
-    from app.modules.runtime_config.store import current_config, refresh_runtime_config
+    from app.modules.runtime_config.store import (
+        current_config,
+        current_meta,
+        refresh_runtime_config,
+    )
 
     rows = list(rows)
     try:
         await refresh_runtime_config(session)
-    except Exception:  # noqa: BLE001 — the catalogue stays available on cached settings
-        pass
+    except Exception as exc:  # noqa: BLE001 — the catalogue stays available on cached settings
+        if not current_meta()["cached"]:
+            raise AppError("unavailable", "Runtime configuration could not be loaded.", 503) from exc
     return {
+        "categoryCount": len(rows),
         "categories": [
             {
                 "id": str(row.id),

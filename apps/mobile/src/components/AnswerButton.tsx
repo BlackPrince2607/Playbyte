@@ -12,10 +12,10 @@ import { useLanguage } from "../context/LanguageContext";
 import { prefersReducedMotion } from "../game/ui/feedback";
 import type { MomentImageMeta } from "../api";
 import { FEED_CHROME } from "../lib/feedLayout";
-import { resolveImage } from "../lib/momentImage";
+import { MEDIA_RADIUS, resolveImage, TILE, tileFit, type TileLayout } from "../lib/momentImage";
 import { MomentImage, MomentImageFallback } from "./MomentImage";
 import { colors, feedSpec, radius, spacing } from "../theme/colors";
-import { feedCard, fonts, type } from "../theme/typography";
+import { feedCard, fonts } from "../theme/typography";
 
 type Props = {
   label?: string | null;
@@ -30,8 +30,9 @@ type Props = {
   onPress?: () => void;
   emoji?: string;
   showCheck?: boolean;
-  /** Grid tile that stretches to its cell; the image keeps a real square size. */
-  tile?: boolean;
+  /** Grid tile. Every tile on a card shares one layout, so all images have the same size. */
+  tile?: TileLayout | null;
+  onImageFailed?: (url: string) => void;
   /** Tighter padding when many text answers share the card. */
   compact?: boolean;
   /** Tightest padding, for short screens that also show a picture. */
@@ -52,6 +53,7 @@ export function AnswerButton({
   emoji,
   showCheck,
   tile,
+  onImageFailed,
   compact,
   dense,
 }: Props) {
@@ -76,22 +78,24 @@ export function AnswerButton({
   }));
 
   const image = resolveImage(imageUrl, imageMeta);
-  const imageStyle = tile ? styles.tileImage : styles.image;
   const showPercent = percent != null;
   const labelText = `${emoji ? `${emoji} ` : ""}${label ?? ""}`.trim();
-  // Always keep a results strip for image tiles so % / ✓ never get clipped under the square meme.
   // Keep a non-empty Text child so RN layout stays stable when displayCopy strips wrong-script labels.
   const showMetaRow = Boolean(labelText) || showCheck || showPercent || showRadio;
   const visibleLabel = labelText || " ";
+  const spoken = labelText || (tile ? image?.alt ?? "" : "");
+  const tileImage = tile ? { width: tile.imageWidth, height: tile.imageHeight } : null;
+  const tileBox = tile && !tile.stacked ? { width: tile.imageWidth + 2 * (TILE.pad + TILE.border) } : null;
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={
-        showPercent && labelText ? `${labelText}, ${percent}%` : labelText || (showPercent ? `${percent}%` : undefined)
+        showPercent && spoken ? `${spoken}, ${percent}%` : spoken || (showPercent ? `${percent}%` : undefined)
       }
+      accessibilityState={tile ? { selected: Boolean(selected), disabled: Boolean(disabled) } : undefined}
       disabled={disabled}
-      style={tile ? styles.tilePressable : undefined}
+      style={tile ? tileBox ?? styles.tilePressable : undefined}
       onPressIn={() => {
         if (disabled || reduced) return;
         scale.value = withTiming(0.98, { duration: 70 });
@@ -110,47 +114,92 @@ export function AnswerButton({
         style={[
           styles.btn,
           tile ? styles.tile : dense ? styles.dense : compact ? styles.compact : null,
+          tile?.stacked && styles.tileStacked,
           borderSelected && styles.selected,
           incorrect && styles.incorrect,
           borderSelected && !showPercent && styles.selectedSoft,
+          tile && styles.tileBorder,
           pressStyle,
         ]}
       >
-        {showPercent && percent > 0 ? <Animated.View style={[styles.fill, fillStyle]} /> : null}
-        {image ? (
-          <MomentImage image={image} style={imageStyle} fallbackIcon={fallbackIcon} />
-        ) : tile ? (
-          <MomentImageFallback icon={fallbackIcon} style={imageStyle} />
+        {showPercent && percent > 0 && !tile?.stacked ? <Animated.View style={[styles.fill, fillStyle]} /> : null}
+        {showPercent && percent > 0 && tile?.stacked ? (
+          // Beside the photo, where the vote bar stays visible.
+          <View style={[styles.stackFill, { left: tile.imageWidth }]}>
+            <Animated.View style={[styles.fill, fillStyle]} />
+          </View>
         ) : null}
-        {showMetaRow ? (
-          <View style={styles.row}>
+        {tile && tileImage ? (
+          <>
+            <View style={[styles.tileFrame, tile?.stacked && styles.tileFrameStacked, tileImage]}>
+              {image ? (
+                <MomentImage
+                  image={{ ...image, fit: tileFit(image, tile) }}
+                  style={[styles.tileImage, tileImage]}
+                  fallbackIcon={fallbackIcon}
+                  onFailed={onImageFailed}
+                />
+              ) : (
+                <MomentImageFallback icon={fallbackIcon} style={[styles.tileImage, tileImage]} />
+              )}
+              {/* Results sit over the picture so the name keeps its full width after answering. */}
+              {showCheck || showPercent ? (
+                <View style={styles.tileBadge} pointerEvents="none">
+                  {showCheck ? <Text style={styles.tileCheck} allowFontScaling={false}>✓</Text> : null}
+                  {showPercent ? (
+                    <Text
+                      style={[feedCard.percent, { color: incorrect ? colors.pinkSoft : colors.lime, fontFamily: fonts.mono }]}
+                      allowFontScaling={false}
+                    >
+                      {percent}%
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
             <Text
-              style={[
-                tile ? [type.bodyLg, styles.tileLabel] : styles.optionLabel,
-                compact && feedCard.optionCompact,
-                { fontFamily: ui.displayMedium, color: feedSpec.text },
-              ]}
-              numberOfLines={2}
+              style={[styles.tileLabel, tile.stacked && styles.tileLabelStacked, { fontSize: tile.labelFontSize, lineHeight: tile.labelLineHeight, fontFamily: ui.displayMedium }]}
+              numberOfLines={tile.labelLines}
               ellipsizeMode="tail"
+              maxFontSizeMultiplier={TILE.maxFontScale}
             >
               {visibleLabel}
             </Text>
-            <View style={styles.trailing}>
-              {showCheck && !showRadio ? <Text style={styles.check}>✓</Text> : null}
-              {showPercent ? (
-                <Text style={[feedCard.percent, { color: colors.lime, fontFamily: fonts.mono }]}>{percent}%</Text>
-              ) : null}
-              {showRadio ? <View style={[styles.radio, borderSelected && styles.radioOn]} /> : null}
-            </View>
-          </View>
-        ) : null}
+          </>
+        ) : (
+          <>
+            {image ? <MomentImage image={image} style={styles.image} fallbackIcon={fallbackIcon} /> : null}
+            {showMetaRow ? (
+              <View style={styles.row}>
+                <Text
+                  style={[
+                    styles.optionLabel,
+                    compact && feedCard.optionCompact,
+                    { fontFamily: ui.displayMedium, color: feedSpec.text },
+                  ]}
+                  numberOfLines={2}
+                  ellipsizeMode="tail"
+                >
+                  {visibleLabel}
+                </Text>
+                <View style={styles.trailing}>
+                  {showCheck && !showRadio ? <Text style={styles.check}>✓</Text> : null}
+                  {showPercent ? (
+                    <Text style={[feedCard.percent, { color: colors.lime, fontFamily: fonts.mono }]}>{percent}%</Text>
+                  ) : null}
+                  {showRadio ? <View style={[styles.radio, borderSelected && styles.radioOn]} /> : null}
+                </View>
+              </View>
+            ) : null}
+          </>
+        )}
       </Animated.View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  tilePressable: { flex: 1 },
+  tilePressable: { flex: 1, minWidth: 0 },
   btn: {
     backgroundColor: feedSpec.well,
     borderWidth: 1,
@@ -165,15 +214,22 @@ const styles = StyleSheet.create({
   },
   compact: { paddingVertical: 12, minHeight: 48, paddingHorizontal: 16 },
   dense: { paddingVertical: 9, minHeight: 44, paddingHorizontal: 14 },
+  // Grows to the height of its row. Axis padding is set because it outranks `padding`.
   tile: {
-    flex: 1,
+    flexGrow: 1,
     marginBottom: 0,
-    padding: spacing.sm,
+    paddingVertical: TILE.pad,
+    paddingHorizontal: TILE.pad,
+    alignItems: "center",
     justifyContent: "flex-start",
-    minHeight: 140,
+    minHeight: 0,
     flexShrink: 0,
+    borderRadius: MEDIA_RADIUS,
+    borderColor: feedSpec.helperBorder,
     backgroundColor: colors.cardAlt,
   },
+  tileStacked: { flexDirection: "row", alignItems: "center" },
+  tileBorder: { borderWidth: TILE.border },
   selected: { borderColor: feedSpec.lime, borderWidth: 1.5 },
   selectedSoft: {
     backgroundColor: colors.limeGlow,
@@ -183,6 +239,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 0 },
   },
   incorrect: { borderColor: colors.pink, borderWidth: 2 },
+  stackFill: { position: "absolute", top: 0, bottom: 0, right: 0 },
   fill: {
     position: "absolute",
     left: 0,
@@ -196,14 +253,29 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
     backgroundColor: colors.ink,
   },
+  // Fixed size from `tileLayout`: a wrapped name can never take height from the picture.
+  tileFrame: { flexGrow: 0, flexShrink: 0, marginBottom: TILE.labelGap },
+  tileFrameStacked: { marginBottom: 0 },
+  // The tile's own rounded corners clip the photo.
   tileImage: {
-    width: "100%",
-    flex: 1,
-    minHeight: 72,
-    borderRadius: radius.sm,
-    marginBottom: spacing.xs,
+    flexGrow: 0,
+    flexShrink: 0,
+    borderRadius: 0,
     backgroundColor: colors.ink,
   },
+  tileBadge: {
+    position: "absolute",
+    right: 6,
+    bottom: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: "rgba(26, 15, 46, 0.86)",
+  },
+  tileCheck: { ...feedCard.percent, color: colors.lime, fontWeight: "700" },
   row: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -213,7 +285,16 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     minHeight: 24,
   },
-  tileLabel: { flex: 1 },
+  tileLabel: {
+    ...feedCard.option,
+    color: feedSpec.text,
+    alignSelf: "stretch",
+    textAlign: "center",
+    flexShrink: 0,
+    paddingHorizontal: TILE.labelPadH,
+    marginBottom: TILE.labelPadBottom,
+  },
+  tileLabelStacked: { flex: 1, minWidth: 0, alignSelf: "center", textAlign: "left", paddingHorizontal: 12, marginBottom: 0 },
   optionLabel: {
     color: colors.paper,
     flex: 1,

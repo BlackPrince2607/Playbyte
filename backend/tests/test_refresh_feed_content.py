@@ -74,6 +74,7 @@ class API:
             }
         if path == "/v1/admin/content/generation-categories":
             return {
+                "pipeline": "legacy",
                 "categories": [
                     {"slug": slug, "id": slug, "publiclyHidden": slug in {"maths", "math-puzzles", "word-puzzles"}}
                     for slug in refresh.LIVE_CATEGORIES
@@ -98,6 +99,7 @@ class API:
         if method == "GET" and path.endswith("/admin/runtime-config"):
             return {
                 "config": {
+                    "generationBudget": {"pipeline": "legacy"},
                     "generation": {
                         "scheduleEnabled": False,
                         "scheduleCron": "0 */4 * * *",
@@ -194,6 +196,8 @@ def api(monkeypatch: pytest.MonkeyPatch) -> API:
     monkeypatch.setattr(game_trends, "live_choice_items", lambda: [])
     monkeypatch.setattr(game_reserve, "prepared_reserve_items", lambda: ([], []))
     monkeypatch.setenv("OPENAI_API_KEY", "mock-key")
+    # These tests cover the legacy pipeline, which must be requested explicitly.
+    monkeypatch.setenv("REFRESH_PIPELINE", "legacy")
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--api-url", "https://local-test.invalid"])
     return fake
 

@@ -1,8 +1,11 @@
 import { Json } from "../core/types";
 
+/** Attribution for a licensed image, named like the feed's image metadata. */
+export type MediaCredit = { credit?: string; license?: string; licenseUrl?: string; sourceUrl?: string; provider?: string };
+
 export type ContentMedia =
   | { kind: "emoji"; value: string }
-  | { kind: "image"; url: string; thumbUrl?: string; w?: number; h?: number; alt?: string }
+  | ({ kind: "image"; url: string; thumbUrl?: string; w?: number; h?: number; alt?: string } & MediaCredit)
   | { kind: "audio"; url: string };
 
 export type ContentFact = { text: string; isTrue: boolean; explanation?: string; sourceUrl?: string };

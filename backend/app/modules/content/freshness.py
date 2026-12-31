@@ -384,8 +384,17 @@ def audit_recommendation(record: ContentRecord, *, earlier: ContentRecord | None
     return "reusable"
 
 
-def annotate_library(entries: list[dict[str, Any]], *, now: datetime | None = None) -> list[dict[str, Any]]:
-    """Attach lifecycle and reuse fields to CMS library entries."""
+def annotate_library(
+    entries: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+    only: tuple[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """Attach lifecycle and reuse fields to CMS library entries.
+
+    With ``only`` set to a (kind, id) pair, just that entry is annotated and the
+    others serve as concept history.
+    """
     now = aware(now) or datetime.now(UTC)
     records: list[ContentRecord] = []
     for entry in entries:
@@ -432,6 +441,8 @@ def annotate_library(entries: list[dict[str, Any]], *, now: datetime | None = No
             )
     index = ConceptIndex(records)
     for entry, record in zip(entries, records, strict=True):
+        if only is not None and (record.kind, record.id) != only:
+            continue
         matched = index.matches(record)
         matches = [other for other in matched if not (other.id == record.id and other.kind == record.kind)]
         created = aware(record.created_at)

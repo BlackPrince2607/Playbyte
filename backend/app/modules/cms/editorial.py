@@ -340,18 +340,47 @@ async def load_tags(session: AsyncSession, moment_ids: list[UUID]) -> dict[str, 
     return grouped
 
 
-async def load_items(session: AsyncSession) -> list[dict[str, Any]]:
-    return await rows(
-        session,
-        """
+ITEM_SELECT = """
         SELECT id, type, locale, categories, tags, difficulty, answer, aliases, attributes,
                media, facts, hints, source, status, version, created_at, updated_at,
                content_concept_id, expires_at
         FROM content_items
+"""
+# The library covers the most recently updated game items.
+ITEM_LIBRARY_LIMIT = 10000
+
+
+async def load_items(session: AsyncSession) -> list[dict[str, Any]]:
+    return await rows(
+        session,
+        f"""{ITEM_SELECT}
         ORDER BY updated_at DESC
-        LIMIT 10000
+        LIMIT {ITEM_LIBRARY_LIMIT}
         """,
     )
+
+
+async def mark_invalidated_items(session: AsyncSession, entries: list[dict[str, Any]]) -> None:
+    """Retired items whose latest archive decision was an invalidation show as invalidated."""
+    retired_item_ids = [entry["id"] for entry in entries if entry["kind"] == "item" and entry["status"] == "retired"]
+    if not retired_item_ids:
+        return
+    actions, _ = await optional_rows(
+        session,
+        """
+        SELECT DISTINCT ON (resource_id) resource_id, action
+        FROM editorial_audit_log
+        WHERE resource = 'item' AND resource_id = ANY(:ids)
+          AND action IN ('item.archive', 'item.invalidate')
+        ORDER BY resource_id, created_at DESC, id DESC
+        """,
+        {"ids": retired_item_ids},
+    )
+    invalidated = {row["resource_id"] for row in actions if row["action"] == "item.invalidate"}
+    for entry in entries:
+        if entry["kind"] == "item" and entry["status"] == "retired" and entry["id"] in invalidated:
+            entry["libraryStatus"] = "invalidated"
+            entry["editorialStatus"] = "invalidated"
 
 
 async def load_rejections(session: AsyncSession) -> list[dict[str, Any]]:
@@ -394,7 +423,13 @@ async def load_topics(session: AsyncSession) -> list[dict[str, Any]]:
     )
 
 
-async def engagement_by_moment(session: AsyncSession, start: datetime | None = None, end: datetime | None = None) -> dict[str, dict[str, int]]:
+async def engagement_by_moment(
+    session: AsyncSession,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    *,
+    moment_id: UUID | None = None,
+) -> dict[str, dict[str, int]]:
     """Real interaction counts. Seeded display counts from the mobile UI are never read."""
     params: dict[str, Any] = {}
     view_filter = ""
@@ -403,6 +438,12 @@ async def engagement_by_moment(session: AsyncSession, start: datetime | None = N
         params = {"start": start, "end": end}
         view_filter = "WHERE COALESCE(last_seen_at, seen_at) >= :start AND COALESCE(last_seen_at, seen_at) < :end"
         response_filter = "WHERE created_at >= :start AND created_at < :end"
+    if moment_id is not None:
+        params["moment_id"] = moment_id
+        view_filter = f"{view_filter} AND moment_id = :moment_id" if view_filter else "WHERE moment_id = :moment_id"
+        response_filter = (
+            f"{response_filter} AND moment_id = :moment_id" if response_filter else "WHERE moment_id = :moment_id"
+        )
     views = await rows(
         session,
         f"""

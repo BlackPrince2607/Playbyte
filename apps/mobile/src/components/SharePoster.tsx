@@ -242,6 +242,7 @@ function PosterOption({
         tile && compact && styles.optionTileCompact,
         selected && styles.optionSelected,
         option.incorrect && styles.optionIncorrect,
+        tile && styles.optionTileBorder,
       ]}
     >
       {percent != null && percent > 0 ? (
@@ -260,10 +261,12 @@ function PosterOption({
           onLoad={onImageSettled}
           onError={onImageSettled}
         />
+      ) : tile ? (
+        <View style={compact ? styles.tileImageCompact : styles.tileImage} />
       ) : null}
-      <View style={styles.optionRow}>
+      <View style={[styles.optionRow, tile && styles.tileRow]}>
         <Text
-          style={[styles.optionLabel, compact && feedCard.optionCompact, { fontFamily: ui.bodyBold }]}
+          style={[tile ? styles.tileLabel : styles.optionLabel, compact && feedCard.optionCompact, { fontFamily: ui.bodyBold }]}
           numberOfLines={2}
         >
           {option.label || " "}
@@ -375,7 +378,7 @@ const styles = StyleSheet.create({
   list: { gap: 8 },
   grid: { gap: 8 },
   gridRow: { flexDirection: "row", gap: 8 },
-  gridSpacer: { flex: 1 },
+  gridSpacer: { flex: 1, minWidth: 0 },
   option: {
     backgroundColor: colors.cardAlt,
     borderWidth: 1.5,
@@ -393,8 +396,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     minHeight: 36,
   },
-  optionTile: { flex: 1, minHeight: 128, padding: 8, justifyContent: "flex-start" },
-  optionTileCompact: { minHeight: 78, padding: 6 },
+  optionTile: { flex: 1, minWidth: 0, minHeight: 128, paddingVertical: 8, paddingHorizontal: 8, justifyContent: "flex-start" },
+  optionTileCompact: { minHeight: 78, paddingVertical: 6, paddingHorizontal: 6 },
+  optionTileBorder: { borderWidth: 1.5 },
+  tileRow: { flexDirection: "column", alignItems: "stretch", justifyContent: "flex-start", gap: 2 },
+  tileLabel: { color: colors.paper, ...feedCard.option },
   optionSelected: { borderColor: colors.lime, borderWidth: 2 },
   optionIncorrect: { borderColor: colors.pink, borderWidth: 2 },
   optionFill: { position: "absolute", left: 0, top: 0, bottom: 0 },
@@ -413,6 +419,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.ink,
   },
   tileImage: {
+    flexShrink: 0,
     width: "100%",
     height: 84,
     borderRadius: radius.sm,
@@ -420,6 +427,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.ink,
   },
   tileImageCompact: {
+    flexShrink: 0,
     width: "100%",
     height: 48,
     borderRadius: radius.sm,

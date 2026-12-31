@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import argparse
 import base64
+import http.client
 import json
 import os
 import random
+import re
 import sys
 import time
 import urllib.error
@@ -1127,36 +1129,137 @@ def validate_planned_job_counts(
             raise RuntimeError(f"Invalid generation count for {key[1]}/{key[0]}: {exc}") from exc
 
 
-def fetch_generation_categories(*, api_url: str, headers: dict[str, str]) -> dict[str, str]:
-    """Load the internal generation catalogue, including publicly hidden categories."""
+GROUNDED_PIPELINE = "grounded-v2"
+LEGACY_PIPELINE = "legacy"
+PIPELINES = (GROUNDED_PIPELINE, LEGACY_PIPELINE)
+CATALOGUE_ATTEMPTS = 2
+CATALOGUE_RETRY_SECONDS = 5.0
+
+
+class PipelineError(RuntimeError):
+    """The required generation pipeline cannot be selected or executed."""
+
+
+class CatalogueError(PipelineError):
+    """The catalogue response is incomplete or malformed."""
+
+
+def fetch_generation_catalogue(*, api_url: str, headers: dict[str, str]) -> tuple[dict[str, str], str]:
+    """Load the internal generation catalogue and the pipeline the API advertises.
+
+    The catalogue includes publicly hidden categories. Any incomplete response is
+    an error; nothing is inferred from a missing field.
+    """
     payload = req("GET", f"{api_url}/v1/admin/content/generation-categories", headers=headers)
+    if not isinstance(payload, dict):
+        raise CatalogueError("Generation catalogue response was not an object")
     rows = payload.get("categories")
     if not isinstance(rows, list):
-        raise RuntimeError("Generation catalogue did not return categories")
-    by_slug = {
-        str(row.get("slug") or ""): str(row.get("id") or "")
-        for row in rows
-        if isinstance(row, dict) and row.get("slug") and row.get("id")
-    }
-    if not by_slug:
-        raise RuntimeError("Generation catalogue was empty")
-    global ADVERTISED_PIPELINE
-    ADVERTISED_PIPELINE = str(payload.get("pipeline") or "")
+        raise CatalogueError("Generation catalogue did not return categories")
+    if not rows:
+        raise CatalogueError("Generation catalogue was empty")
+    by_slug: dict[str, str] = {}
+    for index, row in enumerate(rows):
+        slug = row.get("slug") if isinstance(row, dict) else None
+        cid = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(slug, str) or not slug.strip() or not isinstance(cid, str) or not cid.strip():
+            raise CatalogueError(f"Generation catalogue row {index} is incomplete (needs slug and id)")
+        if slug in by_slug:
+            raise CatalogueError(f"Generation catalogue lists {slug} twice")
+        by_slug[slug] = cid
+    expected = payload.get("categoryCount")
+    if expected is not None and expected != len(by_slug):
+        raise CatalogueError(f"Generation catalogue returned {len(by_slug)} of {expected} categories")
+    pipeline = payload.get("pipeline")
+    if not isinstance(pipeline, str) or not pipeline.strip():
+        raise CatalogueError("Generation catalogue did not name the active pipeline")
+    return by_slug, pipeline.strip()
+
+
+def _catalogue_retryable(exc: Exception) -> bool:
+    """Whether repeating the idempotent catalogue read is safe and may help."""
+    if isinstance(exc, (CatalogueError, ValueError, OSError, http.client.HTTPException)):
+        return True
+    text = str(exc)
+    if re.search(r" -> \d{3}: ", text):
+        return False  # req() already retried transient HTTP statuses.
+    return "timed out" in text
+
+
+def select_pipeline(
+    required: str, *, api_url: str, headers: dict[str, str], selection: dict[str, Any],
+    runtime: dict[str, Any] | None = None, wanted: set[str] | None = None,
+) -> dict[str, str]:
+    """Confirm that the API runs exactly the required pipeline. Never substitutes another."""
+    if required not in PIPELINES:
+        raise PipelineError(f"Unknown generation pipeline {required!r}; expected one of {', '.join(PIPELINES)}")
+    for attempt in range(1, CATALOGUE_ATTEMPTS + 1):
+        selection["catalogueAttempts"] = attempt
+        try:
+            by_slug, advertised = fetch_generation_catalogue(api_url=api_url, headers=headers)
+            selection["advertised"] = advertised
+            if advertised not in PIPELINES:
+                raise PipelineError(f"The API advertises unknown generation pipeline {advertised!r}")
+            if advertised != required:
+                raise PipelineError(f"Required generation pipeline {required} is unavailable: the API advertises {advertised}")
+            missing = sorted((LIVE_CATEGORIES if required == LEGACY_PIPELINE else set(wanted or ())) - set(by_slug))
+            if missing:
+                raise CatalogueError(f"Missing generation categories on API: {', '.join(missing)}")
+            break
+        except Exception as exc:  # noqa: BLE001 - every failure here stops the run
+            detail = f"{type(exc).__name__}: {exc}"
+            selection["catalogueErrors"].append(detail[:300])
+            if attempt < CATALOGUE_ATTEMPTS and _catalogue_retryable(exc):
+                print(f"WARN generation catalogue attempt {attempt}/{CATALOGUE_ATTEMPTS} failed, retrying: {detail}", flush=True)
+                time.sleep(CATALOGUE_RETRY_SECONDS)
+                continue
+            if isinstance(exc, PipelineError) and not isinstance(exc, CatalogueError):
+                raise
+            raise PipelineError(
+                f"Could not load the generation catalogue for pipeline {required} after {attempt} attempt(s): {detail}"
+            ) from exc
+
+    if runtime is None:
+        try:
+            runtime = req("GET", f"{api_url}/v1/admin/runtime-config", headers=headers)
+        except Exception as exc:  # noqa: BLE001
+            raise PipelineError(f"Could not verify pipeline {required} against runtime config: {exc}") from exc
+    config = runtime.get("config") if isinstance(runtime, dict) else None
+    budget = config.get("generationBudget") if isinstance(config, dict) else None
+    configured = budget.get("pipeline") if isinstance(budget, dict) else None
+    selection["configured"] = configured
+    if configured != required:
+        raise PipelineError(f"Required generation pipeline {required} does not match runtime config ({configured or 'missing'})")
+
+    if required == GROUNDED_PIPELINE:
+        try:
+            from scripts.content_gen import game_grounded, grounded_run  # noqa: F401
+        except Exception as exc:  # noqa: BLE001
+            raise PipelineError(f"Generation pipeline {required} cannot be loaded: {type(exc).__name__}: {exc}") from exc
+        if grounded_run.PIPELINE != required:
+            raise PipelineError(f"Loaded generation code is {grounded_run.PIPELINE}, expected {required}")
+    selection["selected"] = required
+    selection["verified"] = True
+    print(f"Generation pipeline selected and verified: {required}", flush=True)
     return by_slug
 
 
-# Set from the catalogue response. Older APIs omit it and keep the legacy path.
-ADVERTISED_PIPELINE = ""
+def refresh_grounded(
+    args: argparse.Namespace, *, api_url: str, headers: dict[str, str], by_slug: dict[str, str], execution: Any = None
+) -> int:
+    from scripts.content_gen.grounded_run import Runner
+    from scripts.content_gen.refresh_report import ExecutionReport
 
-
-def refresh_grounded(args: argparse.Namespace, *, api_url: str, headers: dict[str, str], by_slug: dict[str, str]) -> int:
-    from scripts.content_gen.grounded_run import Runner, write_report
-
+    execution = execution or ExecutionReport(args.report, required=GROUNDED_PIPELINE, scheduled=args.scheduled,
+                                             dry_run=args.dry_run)
     outcome = RefreshOutcome()
+    outcome.pipeline = GROUNDED_PIPELINE
+    outcome.refresh_id = execution.refresh_id
     allowlist = parse_pool_allowlist(args.pools)
     max_calls = args.max_calls
     report: dict[str, Any] = {"ok": False, "requested": 0, "retired": 0, "pools": [],
                               "counts": {"newlyPublished": 0, "recovered": 0, "rejected": 0, "held": 0}}
+    started = False
     try:
         if not args.dry_run and allowlist is None:
             outcome.requests = claim_cms_requests(api_url=api_url, headers=headers)
@@ -1164,22 +1267,38 @@ def refresh_grounded(args: argparse.Namespace, *, api_url: str, headers: dict[st
                   if r.get("kind") in {"plan", "refresh"} and (r.get("details") or {}).get("maxCalls") is not None]
         if limits:
             max_calls = min([*limits, *([max_calls] if max_calls is not None else [])])
-        report = Runner(
+        runner = Runner(
             lambda method, path, body=None: req(method, f"{api_url}{path}", headers=headers, body=body),
             by_slug, allowlist=allowlist, ignore_cooldown=args.ignore_cooldown, scheduled=args.scheduled,
             dry_run=args.dry_run, images=args.include_images, retire=not args.skip_retire, max_calls=max_calls,
             per_pool=args.per_category,
-        ).run()
-        write_report(report, args.report)
+        )
+        started = True
+        execution.executed(GROUNDED_PIPELINE)
+        execution.save()
+        report = runner.run()
+        execution.merge(report)
+        execution.save()
     except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001
         outcome.errors.append(f"{type(exc).__name__}: {exc}")
-    if allowlist is not None or args.skip_games:
+    if not started or "budget" not in report:
+        # The pipeline could not start, so nothing else in this run may generate either.
+        execution.data["generationOutcome"] = "failed"
+        execution.games([], skipped=f"{GROUNDED_PIPELINE} could not start")
+        print(f"FAIL pipeline {GROUNDED_PIPELINE} could not execute; skipping mini-game replenishment.", flush=True)
+    elif report.get("planRefused"):
+        # The game planner does not check the schedule, so this refusal covers games too.
+        print(f"FAIL {report['planRefused']}; skipping mini-game replenishment.", flush=True)
+        execution.games([], skipped=report["planRefused"])
+    elif allowlist is not None or args.skip_games:
         print("Skipping mini-game replenishment.", flush=True)
+        execution.games([], skipped="targeted refresh" if allowlist is not None else "--skip-games")
     else:
         try:
             refresh_games(args, api_url=api_url, headers=headers, outcome=outcome)
         except Exception as exc:  # noqa: BLE001
             outcome.errors.append(f"Game replenishment: {exc}")
+        execution.games(outcome.games)
     for error in outcome.errors:
         print(f"FAIL refresh: {error}", flush=True)
     counts = report["counts"]
@@ -1188,10 +1307,11 @@ def refresh_grounded(args: argparse.Namespace, *, api_url: str, headers: dict[st
         outcome.jobs = list(report["pools"])
         outcome.published = [{}] * counts["newlyPublished"]
         ok = finish_cms_requests(outcome, api_url=api_url, headers=headers, ok=ok)
+    execution.finish(ok, outcome.errors)
     print(
         f"Publication: published={counts['newlyPublished']} recovered={counts['recovered']} rejected={counts['rejected']} "
         f"held={counts['held']} requested={report['requested']} retired={report['retired']} "
-        f"result={'success' if ok else 'incomplete'} dry_run={args.dry_run}",
+        f"result={'success' if ok else 'incomplete'} dry_run={args.dry_run} pipeline={GROUNDED_PIPELINE}",
         flush=True,
     )
     return 0 if ok else 1
@@ -1311,6 +1431,10 @@ class RefreshOutcome:
         self.errors: list[str] = []
         self.previous: list[dict[str, Any]] = []
         self.catalogue: dict[str, str] = {}
+        self.pipeline = ""
+        self.refresh_id: str | None = None
+        self.games: list[dict[str, Any]] = []
+        self.refused: str | None = None
 
 
 def finish_records(
@@ -1392,6 +1516,7 @@ def finish_cms_requests(
                     "result": {
                         "kind": kind,
                         "handledBy": "refresh_feed_content",
+                        "pipeline": outcome.pipeline or None,
                         "detail": detail or ("Refresh did not complete" if not ok else None),
                         "published": len(outcome.published),
                         "jobs": len(outcome.jobs),
@@ -1440,13 +1565,18 @@ def main() -> int:
     parser.add_argument("--max-calls", type=int, help="Lower the total model-call cap for this run")
     parser.add_argument("--report", help="Write a JSON report of this run to the given path")
     parser.add_argument("--skip-games", action="store_true", help="Skip mini-game replenishment")
+    parser.add_argument(
+        "--pipeline",
+        default=os.environ.get("REFRESH_PIPELINE", "").strip() or GROUNDED_PIPELINE,
+        help=f"Generation pipeline this run requires ({' or '.join(PIPELINES)}). The run fails if the API uses another.",
+    )
     args = parser.parse_args()
     from app.modules.content.demand import MAX_BATCH_PER_CALL
+    from scripts.content_gen.refresh_report import ExecutionReport
 
     if not 1 <= args.per_category <= MAX_BATCH_PER_CALL:
         parser.error(f"--per-category must be between 1 and {MAX_BATCH_PER_CALL}")
-    if args.pools:
-        parse_pool_allowlist(args.pools)
+    allowlist = parse_pool_allowlist(args.pools) if args.pools else None
 
     api_url = args.api_url.rstrip("/")
     headers = {
@@ -1454,13 +1584,34 @@ def main() -> int:
         "Accept": "application/json",
         "X-Admin-Key": args.admin_key,
     }
+    execution = ExecutionReport(args.report, required=args.pipeline, scheduled=args.scheduled, dry_run=args.dry_run)
+    execution.save()
+
+    def stop(message: str, *, kind: str = "not-started") -> int:
+        print(f"FAIL refresh: {message}", flush=True)
+        execution.data["generationOutcome"] = kind
+        execution.finish(False, [message])
+        print(f"Publication: published=0 recovered=0 rejected=0 requested=0 retired=0 result=incomplete "
+              f"dry_run={args.dry_run} pipeline=none", flush=True)
+        return 1
+
+    runtime = None
     if args.scheduled:
-        runtime = req("GET", f"{api_url}/v1/admin/runtime-config", headers=headers)
-        generation = ((runtime.get("config") or {}).get("generation") or {}) if isinstance(runtime, dict) else {}
-        if not generation.get("scheduleEnabled"):
+        try:
+            runtime = req("GET", f"{api_url}/v1/admin/runtime-config", headers=headers)
+        except Exception as exc:  # noqa: BLE001
+            return stop(f"Could not read runtime config: {type(exc).__name__}: {exc}")
+        # Only an explicit false is "disabled": monitoring ignores disabled runs.
+        meta = runtime.get("meta") if isinstance(runtime, dict) else None
+        if isinstance(meta, dict) and meta.get("tablesAvailable") is False:
+            return stop("Runtime config is unavailable: the API answered with default settings")
+        config = runtime.get("config") if isinstance(runtime, dict) else None
+        generation = config.get("generation") if isinstance(config, dict) else None
+        if not isinstance(generation, dict) or not isinstance(generation.get("scheduleEnabled"), bool):
+            return stop("Runtime config did not say whether scheduled generation is enabled")
+        if not generation["scheduleEnabled"]:
             print("Scheduled generation is disabled by runtime config.", flush=True)
-            print("Publication: published=0 recovered=0 rejected=0 requested=0 retired=0 result=incomplete dry_run=False", flush=True)
-            return 1
+            return stop("Scheduled generation is disabled by runtime config.", kind="disabled")
         print(
             f"Scheduled generation enabled; runtime cron {generation.get('scheduleCron') or 'unset'}.",
             flush=True,
@@ -1469,32 +1620,43 @@ def main() -> int:
         if workflow_cron and generation.get("scheduleCron") != workflow_cron:
             print(f"WARN runtime scheduleCron {generation.get('scheduleCron')!r} differs from the workflow cron "
                   f"{workflow_cron!r}; the workflow cron is authoritative.", flush=True)
-    global ADVERTISED_PIPELINE
-    ADVERTISED_PIPELINE = ""
     try:
-        catalogue = fetch_generation_categories(api_url=api_url, headers=headers)
-    except Exception:  # noqa: BLE001 - the legacy path reports this failure
-        catalogue = {}
-    if ADVERTISED_PIPELINE == "grounded-v2":
-        return refresh_grounded(args, api_url=api_url, headers=headers, by_slug=catalogue)
+        catalogue = select_pipeline(
+            args.pipeline, api_url=api_url, headers=headers, selection=execution.selection, runtime=runtime,
+            wanted={row["category"] for row in allowlist or []},
+        )
+    except PipelineError as exc:
+        execution.selection["error"] = str(exc)
+        return stop(f"Generation pipeline selection failed: {exc}")
+    if execution.selection["selected"] == GROUNDED_PIPELINE:
+        return refresh_grounded(args, api_url=api_url, headers=headers, by_slug=catalogue, execution=execution)
+    if execution.selection["selected"] != LEGACY_PIPELINE:
+        return stop(f"No generation pipeline was selected for {args.pipeline}")
     outcome = RefreshOutcome()
     outcome.catalogue = catalogue
+    outcome.pipeline = LEGACY_PIPELINE
+    outcome.refresh_id = execution.refresh_id
+    execution.executed(LEGACY_PIPELINE)
+    execution.save()
     try:
         refresh(args, api_url=api_url, headers=headers, outcome=outcome)
     except (Exception, KeyboardInterrupt) as exc:  # noqa: BLE001 — finalize already-claimed jobs
         outcome.errors.append(f"{type(exc).__name__}: {exc}")
-    if args.pools:
+    published = Counter(pool(row) for row in outcome.published)
+    for key, target in outcome.targets.items():
+        if published[key] < target:
+            outcome.errors.append(f"{key[1]}/{key[0]}: published {published[key]}/{target}")
+    feed_ok = not (outcome.errors or outcome.generation_errors)
+
+    if outcome.refused:
+        print(f"FAIL {outcome.refused}; skipping mini-game replenishment.", flush=True)
+    elif args.pools:
         print("Targeted pool refresh; skipping mini-game replenishment.", flush=True)
     else:
         try:
             refresh_games(args, api_url=api_url, headers=headers, outcome=outcome)
         except Exception as exc:  # noqa: BLE001 — game replenishment must not hide feed results
             outcome.errors.append(f"Game replenishment: {exc}")
-
-    published = Counter(pool(row) for row in outcome.published)
-    for key, target in outcome.targets.items():
-        if published[key] < target:
-            outcome.errors.append(f"{key[1]}/{key[0]}: published {published[key]}/{target}")
     for error in outcome.errors:
         print(f"FAIL refresh: {error}", flush=True)
 
@@ -1513,6 +1675,7 @@ def main() -> int:
             outcome, api_url=api_url, headers=headers
         )
         ok = records_ok and ok
+        feed_ok = records_ok and feed_ok
 
     retired = 0
     created = len(outcome.published)
@@ -1544,10 +1707,20 @@ def main() -> int:
         print(f"Nothing published; keeping the {len(outcome.previous)} prior moments.")
     if not args.dry_run:
         ok = finish_cms_requests(outcome, api_url=api_url, headers=headers, ok=ok)
+    execution.merge({
+        "ok": feed_ok, "planPipeline": LEGACY_PIPELINE if outcome.jobs else None,
+        "requested": sum(outcome.targets.values()), "retired": retired,
+        "counts": {"newlyPublished": new_published, "recovered": recovered_published,
+                   "rejected": sum(outcome.rejected.values()), "held": sum(outcome.held.values())},
+        "pools": [{"pool": f"{pool(job)[0]}:{pool(job)[1]}", "runId": job.get("runId"), "requested": job.get("count"),
+                   "error": outcome.generation_errors.get(pool(job))} for job in outcome.jobs],
+    })
+    execution.games(outcome.games, skipped=outcome.refused or ("targeted refresh" if args.pools else None))
+    execution.finish(ok, outcome.errors)
     print(
         f"Publication: published={new_published} recovered={recovered_published} rejected={sum(outcome.rejected.values())} "
         f"held={sum(outcome.held.values())} requested={sum(outcome.targets.values())} retired={retired} "
-        f"result={'success' if ok else 'incomplete'} dry_run={args.dry_run}",
+        f"result={'success' if ok else 'incomplete'} dry_run={args.dry_run} pipeline={LEGACY_PIPELINE}",
         flush=True,
     )
     return 0 if ok else 1
@@ -1556,7 +1729,9 @@ def main() -> int:
 def refresh(
     args: argparse.Namespace, *, api_url: str, headers: dict[str, str], outcome: RefreshOutcome
 ) -> None:
-    by_slug = outcome.catalogue or fetch_generation_categories(api_url=api_url, headers=headers)
+    if outcome.pipeline != LEGACY_PIPELINE or not outcome.catalogue:
+        raise PipelineError("The legacy pipeline runs only after it was explicitly selected and verified")
+    by_slug = outcome.catalogue
     missing = LIVE_CATEGORIES - set(by_slug)
     if missing:
         raise RuntimeError(f"Missing generation categories on API: {', '.join(sorted(missing))}")
@@ -1623,6 +1798,13 @@ def refresh(
             headers=headers,
             body=plan_body,
         )
+        if plan.get("pipeline") not in (None, LEGACY_PIPELINE):
+            raise PipelineError(f"Generation planner returned a {plan.get('pipeline')} plan to the legacy pipeline")
+        if plan.get("generationDisabled"):
+            raise RuntimeError("generation is disabled by runtime config")
+        if plan.get("scheduleDisabled"):
+            outcome.refused = "scheduled generation is disabled by runtime config"
+            raise RuntimeError(outcome.refused)
         jobs = plan.get("jobs")
         if not isinstance(jobs, list):
             raise RuntimeError("Generation planner did not return jobs")
@@ -2101,27 +2283,130 @@ def ingest_topics(*, api_url: str, headers: dict[str, str], now: datetime) -> No
 
 
 def _pack_peers(api_url: str, headers: dict[str, str], pack_id: str, locale: str) -> list[dict[str, Any]]:
+    items = _delivered_items(api_url, pack_id, locale)
+    return items if items is not None else []
+
+
+def _delivered_items(api_url: str, pack_id: str, locale: str) -> list[dict[str, Any]] | None:
+    """Items the public pack serves, or None when that could not be read."""
     try:
         payload = req(
             "GET",
             f"{api_url}/v1/content/packs/{pack_id}?locale={locale}",
             headers={"Accept": "application/json"},
         )
-    except Exception:  # noqa: BLE001 — duplicate checks still run against items accepted in this job
-        return []
+    except Exception as exc:  # noqa: BLE001 — duplicate checks still run against items accepted in this job
+        # An empty pack is served as 404.
+        return [] if " -> 404: " in str(exc) else None
     items = payload.get("items") if isinstance(payload, dict) else None
-    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else None
+
+
+MAX_GAME_GENERATION_REJECTIONS = 6
+
+
+def _record_game_rejection(metrics: Any, candidate: Any, *, api_url: str, headers: dict[str, str], stage: str) -> bool:
+    from app.modules.content.game_metrics import classify_reason, primary_reason
+
+    try:
+        req(
+            "POST",
+            f"{api_url}/v1/admin/content/rejections",
+            headers=headers,
+            body={
+                "generationBatchId": metrics.run_id,
+                "category": f"game:{metrics.pack_id}",
+                "language": metrics.locale,
+                "prompt": (candidate.label or candidate.item_id or "")[:300],
+                "stage": stage,
+                "reason": ", ".join(candidate.reasons)[:500],
+                "details": {
+                    "category": classify_reason(primary_reason(candidate.reasons)),
+                    "reasons": candidate.reasons,
+                    "packId": metrics.pack_id,
+                    "locale": metrics.locale,
+                    "itemId": candidate.item_id,
+                    "candidate": candidate.key,
+                    "refreshId": metrics.refresh_id,
+                },
+            },
+        )
+    except Exception as exc:  # noqa: BLE001 — the run record keeps the same reasons
+        print(f"WARN game rejection record {metrics.run_id}: {exc}", flush=True)
+        return False
+    return True
+
+
+def _server_reasons(item_id: str, errors: list[Any]) -> list[str]:
+    """Validation errors the API reported for one item."""
+    prefix = f"{item_id}: "
+    return [part.strip() for e in errors if str(e).startswith(prefix) for part in str(e)[len(prefix):].split(", ")]
+
+
+def _settle_delivery(metrics: Any, sent: list[tuple[Any, dict[str, Any]]], delivered: set[str] | None,
+                     errors: list[Any], outcomes: dict[str, dict[str, Any]]) -> list[tuple[Any, dict[str, Any]]]:
+    """Give every submitted candidate its final outcome and return the published ones."""
+    published = []
+    for candidate, item in sent:
+        item_id = str(item["id"])
+        stored = outcomes.get(item_id) or {}
+        refused = _server_reasons(item_id, errors)
+        if delivered is not None and item_id in delivered:
+            metrics.settle(candidate, "published", stage="publication")
+            published.append((candidate, item))
+        elif refused:
+            metrics.reject(candidate, "publication", *refused)
+        elif stored.get("status") == "draft":
+            metrics.settle(candidate, "held", stage="publication", reasons=[stored.get("reason") or "held-as-draft"])
+        elif stored.get("reason"):
+            metrics.reject(candidate, "publication", stored["reason"])
+        elif delivered is None:
+            metrics.settle(candidate, "failed", stage="publication", reasons=["delivery-check-failed"])
+        else:
+            unattributed = [str(e) for e in errors if str(e).startswith("item: ")]
+            metrics.reject(candidate, "publication", *(unattributed or ["not-delivered"]))
+    return published
+
+
+def _finish_game_run(metrics: Any, status: str, notes: str, *, api_url: str, headers: dict[str, str],
+                     model_calls: int, spent: list[Any]) -> None:
+    counts = metrics.counts()
+    extra: dict[str, Any] = {}
+    body: dict[str, Any] = {
+        "status": status,
+        "published": counts["published"],
+        "rejected": counts["rejected"],
+        "candidates": counts["generated"],
+        "modelCalls": model_calls,
+        "notes": notes.replace(" metrics=", " metrics:")[:500],
+    }
+    if spent:
+        body["estimatedCostUsd"] = round(sum(c.cost_usd for c in spent), 6)
+        extra["tokens"] = sum(c.input_tokens + c.output_tokens for c in spent)
+    body["metrics"] = metrics.stored(extra)
+    for attempt in range(2):
+        try:
+            # Finishing overwrites the same record, so repeating it is safe.
+            req("POST", f"{api_url}/v1/admin/content/generation-runs/{metrics.run_id}/finish", headers=headers, body=body)
+            return
+        except Exception as exc:  # noqa: BLE001
+            if attempt or re.search(r" -> 4\d\d: ", str(exc)):
+                raise
+            time.sleep(1)
 
 
 def replenish_game_jobs(
     args: argparse.Namespace, *, api_url: str, headers: dict[str, str], outcome: RefreshOutcome
 ) -> None:
+    from app.modules.content.game_metrics import GameMetrics
     from app.modules.content.game_replenish import gate_game_candidate
     from scripts.content_gen.game_generate import generate_game_candidates
 
     if args.dry_run:
         print("Game replenishment skipped in dry run.", flush=True)
         return
+    if outcome.pipeline not in PIPELINES:
+        raise PipelineError("Mini-game replenishment requires a selected generation pipeline")
     try:
         plan = req("POST", f"{api_url}/v1/admin/content/game-replenishment-plan", headers=headers, body={})
     except Exception as exc:  # noqa: BLE001
@@ -2134,161 +2419,183 @@ def replenish_game_jobs(
     if not jobs:
         print("Game inventory healthy or cooling down; no mini-game model calls.", flush=True)
         return
-    if not os.environ.get("OPENAI_API_KEY", "").strip():
+
+    def ledger_for(job: dict[str, Any]) -> GameMetrics:
+        return GameMetrics(run_id=str(job.get("runId") or ""), pack_id=str(job.get("packId") or ""),
+                           locale=str(job.get("locale") or ""), needed=int(job.get("needed") or 0),
+                           refresh_id=outcome.refresh_id)
+
+    planned_pipeline = (plan.get("budget") or {}).get("pipeline") if isinstance(plan.get("budget"), dict) else None
+    blocked = None
+    if planned_pipeline and planned_pipeline != outcome.pipeline:
+        blocked = f"Game plan uses pipeline {planned_pipeline}, expected {outcome.pipeline}"
+    elif not os.environ.get("OPENAI_API_KEY", "").strip():
+        blocked = "OPENAI_API_KEY is not set"
+    if blocked:
         for job in jobs:
-            run_id = job.get("runId")
-            if isinstance(run_id, str):
-                req(
-                    "POST",
-                    f"{api_url}/v1/admin/content/generation-runs/{run_id}/finish",
-                    headers=headers,
-                    body={"status": "failed", "published": 0, "rejected": 0, "notes": "OPENAI_API_KEY is not set"},
-                )
-        outcome.errors.append("Game replenishment: OPENAI_API_KEY is not set")
+            metrics = ledger_for(job)
+            metrics.error(f"aborted: {blocked}")
+            outcome.games.append({**metrics.to_dict(), "status": "failed"})
+            if isinstance(job.get("runId"), str):
+                try:
+                    _finish_game_run(metrics, "failed", blocked, api_url=api_url, headers=headers, model_calls=0, spent=[])
+                except Exception as exc:  # noqa: BLE001
+                    outcome.errors.append(f"Game replenishment finish {metrics.locale}/{metrics.pack_id}: {exc}")
+        outcome.errors.append(f"Game replenishment: {blocked}")
         return
 
     grounded_games = ledger = None
     empty_jobs: list[str] = []
-    if ADVERTISED_PIPELINE == "grounded-v2":
+    if outcome.pipeline == GROUNDED_PIPELINE:
         from scripts.content_gen import game_grounded as grounded_games
 
         ledger = grounded_games.game_ledger(plan.get("budget"))
     for job in jobs:
-        pack_id = str(job.get("packId") or "")
-        locale = str(job.get("locale") or "")
-        run_id = str(job.get("runId") or "")
-        needed = int(job.get("needed") or 0)
+        metrics = ledger_for(job)
+        pack_id, locale, run_id, needed = metrics.pack_id, metrics.locale, metrics.run_id, metrics.needed
         batches = job.get("batches") if isinstance(job.get("batches"), list) else []
-        published = 0
-        rejected = 0
+        use_sources = grounded_games is not None and pack_id in grounded_games.PACKS
+        metrics.generator = "grounded" if use_sources else "open"
+        pool_key = f"game:{pack_id}:{locale}"
         model_calls = 0
-        failure = None
         cause = ""
+        sent: list[tuple[Any, dict[str, Any]]] = []
+        server_rejected: list[Any] = []
+        stored: dict[str, dict[str, Any]] = {}
+
+        def spent_calls() -> list[Any]:
+            return [c for c in ledger.records if c.pool == pool_key] if use_sources else []
+
+        def delivered_ids() -> set[str] | None:
+            items = _delivered_items(api_url, pack_id, locale)
+            return None if items is None else {str(item.get("id")) for item in items}
+
         try:
             peers = _pack_peers(api_url, headers, pack_id, locale)
             other_locale = "hi-IN" if locale == "en-IN" else "en-IN"
             peers.extend(_pack_peers(api_url, headers, pack_id, other_locale))
             answers = [str(item.get("answer") or "") for item in peers if item.get("locale") == locale]
-            use_sources = grounded_games is not None and pack_id in grounded_games.PACKS
-            pool_key = f"game:{pack_id}:{locale}"
             for batch in batches[:1] if ledger is not None else batches:
+                published = metrics.counts()["published"]
                 if published >= needed:
                     break
                 want = min(int(batch), needed - published)
+                metrics.start_batch()
+                sent, server_rejected, stored = [], [], {}
                 if use_sources:
-                    candidates, dropped = grounded_games.generate(pack_id, locale, want, peers, ledger)
-                    model_calls = sum(c.pool == pool_key for c in ledger.records)
-                    rejected += len(dropped)
+                    candidates, dropped = grounded_games.generate(pack_id, locale, want, peers, ledger, metrics=metrics)
+                    model_calls = len(spent_calls())
                     cause = next((d for d in dropped if d.startswith(("model-failed", "sources-unavailable", "no-new-subjects"))
                                   or d.endswith(("-limit", "-exhausted"))), cause)
                     if dropped:
                         print(f"Game replenishment {locale}/{pack_id} dropped: {', '.join(dropped)}", flush=True)
+                    # The run record keeps every reason; a sample also goes to the rejection log.
+                    for candidate in [c for c in metrics.candidates.values() if c.outcome == "rejected"][:MAX_GAME_GENERATION_REJECTIONS]:
+                        if not _record_game_rejection(metrics, candidate, api_url=api_url, headers=headers, stage="game-generation"):
+                            break
+                    tracked = metrics.open_candidates()
                 else:
-                    candidates = generate_game_candidates(pack_id, locale, want, answers)
                     model_calls += 1
-                accepted: list[dict[str, Any]] = []
-                for raw in candidates:
-                    item, reasons = gate_game_candidate(raw, [*peers, *accepted])
+                    try:
+                        candidates = generate_game_candidates(pack_id, locale, want, answers)
+                    except Exception as exc:
+                        metrics.error(f"model-failed: {type(exc).__name__}: {exc}")
+                        raise
+                    tracked = [metrics.add(str(raw.get("answer") or raw.get("id") or ""), raw.get("id")) for raw in candidates]
+                    for _ in range(getattr(candidates, "malformed", 0)):
+                        candidate = metrics.add()
+                        metrics.reject(candidate, "build", "malformed-candidate")
+                        _record_game_rejection(metrics, candidate, api_url=api_url, headers=headers, stage="game-generation")
+                    for _ in range(getattr(candidates, "surplus", 0)):
+                        metrics.settle(metrics.add(), "surplus", stage="selection")
+                accepted: list[tuple[Any, dict[str, Any]]] = []
+                for candidate, raw in zip(tracked, candidates, strict=True):
+                    item, reasons = gate_game_candidate(raw, [*peers, *(row for _, row in accepted)])
                     if item is None:
-                        rejected += 1
-                        req(
-                            "POST",
-                            f"{api_url}/v1/admin/content/rejections",
-                            headers=headers,
-                            body={
-                                "generationBatchId": run_id,
-                                "category": f"game:{pack_id}",
-                                "language": locale,
-                                "prompt": str(raw.get("answer") or raw.get("id") or "")[:300],
-                                "stage": "game-gate",
-                                "reason": ", ".join(reasons)[:500],
-                            },
-                        )
+                        metrics.reject(candidate, "game-gate", *reasons)
+                        _record_game_rejection(metrics, candidate, api_url=api_url, headers=headers, stage="game-gate")
                         continue
-                    accepted.append(item)
+                    candidate.validated, candidate.item_id = True, item.get("id")
+                    accepted.append((candidate, item))
                 if not accepted:
                     continue
                 # The API re-reads every cited source, so send sourced items a few at a time.
                 step = 3 if use_sources else len(accepted)
-                server_rejected = []
                 for start in range(0, len(accepted), step):
+                    chunk = accepted[start:start + step]
+                    sent.extend(chunk)  # A timed-out write may still have been stored.
                     result = req(
                         "POST",
                         f"{api_url}/v1/admin/content/items",
                         headers=headers,
-                        body={"items": accepted[start:start + step], "partial": True},
+                        body={"items": [row for _, row in chunk], "partial": True, "reportOutcomes": True},
                     )
                     server_rejected += result.get("rejected") or []
-                delivered = {str(item.get("id")) for item in _pack_peers(api_url, headers, pack_id, locale)}
-                for item in accepted:
-                    if item["id"] in delivered:
-                        published += 1
-                        peers.append(item)
-                        answers.append(str(item.get("answer") or ""))
-                    else:
-                        rejected += 1
-                        req(
-                            "POST",
-                            f"{api_url}/v1/admin/content/rejections",
-                            headers=headers,
-                            body={
-                                "generationBatchId": run_id,
-                                "category": f"game:{pack_id}",
-                                "language": locale,
-                                "prompt": str(item.get("answer") or item["id"])[:300],
-                                "stage": "publication",
-                                "reason": "; ".join(str(reason) for reason in server_rejected)[:500] or "not-delivered",
-                            },
-                        )
+                    stored.update({str(o.get("id")): o for o in result.get("outcomes") or [] if isinstance(o, dict)})
+                delivered = delivered_ids()
+                for _, item in _settle_delivery(metrics, sent, delivered, server_rejected, stored):
+                    peers.append(item)
+                    answers.append(str(item.get("answer") or ""))
+                for candidate, _ in sent:
+                    if candidate.outcome == "rejected":
+                        _record_game_rejection(metrics, candidate, api_url=api_url, headers=headers, stage="publication")
+                sent = []
+                if delivered is None:
+                    raise RuntimeError("delivery-check-failed: could not read the pack after publishing")
+            counts = metrics.counts()
+            published = counts["published"]
             status = "published" if published else "failed"
             if published and published < needed:
                 status = "partial"
-            spent = [c for c in ledger.records if c.pool == pool_key] if use_sources else []
-            extra = {"estimatedCostUsd": round(sum(c.cost_usd for c in spent), 6),
-                     "metrics": {"tokens": sum(c.input_tokens + c.output_tokens for c in spent)}} if spent else {}
-            req(
-                "POST",
-                f"{api_url}/v1/admin/content/generation-runs/{run_id}/finish",
-                headers=headers,
-                body={
-                    "status": status,
-                    "published": published,
-                    "rejected": rejected,
-                    "candidates": published + rejected,
-                    "modelCalls": model_calls,
-                    "notes": f"available_before={job.get('available')} published={published} rejected={rejected}"
-                    + (f" error={cause}" if cause else ""),
-                    **extra,
-                },
-            )
-            print(f"Game replenishment {locale}/{pack_id}: published {published}/{needed}", flush=True)
-            if published == 0:
-                message = f"Game replenishment {locale}/{pack_id}: no approved questions published" + (f" ({cause})" if cause else "")
-                if ledger is not None and job.get("reason") == "below-target":
-                    # The pack is still playable; the failed run record keeps this visible.
-                    print(f"WARN {message}", flush=True)
-                    empty_jobs.append(message)
-                else:
-                    outcome.errors.append(message)
+            notes = (f"available_before={job.get('available')} " + " ".join(f"{k}={v}" for k, v in counts.items())
+                     + (f" error={cause}" if cause else ""))
         except Exception as exc:  # noqa: BLE001 — one game must not stop the others
             failure = f"{type(exc).__name__}: {exc}"
             outcome.errors.append(f"Game replenishment {locale}/{pack_id}: {failure}")
+            if str(exc).startswith("delivery-check-failed"):
+                metrics.error(str(exc))
+            elif not (metrics.errors and metrics.errors[-1]["reason"].startswith("model-failed") and not metrics.candidates):
+                metrics.error(f"aborted: {failure}")
+            if sent:
+                # Count whatever an interrupted write actually published.
+                delivered = delivered_ids() or set()
+                _settle_delivery(metrics, [pair for pair in sent if str(pair[1]["id"]) in delivered
+                                           or _server_reasons(str(pair[1]["id"]), server_rejected)
+                                           or (stored.get(str(pair[1]["id"])) or {}).get("status") == "draft"],
+                                 delivered, server_rejected, stored)
+                metrics.abandon(f"publish-failed: {failure}", stage="publication")
+            metrics.abandon(f"aborted: {failure}")
+            if use_sources:
+                model_calls = len(spent_calls())
+            status, notes, published = "failed", failure, metrics.counts()["published"]
+            counts = metrics.counts()
             try:
-                req(
-                    "POST",
-                    f"{api_url}/v1/admin/content/generation-runs/{run_id}/finish",
-                    headers=headers,
-                    body={
-                        "status": "failed",
-                        "published": published,
-                        "rejected": rejected,
-                        "candidates": published + rejected,
-                        "modelCalls": model_calls,
-                        "notes": failure[:500],
-                    },
-                )
+                _finish_game_run(metrics, status, notes, api_url=api_url, headers=headers,
+                                 model_calls=model_calls, spent=spent_calls())
             except Exception as finish_exc:  # noqa: BLE001
                 outcome.errors.append(f"Game replenishment finish {locale}/{pack_id}: {finish_exc}")
+            outcome.games.append({**metrics.to_dict(), "status": status, "modelCalls": model_calls})
+            print(f"Game metrics run={run_id} {locale}/{pack_id} status=failed "
+                  + " ".join(f"{k}={v}" for k, v in counts.items()) + f" error={failure}", flush=True)
+            continue
+        try:
+            _finish_game_run(metrics, status, notes, api_url=api_url, headers=headers,
+                             model_calls=model_calls, spent=spent_calls())
+        except Exception as exc:  # noqa: BLE001
+            outcome.errors.append(f"Game replenishment finish {locale}/{pack_id}: {type(exc).__name__}: {exc}")
+            metrics.error(f"finish-failed: {exc}")
+        outcome.games.append({**metrics.to_dict(), "status": status, "modelCalls": model_calls})
+        print(f"Game replenishment {locale}/{pack_id}: published {published}/{needed}", flush=True)
+        print(f"Game metrics run={run_id} {locale}/{pack_id} status={status} "
+              + " ".join(f"{k}={v}" for k, v in counts.items()), flush=True)
+        if published == 0:
+            message = f"Game replenishment {locale}/{pack_id}: no approved questions published" + (f" ({cause})" if cause else "")
+            if ledger is not None and job.get("reason") == "below-target":
+                # The pack is still playable; the failed run record keeps this visible.
+                print(f"WARN {message}", flush=True)
+                empty_jobs.append(message)
+            else:
+                outcome.errors.append(message)
     if len(empty_jobs) > 1 and len(empty_jobs) == len(jobs):
         # Every pack failing at once points at the provider or the sources.
         outcome.errors.append(f"Game replenishment: none of {len(jobs)} jobs published")

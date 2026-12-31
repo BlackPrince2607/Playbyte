@@ -154,8 +154,11 @@ async def load_pack(
     return delivered
 
 
-async def upsert_items(session: AsyncSession, items: list[dict]) -> int:
-    """Upserts validated items (camelCase dicts from validate_item). Bumps version on change."""
+async def upsert_items(session: AsyncSession, items: list[dict], *, outcomes: list[dict] | None = None) -> int:
+    """Upserts validated items (camelCase dicts from validate_item). Bumps version on change.
+
+    `outcomes`, when given, receives the status each item was stored with.
+    """
     if not items:
         return 0
     from app.modules.content.verification import prefetch_evidence
@@ -238,6 +241,8 @@ async def upsert_items(session: AsyncSession, items: list[dict]) -> int:
         update = {k: stmt.excluded[k] for k in values if k != "id"}
         update["version"] = func.greatest(ContentItem.version + 1, stmt.excluded.version)
         await session.execute(stmt.on_conflict_do_update(index_elements=[ContentItem.id], set_=update))
+        if outcomes is not None:
+            outcomes.append({"id": it["id"], "status": status, "reason": publication_block(verification)})
     return len(items)
 
 

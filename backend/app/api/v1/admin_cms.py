@@ -499,24 +499,7 @@ async def _library_entries(session: AsyncSession) -> list[dict[str, Any]]:
     ]
     for row in await ed.load_items(session):
         entries.append(ed.serialize_item(row, now))
-    retired_item_ids = [entry["id"] for entry in entries if entry["kind"] == "item" and entry["status"] == "retired"]
-    if retired_item_ids:
-        actions, _ = await ed.optional_rows(
-            session,
-            """
-            SELECT DISTINCT ON (resource_id) resource_id, action
-            FROM editorial_audit_log
-            WHERE resource = 'item' AND resource_id = ANY(:ids)
-              AND action IN ('item.archive', 'item.invalidate')
-            ORDER BY resource_id, created_at DESC, id DESC
-            """,
-            {"ids": retired_item_ids},
-        )
-        invalidated = {row["resource_id"] for row in actions if row["action"] == "item.invalidate"}
-        for entry in entries:
-            if entry["kind"] == "item" and entry["status"] == "retired" and entry["id"] in invalidated:
-                entry["libraryStatus"] = "invalidated"
-                entry["editorialStatus"] = "invalidated"
+    await ed.mark_invalidated_items(session, entries)
     from app.modules.content.freshness import annotate_library
 
     return annotate_library(entries, now=now)
@@ -661,11 +644,12 @@ async def repeated_concepts(
 
 
 async def _library_entry(session: AsyncSession, kind: str, content_id: str) -> dict[str, Any]:
-    entries = await _library_entries(session)
-    for entry in entries:
-        if entry["kind"] == kind and entry["id"] == content_id:
-            return entry
-    raise AppError("not_found", "Content not found.", 404)
+    from app.modules.cms.library_detail import load_entry
+
+    entry = await load_entry(session, kind, content_id)
+    if entry is None:
+        raise AppError("not_found", "Content not found.", 404)
+    return entry
 
 
 @router.get("/library/{kind}/{content_id}")

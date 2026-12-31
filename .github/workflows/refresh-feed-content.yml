@@ -59,6 +59,8 @@ jobs:
           REFRESH_MAX_CALLS: ${{ inputs.max_calls }}
           REFRESH_SKIP_RETIRE: ${{ inputs.skip_retire }}
           REFRESH_WORKFLOW_CRON: "0 */4 * * *"
+          # The run fails unless the API confirms this exact pipeline.
+          REFRESH_PIPELINE: grounded-v2
         run: |
           if [ -z "$MAJA_API_URL" ] || [ -z "$MAJA_ADMIN_KEY" ] || [ -z "$OPENAI_API_KEY" ]; then
             echo "Missing MAJA_API_URL, MAJA_ADMIN_KEY, or OPENAI_API_KEY secrets."

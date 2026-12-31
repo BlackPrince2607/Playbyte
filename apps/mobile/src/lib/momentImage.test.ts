@@ -23,7 +23,7 @@ import {
   promptMedia,
   resolveImage,
   safeImageUrl,
-  tileRowHeight,
+  tileLayout,
   uncreditedImageUrl,
 } from "./momentImage";
 
@@ -47,7 +47,9 @@ describe("moment image metadata", () => {
     const media = promptMedia(card({ promptImageUrl: URL_A, promptImage: meta, imageStatus: "attached" }));
     assert.equal(media.kind, "image");
     if (media.kind !== "image") return;
-    assert.deepEqual(media.image, { url: URL_A, ratio: 2, fit: "cover", alt: "MS Dhoni", credit: "Asha · CC BY-SA 4.0", sourceUrl: meta.sourceUrl });
+    const { attribution, ...image } = media.image;
+    assert.deepEqual(image, { url: URL_A, ratio: 2, fit: "cover", alt: "MS Dhoni", credit: "Asha · CC BY-SA 4.0", sourceUrl: meta.sourceUrl });
+    assert.equal(attribution?.author, "Asha");
   });
 
   it("keeps older uploads without metadata uncropped", () => {
@@ -170,7 +172,7 @@ describe("image layout", () => {
     assert.ok(fallbackFrameHeight(tiny, true) >= 64);
     assert.equal(promptFrame(tiny, 2, false), null);
     assert.ok(promptFrame(tiny, 2, true)!.height >= 64);
-    assert.ok(tileRowHeight({ ...frame, optionCount: 2 }) >= 140);
+    assert.ok(tileLayout({ ...frame, optionCount: 2 }, { labels: ["A", "B"] }).imageHeight >= 100);
   });
 
   it("keeps numeric answers in Hindi", () => {
@@ -185,7 +187,7 @@ describe("image layout", () => {
     assert.equal(uncreditedImageUrl(URL_A, null), URL_A);
     const source = "https://commons.wikimedia.org/wiki/File:A.jpg";
     const links = optionsCreditLinks([{ id: "1", label: "A", sortOrder: 0, imageUrl: URL_A, image: { ...meta, sourceUrl: source } }]);
-    assert.deepEqual(links, [{ credit: imageCredit(meta), sourceUrl: source }]);
+    assert.deepEqual(links.map((l) => [l.credit, l.sourceUrl]), [[imageCredit(meta), source]]);
     const api = readFileSync(new URL("../api.ts", import.meta.url), "utf8");
     assert.match(api, /"X-Image-Credits": "1"/);
   });

@@ -23,7 +23,7 @@ function mount() {
         return [state, (event: any) => (state = reduce(state, event))];
       },
     },
-    "react/jsx-runtime": { jsx: el, jsxs: el },
+    "react/jsx-runtime": { jsx: el, jsxs: el, Fragment: "Fragment" },
     "react-native": {
       Image: "Image", Pressable: "Pressable", Text: "Text", View: "View",
       Linking: { openURL: async () => true },
@@ -55,8 +55,15 @@ function mount() {
     effects.forEach((fn) => fn());
     return expand(exports.MomentImage(props));
   };
-  return { render, fire: () => timers.pop()?.() };
+  return { render, fire: () => timers.pop()?.(), credits: (props: Record<string, unknown>): Node => expand(exports.MomentImageCredit(props)) };
 }
+
+function all(node: any, type: string): Node[] {
+  if (Array.isArray(node)) return node.flatMap((n) => all(n, type));
+  if (!node || typeof node !== "object") return [];
+  return [...(node.type === type ? [node] : []), ...all(node.props.children, type)];
+}
+const texts = (node: Node) => all(node, "Text").map((n) => n.props.children);
 
 function find(node: any, type: string): Node | undefined {
   if (Array.isArray(node)) return node.map((n) => find(n, type)).find(Boolean);
@@ -74,7 +81,7 @@ describe("MomentImage rendering", () => {
     assert.equal(image.props.accessibilityLabel, "Taj Mahal");
     assert.equal(find(view.render(url), "Text"), undefined);
     image.props.onLoad();
-    assert.equal(find(view.render(url), "Text")!.props.children, "A. Author · CC BY 4.0");
+    assert.deepEqual(texts(view.render(url)), ["A. Author", "· CC BY 4.0"]);
     assert.ok(lib.imageMemory.isLoaded(url));
     assert.equal(find(mount().render(url), "Image")!.props.fadeDuration, 0);
   });
@@ -104,5 +111,68 @@ describe("MomentImage rendering", () => {
     const next = view.render("https://cdn.example.com/feed/two.jpg");
     assert.equal(find(next, "Image")!.props.source.uri, "https://cdn.example.com/feed/two.jpg");
     assert.equal(find(next, "Text"), undefined);
+  });
+});
+
+describe("image credit rendering", () => {
+  const long = "Ministry of Information and Broadcasting, Government of India Press Bureau";
+  const image = (n: string) => lib.resolveImage(`https://cdn.example.com/feed/${n}.jpg`, {
+    alt: "Taj Mahal", credit: long, license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0",
+    sourceUrl: `https://commons.wikimedia.org/wiki/File:${n}.jpg`, width: 960, height: 400,
+  })!;
+  const shrink = (n: Node) => Object.assign({}, ...n.props.style.flat(3).filter(Boolean)).flexShrink;
+
+  it("shortens only the author and opens the full credit", () => {
+    const img = image("credit1");
+    lib.imageMemory.markLoaded(img.url);
+    const opened: unknown[] = [];
+    const view = mount().render(img.url, { image: img, frameWidth: 280, onCreditPress: (a: unknown) => opened.push(a) });
+    const [author, license] = all(view, "Text");
+    assert.equal(shrink(author), 1);
+    assert.equal(shrink(license), 0);
+    const button = find(view, "Pressable")!;
+    assert.equal(button.props.accessibilityRole, "button");
+    assert.equal(button.props.accessibilityLabel, `Image credit: ${long}, CC BY-SA 4.0`);
+    assert.ok(button.props.accessibilityHint);
+    button.props.onPress();
+    assert.deepEqual(opened, [img.attribution]);
+  });
+
+  it("stacks the credit on a narrow picture and stays readable without a link", () => {
+    const img = image("credit2");
+    lib.imageMemory.markLoaded(img.url);
+    const view = mount().render(img.url, { image: img, frameWidth: 150 });
+    assert.deepEqual(texts(view), [long, "CC BY-SA 4.0"]);
+    assert.equal(find(view, "Pressable")!.props.accessibilityRole, "link");
+    const bare = mount().render("https://cdn.example.com/feed/a.jpg");
+    const plain = find(bare, "Pressable")!;
+    assert.equal(plain.props.accessibilityRole, "text");
+    assert.equal(plain.props.accessibilityState.disabled, false);
+  });
+
+  it("reports a failed image", () => {
+    const url = "https://cdn.example.com/feed/gone.jpg";
+    lib.imageMemory.markFailed(url);
+    const failed: string[] = [];
+    mount().render(url, { onFailed: (u: string) => failed.push(u) });
+    assert.deepEqual(failed, [url]);
+  });
+
+  it("lists tile credits, speaks all of them, and holds its space", () => {
+    const links = lib.optionsCreditLinks(["1", "2", "3", "4"].map((n, i) => ({
+      id: n, label: n, sortOrder: i, imageUrl: `https://cdn.example.com/${n}.jpg`,
+      image: { credit: `Author ${n}`, license: "CC BY 4.0" },
+    })));
+    const view = mount();
+    assert.deepEqual(texts(view.credits({ links: links.slice(0, 2) })), ["Author 1", "· CC BY 4.0", "Author 2", "· CC BY 4.0"]);
+    let opened = 0;
+    const many = view.credits({ links, onPress: () => opened++ });
+    assert.deepEqual(texts(many), ["Author 1", "· CC BY 4.0", "+3 more", "· CC BY 4.0"]);
+    assert.match(many.props.accessibilityLabel, /Author 4, CC BY 4\.0/);
+    many.props.onPress();
+    assert.equal(opened, 1);
+    const empty = view.credits({ links: [], reserved: 2 });
+    assert.equal(empty.type, "View");
+    assert.equal(empty.props.style[1].minHeight, 2 * lib.CREDIT_LINE_HEIGHT);
   });
 });

@@ -6,6 +6,7 @@ import { ActionRail } from "../../components/ActionRail";
 import { AnswerButton } from "../../components/AnswerButton";
 import { CommentsSheet } from "../../components/CommentsSheet";
 import { FriendPickerModal } from "../../components/FriendPickerModal";
+import { useImageCredits } from "../../components/ImageCreditsSheet";
 import { TimerPill } from "../../components/MajaLogo";
 import { MomentImage, MomentImageCredit, MomentImageFallback } from "../../components/MomentImage";
 import { ScreenLoading } from "../../components/ScreenLoading";
@@ -14,8 +15,8 @@ import { useAuth } from "../../context/AuthContext";
 import { displayCopy } from "../../lib/displayLang";
 import { scoreLocalVote } from "../../lib/localResponses";
 import { momentStatus, pairUp } from "../../lib/momentCard";
-import { denseMediaLayout, fallbackFrameHeight, numericLabel, optionsCreditLinks, promptFrame, promptMedia, safeImageUrl, tileRowHeight, uncreditedImageUrl } from "../../lib/momentImage";
-import { promptMinFontScale, promptTextStyle } from "../../lib/promptSize";
+import { DENSE, denseMediaLayout, fallbackFrameHeight, MEDIA_RADIUS, numericLabel, optionMedia, optionsCreditLinks, promptFit, promptFrame, promptMedia, safeImageUrl, TILE, tileLayout, tileRatio, tileReserve, uncreditedImageUrl } from "../../lib/momentImage";
+import { lineHeightFor, promptMinFontScale, promptTextStyle } from "../../lib/promptSize";
 import { seededCount, withSeededCrowd } from "../../lib/seededEngagement";
 import { recordShare, setLike } from "../../lib/social";
 import { ensureLocalShareUri } from "../../lib/shareLocalFile";
@@ -54,7 +55,11 @@ type Props = {
 export function MomentFeedPage({ item, height, isActive, inputEnabled = true, inputOpen, onSignIn, onChallengeFriend }: Props) {
   const { t, language, fonts: ui } = useLanguage();
   const insets = useSafeAreaInsets();
-  const { width: pageWidth } = useWindowDimensions();
+  const { width: pageWidth, fontScale } = useWindowDimensions();
+  const credits = useImageCredits();
+  const closeCredits = credits.close;
+  const [failedImages, setFailedImages] = useState<string[]>([]);
+  const onImageFailed = useCallback((url: string) => setFailedImages((prev) => (prev.includes(url) ? prev : [...prev, url])), []);
   const { respond, engagementFor, updateEngagement, friends, refreshFriends } = useApp();
   const { isSignedIn, user } = useAuth();
   const mounted = useMountedRef();
@@ -89,6 +94,10 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
   useEffect(() => {
     setLocal((prev) => mergeMomentFeedItem(prev, item));
   }, [item]);
+
+  useEffect(() => {
+    if (!isActive) closeCredits();
+  }, [isActive, closeCredits]);
 
   // Prefetch + silent refresh while the card is on screen — never tied to a tap.
   useEffect(() => {
@@ -341,7 +350,7 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
   const crowded = hasMedia || Boolean(trailerId) || imageOptions || local.options.length > 3;
   const prompt = displayCopy(local.prompt, language);
   const promptStyle = promptTextStyle(prompt, { crowded, compact: hasMedia && height < 680 && local.options.length > 3 });
-  const dense = media.kind === "image" && hasMedia && !imageOptions && denseMediaLayout(height, local.options.length);
+  const denseList = media.kind === "image" && hasMedia && !imageOptions && denseMediaLayout(height, local.options.length);
   const frameInput = {
     pageWidth,
     pageHeight: height,
@@ -351,15 +360,38 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
     promptFontSize: promptStyle.fontSize,
     promptLineHeight: promptStyle.lineHeight,
     extra: item.feedTier === "seen" ? 26 : 0,
-    optionLengths: local.options.map((o) => [...(o.label ?? "")].length),
-    dense,
+    prompt,
+    optionLabels: local.options.map((o) => displayCopy(o.label, language) || numericLabel(o.label)),
+    status: isQuiz ? t("notThisTime") : t("pickPollAnswer"),
+    dense: denseList,
   };
-  const frame = media.kind === "image" && hasMedia ? promptFrame(frameInput, media.image.ratio, local.imageRequired === true) : null;
-  const fallbackIcon = categoryIcon(local.category?.slug ?? tagSlug, local.category?.name);
-  const fallbackHeight = media.kind === "fallback" ? fallbackFrameHeight(frameInput, media.required) : 0;
-  const tilesCredit = imageOptions ? optionsCreditLinks(local.options) : [];
   // Never fall back to raw label — that reintroduces the other language's script.
   const optionLabel = (label: string | null | undefined) => displayCopy(label, language) || numericLabel(label);
+  const allTileCredits = imageOptions ? optionsCreditLinks(local.options, (o) => optionLabel(o.label)) : [];
+  const tilesCredit = allTileCredits.filter((c) => c.urls.some((url) => !failedImages.includes(url)));
+  const promptInput = imageOptions
+    ? { ...frameInput, optionCount: 0, optionLabels: [], extra: frameInput.extra + tileReserve(local.options.length, allTileCredits.length) }
+    : frameInput;
+  const frame = media.kind === "image" && hasMedia ? promptFrame(promptInput, media.image.ratio, local.imageRequired === true, media.image) : null;
+  const fallbackIcon = categoryIcon(local.category?.slug ?? tagSlug, local.category?.name);
+  const fallbackHeight = media.kind === "fallback" ? fallbackFrameHeight(frameInput, media.required) : 0;
+  const tileLabels = imageOptions ? local.options.map((o) => optionLabel(o.label)) : [];
+  const tiles = imageOptions
+    ? tileLayout(
+        { ...frameInput, extra: frameInput.extra + (frame ? frame.height + 12 : 0) },
+        {
+          labels: tileLabels,
+          ratio: tileRatio(local.options.map(optionMedia)),
+          credits: allTileCredits.length,
+          fontScale,
+          labelFontSize: feedCard.option.fontSize,
+          labelLineHeight: Math.max(feedCard.option.lineHeight, language === "hi" ? lineHeightFor("अ", feedCard.option.fontSize) : 0),
+        },
+      )
+    : null;
+  const dense = denseList || Boolean(tiles?.dense);
+  // On short screens the picture gives way if real text runs longer than estimated, so no answer is clipped.
+  const yielding = denseList && Boolean(frame);
   // While picking, stay on the unanswered copy so status + scores flip together once.
   const status = momentStatus(
     {
@@ -388,7 +420,7 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
     },
   );
 
-  function renderOption(o: FeedMoment["options"][number], tile: boolean) {
+  function renderOption(o: FeedMoment["options"][number]) {
     const label = optionLabel(o.label);
     if (!showResults) {
       return (
@@ -398,7 +430,8 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
           imageUrl={o.imageUrl}
           imageMeta={o.image}
           fallbackIcon={fallbackIcon}
-          tile={tile}
+          tile={tiles}
+          onImageFailed={onImageFailed}
           compact={local.options.length > 4 || (hasMedia && local.options.length > 3)}
           dense={dense}
           selected={selectedId === o.id}
@@ -419,7 +452,8 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
         imageUrl={o.imageUrl}
         imageMeta={o.image}
         fallbackIcon={fallbackIcon}
-        tile={tile}
+        tile={tiles}
+        onImageFailed={onImageFailed}
         compact={local.options.length > 4 || (hasMedia && local.options.length > 3)}
         dense={dense}
         percent={total > 0 ? Math.round((count / total) * 100) : 0}
@@ -453,37 +487,41 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
       <View style={styles.content}>
         <View style={styles.cardShell} collapsable={false}>
           <View style={[styles.card, styles.cardCentered, dense && styles.cardDense]}>
-            <View style={[styles.promptBlock, (hasMedia || imageOptions) && styles.promptBlockMedia, dense && styles.promptBlockDense]}>
-              {frame && media.kind === "image" ? (
-                <MomentImage
-                  key={local.id}
-                  image={media.image}
-                  style={[styles.promptImage, dense && styles.promptImageDense, frame]}
-                  fallbackIcon={fallbackIcon}
-                  fallbackLabel={local.imageRequired ? (language === "hi" ? "तस्वीर लोड नहीं हुई" : "Image unavailable") : undefined}
-                  showCredit
-                />
-              ) : null}
-              {!trailerId && media.kind === "fallback" && fallbackHeight > 0 ? (
-                <MomentImageFallback
-                  icon={fallbackIcon}
-                  label={media.required ? (language === "hi" ? "तस्वीर उपलब्ध नहीं है" : "Image unavailable") : undefined}
-                  style={[styles.promptImage, styles.promptFallback, { height: fallbackHeight }]}
-                />
-              ) : null}
+            <View style={[styles.promptBlock, (hasMedia || imageOptions) && styles.promptBlockMedia, dense && styles.promptBlockDense, yielding && styles.promptBlockYield]}>
               {item.feedTier === "seen" ? (
                 <Text style={[styles.seenChip, { fontFamily: ui.bodyBold }]}>{t("seenLabel")}</Text>
               ) : null}
               <Text
-                style={[feedCard.prompt, styles.prompt, promptStyle, { fontFamily: ui.display }]}
+                style={[feedCard.prompt, styles.prompt, dense && styles.promptDense, promptStyle, { fontFamily: ui.display }]}
                 numberOfLines={PROMPT_LINES}
                 adjustsFontSizeToFit
                 minimumFontScale={promptMinFontScale()}
               >
                 {prompt || " "}
               </Text>
+              {/* Stitch order: question, picture, status, answers. */}
+              {frame && media.kind === "image" ? (
+                <MomentImage
+                  key={local.id}
+                  image={{ ...media.image, fit: promptFit(media.image, frame) }}
+                  style={[styles.promptImage, dense && styles.promptImageDense, frame, yielding && styles.promptImageYield]}
+                  fallbackIcon={fallbackIcon}
+                  fallbackLabel={local.imageRequired ? (language === "hi" ? "तस्वीर लोड नहीं हुई" : "Image unavailable") : undefined}
+                  showCredit
+                  frameWidth={frame.width}
+                  creditCopy={credits.copy}
+                  onCreditPress={credits.openOne}
+                />
+              ) : null}
+              {!trailerId && media.kind === "fallback" && fallbackHeight > 0 ? (
+                <MomentImageFallback
+                  icon={fallbackIcon}
+                  label={media.required ? (language === "hi" ? "तस्वीर उपलब्ध नहीं है" : "Image unavailable") : undefined}
+                  style={[styles.promptImage, styles.promptFallback, dense && styles.promptImageDense, { height: fallbackHeight }]}
+                />
+              ) : null}
               {trailerId ? <TrailerPlayer videoId={trailerId} active={isActive} inputEnabled={inputEnabled} /> : null}
-              <View style={styles.status}>
+              <View style={[styles.status, dense && styles.statusDense]}>
                 {status ? (
                   <Text
                     style={[feedCard.lede, styles.statusText, { color: STATUS_COLOR[status.tone], fontFamily: ui.body }]}
@@ -495,18 +533,26 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
                 ) : null}
               </View>
             </View>
-            {imageOptions ? (
-              <View style={styles.grid}>
-                {pairUp(local.options).map((row) => (
-                  <View key={row[0].id} style={[styles.gridRow, { height: tileRowHeight(frameInput) }]}>
-                    {row.map((o) => renderOption(o, true))}
-                    {row.length === 1 ? <View style={styles.gridSpacer} /> : null}
-                  </View>
-                ))}
-                {tilesCredit.length ? <MomentImageCredit links={tilesCredit} /> : null}
+            {tiles ? (
+              <View style={styles.gridBlock}>
+                <View style={[styles.grid, { width: tiles.gridWidth, gap: tiles.rowGap }]}>
+                  {(tiles.stacked ? local.options.map((o) => [o]) : pairUp(local.options)).map((row) => (
+                    <View key={row[0].id} style={styles.gridRow}>
+                      {row.map((o) => renderOption(o))}
+                    </View>
+                  ))}
+                </View>
+                {allTileCredits.length ? (
+                  <MomentImageCredit
+                    links={tilesCredit}
+                    reserved={allTileCredits.length}
+                    copy={credits.copy}
+                    onPress={() => credits.openAll(tilesCredit)}
+                  />
+                ) : null}
               </View>
             ) : (
-              <View style={[styles.list, dense && styles.listDense]}>{local.options.map((o) => renderOption(o, false))}</View>
+              <View style={[styles.list, dense && styles.listDense, yielding && styles.listFixed]}>{local.options.map((o) => renderOption(o))}</View>
             )}
           </View>
           {picking && !showResults ? (
@@ -584,6 +630,7 @@ export function MomentFeedPage({ item, height, isActive, inputEnabled = true, in
           onTotalChange={onCommentTotal}
         />
         {sharePoster}
+        {credits.sheet}
         <FriendPickerModal
           visible={pickerOpen}
           friends={friends}
@@ -663,12 +710,25 @@ const styles = StyleSheet.create({
   // Prefer shrinking the image / answer list over clipping the question text.
   promptBlock: { flexShrink: 0, marginBottom: 16 },
   promptBlockMedia: { marginBottom: 12 },
-  promptImage: { alignSelf: "center", flexShrink: 0, marginBottom: 12 },
+  promptImage: {
+    alignSelf: "center",
+    flexShrink: 0,
+    marginTop: 4,
+    marginBottom: 8,
+    borderRadius: MEDIA_RADIUS,
+    borderWidth: 1,
+    borderColor: feedSpec.wellBorder,
+  },
   promptFallback: { width: "100%" },
-  cardDense: { paddingTop: 12, paddingBottom: 12 },
-  promptBlockDense: { marginBottom: 6 },
-  promptImageDense: { marginBottom: 8 },
-  listDense: { gap: 6 },
+  cardDense: { paddingTop: DENSE.pad, paddingBottom: DENSE.pad },
+  promptBlockDense: { marginBottom: DENSE.blockGap },
+  promptImageDense: { marginTop: 0, marginBottom: DENSE.imageGap },
+  promptDense: { marginBottom: DENSE.promptGap },
+  statusDense: { minHeight: DENSE.status },
+  listDense: { gap: DENSE.gap },
+  promptBlockYield: { flexShrink: 1, minHeight: 0 },
+  promptImageYield: { flexShrink: 1, minHeight: DENSE.minImage },
+  listFixed: { flexShrink: 0 },
   seenChip: {
     alignSelf: "center",
     color: feedSpec.lime,
@@ -680,9 +740,10 @@ const styles = StyleSheet.create({
   prompt: { color: feedSpec.text, textAlign: "center", marginBottom: 8, flexShrink: 0 },
   status: { minHeight: 24, justifyContent: "center", flexShrink: 0 },
   statusText: { textAlign: "center" },
-  grid: { flexGrow: 0, flexShrink: 1, minHeight: 0, gap: 12, justifyContent: "center" },
-  gridRow: { flexDirection: "row", gap: spacing.sm, minHeight: 140, alignItems: "stretch" },
-  gridSpacer: { flex: 1 },
+  // Rows take the height of their tallest tile; `tileLayout` sizes the images to fit beforehand.
+  gridBlock: { flexGrow: 0, flexShrink: 0, marginHorizontal: -TILE.bleed },
+  grid: { alignSelf: "center" },
+  gridRow: { flexDirection: "row", gap: TILE.gap, alignItems: "stretch" },
   list: { flexGrow: 0, flexShrink: 1, minHeight: 0, gap: FEED_CHROME.optionGap },
   editorial: {
     flexDirection: "row",
