@@ -14,6 +14,12 @@ from app.infrastructure.postgres.models import (
     GenerationRejection,
     GenerationRun,
 )
+from app.modules.content.game_metrics import (
+    classify_reason,
+    diagnose_hidden_item,
+    primary_reason,
+    summarize,
+)
 from app.modules.content.game_policy import LOCALES, pack_policy_table
 from app.modules.content.game_policy import policy_for as locale_policy
 from app.modules.content.game_replenish import (
@@ -22,7 +28,7 @@ from app.modules.content.game_replenish import (
     generation_mode,
     inventory_health,
 )
-from app.modules.content.quality import evaluate_game_item
+from app.modules.content.grounded_plan import METRICS_MARKER, decode_metrics
 from app.modules.content.reference_packs import (
     REQUIRED_PACKS,
     RESERVE_PACKS,
@@ -31,7 +37,7 @@ from app.modules.content.reference_packs import (
     reference_status,
 )
 from app.modules.content.service import item_to_json
-from app.modules.content.verification import game_item_deliverable, verify_game_item
+from app.modules.content.verification import game_item_deliverable
 
 # Compatibility snapshot of the configurable per-pack policy.
 PACK_POLICY: dict[str, dict[str, int]] = pack_policy_table()
@@ -87,6 +93,7 @@ async def game_inventory_report(session: AsyncSession | None = None) -> dict[str
     shortages: list[dict[str, Any]] = []
     delivery_gaps: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
+    hidden_by_category: dict[str, int] = {}
 
     for pack_id in REQUIRED_PACKS:
         packs[pack_id] = {"policy": policy_for(pack_id), "generationMode": generation_mode(pack_id), "locales": {}}
@@ -115,24 +122,17 @@ async def game_inventory_report(session: AsyncSession | None = None) -> dict[str
                 elif stored_item.get("answer") != item.get("answer") or list(stored_item.get("aliases") or []) != list(item.get("aliases") or []):
                     stale.append(item["id"])
             reasons: dict[str, int] = {}
+            categories: dict[str, int] = {}
+            delivered_ids = {entry["id"] for entry in deliverable}
             for item in peers:
-                if item in deliverable or item["id"] in {entry["id"] for entry in deliverable}:
+                if item["id"] in delivered_ids:
                     continue
-                decision = verify_game_item(item, peers=peers, fetch=lambda url: None)
-                quality = evaluate_game_item(item)
-                reason = decision.reason or decision.status
-                if quality:
-                    reason = ",".join(quality)
+                diagnosis = diagnose_hidden_item(item, peers)
+                reason, category = diagnosis["reason"], diagnosis["category"]
                 reasons[reason] = reasons.get(reason, 0) + 1
-                rejected.append(
-                    {
-                        "id": item["id"],
-                        "packId": pack_id,
-                        "locale": locale,
-                        "status": decision.status,
-                        "reason": reason,
-                    }
-                )
+                categories[category] = categories.get(category, 0) + 1
+                hidden_by_category[category] = hidden_by_category.get(category, 0) + 1
+                rejected.append({"id": item["id"], "packId": pack_id, "locale": locale, **diagnosis})
             policy = policy_for(pack_id, locale)
             now = datetime.now(UTC)
             expired = [
@@ -167,6 +167,7 @@ async def game_inventory_report(session: AsyncSession | None = None) -> dict[str
                 "staleReferenceIds": sorted(set(stale)),
                 "storedOutsideReference": extra,
                 "verificationFailures": reasons,
+                "verificationFailureCategories": categories,
                 "health": health,
                 "inventoryHealth": inventory_health(len(available_items), policy["min"]),
                 "needsReplenishment": len(available_items) < policy["target"],
@@ -189,8 +190,9 @@ async def game_inventory_report(session: AsyncSession | None = None) -> dict[str
                 )
 
     checked_at = None
+    recent: list[dict[str, Any]] = []
     if session is not None:
-        checked_at = await _attach_generation_health(session, packs)
+        checked_at = await _attach_generation_health(session, packs, recent)
 
     return {
         "reference": refs,
@@ -198,13 +200,17 @@ async def game_inventory_report(session: AsyncSession | None = None) -> dict[str
         "shortages": shortages,
         "deliveryGaps": delivery_gaps,
         "rejected": rejected[:200],
+        "hiddenByCategory": hidden_by_category,
+        "generation24h": summarize(recent),
         "reservePacks": list(RESERVE_PACKS),
         "checkedAt": checked_at,
         "checkIntervalHours": 2,
     }
 
 
-async def _attach_generation_health(session: AsyncSession, packs: dict[str, Any]) -> str | None:
+async def _attach_generation_health(
+    session: AsyncSession, packs: dict[str, Any], recent: list[dict[str, Any]] | None = None
+) -> str | None:
     checked_at = None
     try:
         runs = list(
@@ -213,7 +219,12 @@ async def _attach_generation_health(session: AsyncSession, packs: dict[str, Any]
             )
         )
         rejections = list(
-            await session.scalars(select(GenerationRejection).order_by(GenerationRejection.created_at.desc()).limit(500))
+            await session.scalars(
+                select(GenerationRejection)
+                .where(GenerationRejection.category.like(f"{RUN_PREFIX}%"))
+                .order_by(GenerationRejection.created_at.desc())
+                .limit(500)
+            )
         )
         exposures = list(
             await session.execute(
@@ -234,6 +245,7 @@ async def _attach_generation_health(session: AsyncSession, packs: dict[str, Any]
         checked_at = (started if started.tzinfo else started.replace(tzinfo=UTC)).isoformat()
 
     reasons_by_pool: dict[tuple[str, str], dict[str, int]] = {}
+    categories_by_pool: dict[tuple[str, str], dict[str, int]] = {}
     for row in rejections:
         category = str(row.category or "")
         if not category.startswith(RUN_PREFIX) or category == CHECK_CATEGORY:
@@ -241,6 +253,10 @@ async def _attach_generation_health(session: AsyncSession, packs: dict[str, Any]
         key = (category[len(RUN_PREFIX) :], str(row.language or ""))
         bucket = reasons_by_pool.setdefault(key, {})
         bucket[row.reason] = bucket.get(row.reason, 0) + 1
+        details = row.details if isinstance(getattr(row, "details", None), dict) else {}
+        kind = details.get("category") or classify_reason(primary_reason(str(row.reason or "").split(", ")))
+        kinds = categories_by_pool.setdefault(key, {})
+        kinds[kind] = kinds.get(kind, 0) + 1
 
     latest: dict[tuple[str, str], GenerationRun] = {}
     for row in runs:
@@ -251,6 +267,13 @@ async def _attach_generation_health(session: AsyncSession, packs: dict[str, Any]
         latest.setdefault(key, row)
 
     now = datetime.now(UTC)
+    if recent is not None:
+        for row in runs:
+            started = row.started_at
+            if started is not None and (started if started.tzinfo else started.replace(tzinfo=UTC)) >= now - timedelta(hours=24):
+                measured = _measured(row)
+                if measured:
+                    recent.append(measured)
     for pack_id, pack in packs.items():
         locales = pack.get("locales") if isinstance(pack, dict) else None
         if not isinstance(locales, dict):
@@ -272,20 +295,45 @@ async def _attach_generation_health(session: AsyncSession, packs: dict[str, Any]
                 locale_report["approvedGenerated"] = 0
                 locale_report["rejectedGenerated"] = 0
                 locale_report["generationFailure"] = None
+                locale_report["lastGenerationRunId"] = None
+                locale_report["validatedGenerated"] = None
+                locale_report["heldGenerated"] = None
+                locale_report["lastGenerationMetrics"] = None
                 locale_report["nextEligibleAt"] = now.isoformat()
             else:
                 started = run.started_at if run.started_at and run.started_at.tzinfo else (run.started_at.replace(tzinfo=UTC) if run.started_at else None)
                 locale_report["lastGenerationAt"] = started.isoformat() if started else None
                 locale_report["lastGenerationStatus"] = run.status
-                locale_report["candidatesGenerated"] = int(run.candidates or 0)
+                measured = _measured(run)
+                counts = measured.get("counts", {}) if measured else {}
+                locale_report["candidatesGenerated"] = int(counts.get("generated", run.candidates or 0))
                 locale_report["approvedGenerated"] = int(run.published or 0)
                 locale_report["rejectedGenerated"] = int(run.rejected or 0)
-                locale_report["generationFailure"] = run.notes if run.status == "failed" else None
+                locale_report["generationFailure"] = (
+                    (run.notes or "").split(METRICS_MARKER, 1)[0] or None if run.status == "failed" else None
+                )
+                locale_report["lastGenerationRunId"] = str(run.id) if getattr(run, "id", None) else None
+                # Runs recorded before separate counting have no validated or held figure.
+                locale_report["validatedGenerated"] = counts.get("validated")
+                locale_report["heldGenerated"] = counts.get("held")
+                locale_report["lastGenerationMetrics"] = measured
                 cooldown = int(locale_report.get("cooldownHours") or 4)
                 next_at = (started + timedelta(hours=cooldown)) if started else now
                 locale_report["nextEligibleAt"] = next_at.isoformat()
             locale_report["rejectionReasons"] = reasons_by_pool.get((pack_id, locale), {})
+            locale_report["rejectionCategories"] = categories_by_pool.get((pack_id, locale), {})
     return checked_at
+
+
+def _measured(run: Any) -> dict[str, Any] | None:
+    """Separately counted metrics of one mini-game run, without per-candidate rows."""
+    metrics = decode_metrics(run.notes)
+    counts = metrics.get("counts")
+    if not isinstance(counts, dict) or "generated" not in counts:
+        return None
+    keep = ("version", "refreshId", "packId", "locale", "language", "generator", "needed", "batches", "retries",
+            "counts", "rejectionReasons", "rejectionCategories", "errors")
+    return {**{k: metrics[k] for k in keep if k in metrics}, "runId": str(getattr(run, "id", None) or metrics.get("runId"))}
 
 
 def items_to_add(report: dict[str, Any], catalog: dict[str, Any] | None = None) -> list[dict[str, Any]]:

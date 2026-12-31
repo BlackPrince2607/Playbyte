@@ -361,6 +361,30 @@ def test_tall_portrait_fills_a_square_tile():
     assert fit == "cover" and framed.getpixel((300, 590)) == (255, 0, 0)
 
 
+def test_prompt_photos_use_the_16_9_frame_and_report_their_content_width(monkeypatch):
+    monkeypatch.setattr(fi, "download", lambda *_a, **_k: picture())
+    item = gr.illustrate(card("Which team did Gautam Gambhir join?"), category="cricket", language="en",
+                         registry=fi.ImageRegistry(), enabled=True, store=lambda _i: None)
+    made = item.images["prompt"]
+    assert Image.open(io.BytesIO(made.data)).size == (960, 540)
+    # A portrait keeps head and shoulders (1:1.05) in the middle of the frame.
+    assert made.meta["contentWidth"] == pytest.approx((1 / 1.05) / (16 / 9), abs=0.01)
+    stored = media.clean_image_meta(made.meta, made.key)
+    assert media.public_prompt_meta({"media": {"prompt": stored}}, made.key)["contentWidth"] == made.meta["contentWidth"]
+
+
+def test_content_width_matches_the_framed_pixels():
+    photo = Image.new("RGB", (500, 500), (255, 255, 255))
+    framed, fit = fi.frame_image(photo, fi.HERO, "thing")
+    assert fit == "framed"
+    sharp = sum(1 for x in range(framed.width) if framed.getpixel((x, 270)) == (255, 255, 255))
+    assert fi.content_width(photo, fi.HERO, "thing") == pytest.approx(sharp / framed.width, abs=0.01)
+    assert fi.content_width(Image.new("RGB", (1600, 900)), fi.HERO, "thing") == 1.0
+    assert fi.content_width(Image.new("RGB", (400, 700)), fi.TILE, "person") == 1.0
+    for bad in (0, 1.5, "0.5", True, None):
+        assert "contentWidth" not in media.clean_image_meta({**META, "contentWidth": bad}, KEY)
+
+
 def test_truncated_download_is_retried(monkeypatch):
     good, url = picture(), "https://upload.wikimedia.org/wikipedia/commons/a.jpg"
 

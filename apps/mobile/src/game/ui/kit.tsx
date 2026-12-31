@@ -12,14 +12,18 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
+import { useImageCredits } from "../../components/ImageCreditsSheet";
+import { MomentImageCredit } from "../../components/MomentImage";
 import { useLanguage } from "../../context/LanguageContext";
 import { localizeChrome } from "../../i18n/chrome";
 import { FEED_CHROME } from "../../lib/feedLayout";
+import { imageAttribution } from "../../lib/momentImage";
 import { fitDimension } from "../../lib/quizFit";
 import { colors, feedSpec, radius, spacing } from "../../theme/colors";
 import { feedCard, fonts, type } from "../../theme/typography";
 import { hintCoinCost } from "../../lib/economy";
 import { emojiGraphemes } from "../content/questionEvents";
+import type { MediaCredit } from "../content/types";
 import type { Hint } from "../core/types";
 import { feedback, prefersReducedMotion } from "./feedback";
 
@@ -254,7 +258,19 @@ export function HintBar({ hints, onHint }: { hints: Hint[]; onHint: (id: string)
   );
 }
 
-export type ClueView = { kind: "emoji" | "text" | "image"; value: string; alt?: string };
+export type ClueView = { kind: "emoji" | "text" | "image"; value: string; alt?: string; credit?: MediaCredit };
+
+function ClueCredit({ url, credit }: { url: string; credit: MediaCredit }) {
+  const credits = useImageCredits();
+  const attribution = imageAttribution(credit);
+  if (!attribution) return null;
+  return (
+    <>
+      <MomentImageCredit links={[{ ...attribution, urls: [url] }]} copy={credits.copy} onPress={() => credits.openOne(attribution)} />
+      {credits.sheet}
+    </>
+  );
+}
 
 /** Emoji/image hero plus progressively revealed text clues. */
 export function ClueCard({
@@ -346,15 +362,18 @@ export function ClueCard({
           ))}
         </View>
       ) : hero?.kind === "image" ? (
-        <Image
-          source={{ uri: resolveAsset(hero.value) }}
-          style={[
-            styles.clueImage,
-            compact && fitScale < 1 ? { maxHeight: fitDimension(180, 96, fitScale) } : null,
-          ]}
-          resizeMode="contain"
-          accessibilityLabel={hero.alt ?? "Image clue"}
-        />
+        <>
+          <Image
+            source={{ uri: resolveAsset(hero.value) }}
+            style={[
+              styles.clueImage,
+              compact && fitScale < 1 ? { maxHeight: fitDimension(180, 96, fitScale) } : null,
+            ]}
+            resizeMode="contain"
+            accessibilityLabel={hero.alt ?? "Image clue"}
+          />
+          {hero.credit ? <ClueCredit url={hero.value} credit={hero.credit} /> : null}
+        </>
       ) : null}
       {texts.map((c, i) => (
         <Animated.View key={`${i}-${c.value}`} entering={prefersReducedMotion() ? undefined : FadeInDown.duration(260)} style={styles.clueLine}>

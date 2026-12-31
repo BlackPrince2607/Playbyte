@@ -2,7 +2,7 @@
   "expo": {
     "name": "MAJA",
     "slug": "maja",
-    "version": "1.0.10",
+    "version": "1.0.11",
     "scheme": "maja",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "app.maja.mobile",
-      "versionCode": 18,
+      "versionCode": 19,
       "googleServicesFile": "./google-services.json",
       "permissions": [
         "android.permission.POST_NOTIFICATIONS",

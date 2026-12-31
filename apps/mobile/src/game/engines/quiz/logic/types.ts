@@ -1,11 +1,11 @@
-import type { ContentItem } from "../../../content/types";
+import type { ContentItem, MediaCredit } from "../../../content/types";
 import type { GameDefinition } from "../../../core/definition";
 import type { Rng } from "../../../core/rng";
 import type { Json } from "../../../core/types";
 import type { AnswerScoring } from "../../../scoring";
 
 /** One piece of the prompt: a big emoji, an image, or a text clue revealed progressively. */
-export type Clue = { kind: "emoji" | "text" | "image"; value: string; alt?: string };
+export type Clue = { kind: "emoji" | "text" | "image"; value: string; alt?: string; credit?: MediaCredit };
 
 /** `alt` is the accessible name when the visible option is emoji-only. */
 export type QuizOption = { id: string; label: string; emoji?: string; alt?: string };

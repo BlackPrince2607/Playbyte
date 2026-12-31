@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useAdmin } from "@/components/cms/AuthGate";
 import { defaultFilters, FilterState, Filters } from "@/components/cms/Filters";
+import { GameInventorySummary, GameRunDetails } from "@/components/cms/GameMetrics";
 import { useApi } from "@/components/cms/hooks";
 import { Shell } from "@/components/cms/Shell";
 import {
@@ -21,6 +22,7 @@ import {
 } from "@/components/cms/ui";
 import { api, cmsPath } from "@/lib/api";
 import { categoryLabel, formatDate, languageLabel, number, percent, runNotes } from "@/lib/cms";
+import { type GameRunMetrics, type HiddenGameItem, type Tally, gameCountCells, gameExtraCounts, gameRunMetrics, reasonLabel, tallyText } from "@/lib/gameMetrics";
 
 type Run = {
   id: string;
@@ -98,6 +100,9 @@ type Generation = {
   gameInventory?: {
     unavailable?: string;
     checkedAt?: string | null;
+    rejected?: HiddenGameItem[];
+    hiddenByCategory?: Tally;
+    generation24h?: { jobs?: number; counts?: Tally; rejectionCategories?: Tally };
     packs?: Record<
       string,
       {
@@ -117,6 +122,12 @@ type Generation = {
             candidatesGenerated?: number;
             approvedGenerated?: number;
             rejectedGenerated?: number;
+            validatedGenerated?: number | null;
+            heldGenerated?: number | null;
+            lastGenerationRunId?: string | null;
+            lastGenerationMetrics?: GameRunMetrics | null;
+            rejectionCategories?: Tally;
+            verificationFailureCategories?: Tally;
             rejectionReasons?: Record<string, number>;
             generationFailure?: string | null;
             nextEligibleAt?: string | null;
@@ -325,14 +336,16 @@ export default function GenerationPage() {
                     </tr>,
                   ];
                   if (expanded === run.id) {
+                    const game = gameRunMetrics(run.notes);
                     rows.push(
                       <tr key={`${run.id}-details`}>
                         <td colSpan={11} className="bg-ink/40 px-4 py-3 text-sm">
                           <p className="font-mono text-xs text-lilac">Run {run.id}</p>
                           <p className="mt-1">Finished: {formatDate(run.finishedAt)}</p>
                           {run.status === "failed" && run.notes ? <p className="mt-1">Failure: {runNotes(run.notes).summary}</p> : null}
+                          {game ? <GameRunDetails metrics={game} /> : null}
                           {(["counts", "images"] as const).map((group) => {
-                            const rows = runNotes(run.notes)[group];
+                            const rows = game ? [] : runNotes(run.notes)[group];
                             return rows.length ? (
                               <p key={group} className="mt-1 text-xs text-lilac">
                                 {group === "counts" ? "Content" : "Images"}: {rows.map(([name, value]) => `${name} ${value}`).join(" · ")}
@@ -413,6 +426,11 @@ export default function GenerationPage() {
                 : `Approved playable questions by game and language. Last check ${formatDate(data.gameInventory?.checkedAt)}.`
             }
           >
+            <GameInventorySummary
+              generation={data.gameInventory?.generation24h}
+              hiddenByCategory={data.gameInventory?.hiddenByCategory}
+              hidden={data.gameInventory?.rejected}
+            />
             {data.gameInventory?.packs && Object.keys(data.gameInventory.packs).length ? (
               <Table
                 head={[
@@ -425,7 +443,7 @@ export default function GenerationPage() {
                   "Rejected",
                   "Min / target / max",
                   "Last generation",
-                  "Generated / approved / rejected",
+                  "Generated / validated / approved / rejected / held",
                   "Next eligible",
                   "Failure",
                 ]}
@@ -441,16 +459,32 @@ export default function GenerationPage() {
                       <td className="px-3 py-2 font-mono">{row.available ?? "—"}</td>
                       <td className="px-3 py-2 font-mono">{row.approved ?? "—"}</td>
                       <td className="px-3 py-2 font-mono">{row.consumed ?? "—"}</td>
-                      <td className="px-3 py-2 font-mono">{row.rejected ?? "—"}</td>
+                      <td className="px-3 py-2 font-mono">
+                        {row.rejected ?? "—"}
+                        {tallyText(row.verificationFailureCategories) ? (
+                          <p className="font-sans text-xs text-lilac">Hidden: {tallyText(row.verificationFailureCategories, reasonLabel)}</p>
+                        ) : null}
+                      </td>
                       <td className="px-3 py-2 font-mono text-lilac">
                         {row.minimum ?? "—"} / {row.target ?? "—"} / {row.maximum ?? "—"}
                       </td>
-                      <td className="px-3 py-2 text-xs text-lilac">{formatDate(row.lastGenerationAt)}</td>
-                      <td className="px-3 py-2 font-mono">
-                        {row.candidatesGenerated ?? 0} / {row.approvedGenerated ?? 0} / {row.rejectedGenerated ?? 0}
+                      <td className="px-3 py-2 text-xs text-lilac">
+                        {formatDate(row.lastGenerationAt)}
+                        {row.lastGenerationRunId ? (
+                          <p className="font-mono" title={`Run ${row.lastGenerationRunId}`}>
+                            Run {row.lastGenerationRunId.slice(0, 8)}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono">
+                        {gameCountCells(row)}
+                        {gameExtraCounts(row.lastGenerationMetrics?.counts) ? (
+                          <p className="font-sans text-xs text-lilac">{gameExtraCounts(row.lastGenerationMetrics?.counts)}</p>
+                        ) : null}
                       </td>
                       <td className="px-3 py-2 text-xs text-lilac">{formatDate(row.nextEligibleAt)}</td>
                       <td className="max-w-xs px-3 py-2 text-xs text-lilac">
+                        {tallyText(row.rejectionCategories) ? <p className="text-paper">{tallyText(row.rejectionCategories, reasonLabel)}</p> : null}
                         {row.generationFailure ||
                           Object.entries(row.rejectionReasons ?? {})
                             .map(([reason, count]) => `${reason} (${count})`)

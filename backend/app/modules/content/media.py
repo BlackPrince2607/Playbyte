@@ -33,7 +33,7 @@ _TEXT_FIELDS = {
     "relation": 80,
 }
 _PUBLIC_FIELDS = ("subject", "alt", "credit", "license", "licenseUrl", "sourceUrl", "provider", "width", "height",
-                  "aspectRatio", "fit", "focusY")
+                  "aspectRatio", "fit", "focusY", "contentWidth")
 
 
 def valid_media_key(key: Any) -> bool:
@@ -107,6 +107,10 @@ def clean_image_meta(raw: Any, key: str | None) -> dict[str, Any] | None:
     focus = raw.get("focusY")
     if isinstance(focus, (int, float)) and not isinstance(focus, bool) and 0 <= focus <= 1:
         meta["focusY"] = round(float(focus), 2)
+    # Share of the width filled by the centred photo. The rest is blurred backdrop the app may trim.
+    share = raw.get("contentWidth")
+    if isinstance(share, (int, float)) and not isinstance(share, bool) and 0 < share <= 1:
+        meta["contentWidth"] = round(float(share), 2)
     return meta
 
 

@@ -1,22 +1,42 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- preview mirrors remote card media */
-import { useState } from "react";
-import { CardMedia, categoryLabel, ImageMeta, languageLabel, Option } from "@/lib/cms";
+import { CSSProperties, useState } from "react";
+import { CardMedia, categoryLabel, ImageMeta, languageLabel, Option, optionImageMeta, previewImageFit } from "@/lib/cms";
+
+/** Equal columns that long words cannot widen. */
+const TILE_GRID: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 };
+/** One fixed frame for every image in a grid, independent of the label below it. */
+const TILE_FRAME: CSSProperties = {
+  display: "block",
+  width: "100%",
+  height: "auto",
+  aspectRatio: "1 / 1",
+  flexShrink: 0,
+  borderRadius: 8,
+  background: "#150E2B",
+};
+const WRAP: CSSProperties = { minWidth: 0, overflowWrap: "anywhere" };
+
+function MediaLink({ href, label }: { href?: string; label: string }) {
+  if (!href?.startsWith("https://")) return null;
+  return (
+    <>
+      {" · "}
+      <a href={href} target="_blank" rel="noreferrer" className="underline">
+        {label}
+      </a>
+    </>
+  );
+}
 
 function MediaCredit({ meta }: { meta: ImageMeta }) {
   const line = [meta.subject, meta.relation, meta.credit, meta.license].filter(Boolean).join(" · ");
   return (
-    <p className="mb-2 text-[11px] text-lilac">
+    <p className="mb-2 text-[11px] text-lilac" style={WRAP}>
       {line}
-      {meta.sourceUrl?.startsWith("https://") ? (
-        <>
-          {" · "}
-          <a href={meta.sourceUrl} target="_blank" rel="noreferrer" className="underline">
-            source
-          </a>
-        </>
-      ) : null}
+      <MediaLink href={meta.sourceUrl} label="source" />
+      <MediaLink href={meta.licenseUrl} label="licence" />
     </p>
   );
 }
@@ -82,7 +102,6 @@ export function ContentPreview({
             <img src={imageUrl} alt={media?.prompt?.alt ?? ""} className="mx-auto mb-3 max-h-44 rounded-2xl object-contain" />
           ) : null}
           {imageUrl && media?.prompt ? <MediaCredit meta={media.prompt} /> : null}
-          {imageOptions ? Object.entries(media?.options ?? {}).map(([slot, meta]) => <MediaCredit key={slot} meta={meta} />) : null}
           {!imageUrl && !imageOptions && media?.status === "fallback" ? (
             <p className="mb-2 text-[11px] text-lilac">No image, showing fallback{media.reason ? ` (${media.reason})` : ""}</p>
           ) : null}
@@ -99,37 +118,86 @@ export function ContentPreview({
           <p className="mt-2 text-lilac" style={{ fontSize: 14, lineHeight: "20px" }}>
             {quiz ? "Pick the correct answer" : "Pick your answer"}
           </p>
-          <div className={imageOptions ? "mt-3 grid grid-cols-2 gap-2.5" : "mt-3 flex flex-col gap-2.5"}>
-            {options.map((option, index) => {
-              const correct = reveal && quiz && option.isCorrect;
-              return (
-                <div
-                  key={option.id ?? index}
-                  className="flex items-center gap-3 border"
-                  style={{
-                    minHeight: 56,
-                    borderRadius: 16,
-                    padding: "14px 16px",
-                    background: correct ? "rgba(198,255,61,0.12)" : "#2a1b4e",
-                    borderColor: correct ? "#c6ff3d" : "rgba(245, 240, 255, 0.14)",
-                    borderWidth: correct ? 2 : 1,
-                  }}
-                >
-                  {option.imageUrl ? (
-                    <img src={option.imageUrl} alt="" className="h-16 w-full rounded-xl object-cover" />
-                  ) : null}
-                  <span
-                    lang={hindi ? "hi" : "en"}
-                    className="flex-1"
-                    style={{ fontSize: options.length > 4 ? 15 : 16, lineHeight: "22px", fontWeight: 600 }}
+          {imageOptions ? (
+            <>
+              <div className="mt-3" style={TILE_GRID} data-preview="image-grid">
+                {options.map((option, index) => {
+                  const correct = reveal && quiz && option.isCorrect;
+                  const meta = optionImageMeta(media, option, index);
+                  return (
+                    <div
+                      key={option.id ?? index}
+                      data-preview="image-tile"
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 8,
+                        minWidth: 0,
+                        borderRadius: 14,
+                        padding: 8,
+                        background: correct ? "rgba(198,255,61,0.12)" : "#2a1b4e",
+                        // Constant width, so revealing the answer does not resize one image.
+                        border: `1.5px solid ${correct ? "#c6ff3d" : "rgba(245, 240, 255, 0.14)"}`,
+                      }}
+                    >
+                      {option.imageUrl ? (
+                        <img
+                          src={option.imageUrl}
+                          alt={meta?.alt ?? ""}
+                          data-preview="tile-image"
+                          style={{ ...TILE_FRAME, objectFit: previewImageFit(meta) }}
+                        />
+                      ) : (
+                        <div data-preview="tile-image" aria-hidden style={TILE_FRAME} />
+                      )}
+                      <span
+                        lang={hindi ? "hi" : "en"}
+                        style={{ ...WRAP, fontSize: 16, lineHeight: "22px", fontWeight: 600, textAlign: "center" }}
+                      >
+                        {option.label || (option.imageUrl ? "" : "—")}
+                        {correct ? <span className="text-lime"> ✓</span> : null}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="mt-2">
+                {options.map((option, index) => {
+                  const meta = optionImageMeta(media, option, index);
+                  return meta ? <MediaCredit key={option.id ?? index} meta={meta} /> : null;
+                })}
+              </div>
+            </>
+          ) : (
+            <div className="mt-3 flex flex-col gap-2.5">
+              {options.map((option, index) => {
+                const correct = reveal && quiz && option.isCorrect;
+                return (
+                  <div
+                    key={option.id ?? index}
+                    className="flex items-center gap-3 border"
+                    style={{
+                      minHeight: 56,
+                      borderRadius: 16,
+                      padding: "14px 16px",
+                      background: correct ? "rgba(198,255,61,0.12)" : "#2a1b4e",
+                      borderColor: correct ? "#c6ff3d" : "rgba(245, 240, 255, 0.14)",
+                      borderWidth: correct ? 2 : 1,
+                    }}
                   >
-                    {option.label || (option.imageUrl ? "" : "—")}
-                  </span>
-                  {correct ? <span className="text-lime">✓</span> : null}
-                </div>
-              );
-            })}
-          </div>
+                    <span
+                      lang={hindi ? "hi" : "en"}
+                      className="flex-1"
+                      style={{ ...WRAP, fontSize: options.length > 4 ? 15 : 16, lineHeight: "22px", fontWeight: 600 }}
+                    >
+                      {option.label || "—"}
+                    </span>
+                    {correct ? <span className="text-lime">✓</span> : null}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
         <div className="mt-2 flex items-center gap-2 px-2 pb-1">
           <span
@@ -190,9 +258,9 @@ function GameItemPreview({
         {prompt}
       </p>
       {media.length ? (
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          {media.map((src) => (
-            <img key={src} src={src} alt="" className="w-full rounded-xl object-cover" />
+        <div className="mt-3" style={TILE_GRID} data-preview="image-grid">
+          {media.map((src, index) => (
+            <img key={`${index}-${src}`} src={src} alt="" data-preview="tile-image" style={{ ...TILE_FRAME, objectFit: "contain" }} />
           ))}
         </div>
       ) : null}

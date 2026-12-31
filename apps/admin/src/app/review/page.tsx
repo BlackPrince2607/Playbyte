@@ -33,6 +33,7 @@ import {
   languageLabel,
   number,
   Option,
+  reviewMedia,
 } from "@/lib/cms";
 
 type ReviewItem = {
@@ -65,6 +66,7 @@ type ReviewItem = {
   reason: string | null;
   duplicateCount?: number;
   payload: Record<string, unknown>;
+  details?: Record<string, unknown>;
   createdAt: string | null;
   history?: {
     id: string;
@@ -642,6 +644,7 @@ function ReviewDetail({
               language={item.language}
               format={item.format}
               imageUrl={item.promptImageUrl}
+              media={reviewMedia(item.details, item.payload)}
               videoUrl={item.promptVideoUrl}
               isQuiz={item.scoringMode === "correct_option" || item.tags.some((tag) => tag === "quiz" || tag === "trivia")}
             />

@@ -89,10 +89,53 @@ export type Option = {
   imageUrl?: string | null;
   imageKey?: string | null;
   isCorrect?: boolean;
+  sortOrder?: number;
 };
 
-export type ImageMeta = { subject?: string; alt?: string; credit?: string; license?: string; sourceUrl?: string; match?: string; relation?: string };
+export type ImageMeta = {
+  key?: string;
+  subject?: string;
+  alt?: string;
+  credit?: string;
+  license?: string;
+  licenseUrl?: string;
+  sourceUrl?: string;
+  match?: string;
+  relation?: string;
+  fit?: string;
+  width?: number;
+  height?: number;
+};
 export type CardMedia = { status?: string; reason?: string; prompt?: ImageMeta; options?: Record<string, ImageMeta> };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+/** Metadata for one option's image. An entry recorded for a different image is ignored. */
+export function optionImageMeta(media: CardMedia | null | undefined, option: Option, index: number): ImageMeta | undefined {
+  if (!option.imageUrl || !isRecord(media?.options)) return undefined;
+  const meta = media.options[String(option.sortOrder ?? index)];
+  if (!isRecord(meta)) return undefined;
+  return meta.key && option.imageKey && meta.key !== option.imageKey ? undefined : meta;
+}
+
+/** Same rule as the app: only pre-cropped pipeline images fill their frame. */
+export function previewImageFit(meta: ImageMeta | undefined): "cover" | "contain" {
+  return meta?.width && meta?.height && meta.fit !== "contain" ? "cover" : "contain";
+}
+
+/** Review queue rows carry image metadata inside the stored details or the submitted payload. */
+export function reviewMedia(details: unknown, payload: unknown): CardMedia | null {
+  const stored = isRecord(details) ? details.media : undefined;
+  const raw = isRecord(stored) ? stored : isRecord(payload) ? payload.imageMeta : undefined;
+  if (!isRecord(raw)) return null;
+  return {
+    status: typeof raw.status === "string" ? raw.status : undefined,
+    reason: typeof raw.reason === "string" ? raw.reason : undefined,
+    prompt: isRecord(raw.prompt) ? (raw.prompt as ImageMeta) : undefined,
+    options: isRecord(raw.options) ? (raw.options as Record<string, ImageMeta>) : undefined,
+  };
+}
 
 const RUN_METRICS = " metrics=";
 

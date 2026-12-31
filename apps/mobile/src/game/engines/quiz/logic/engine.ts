@@ -47,7 +47,11 @@ export function defaultToPool(item: ContentItem): PoolItem | null {
   const clues: Clue[] = [];
   for (const m of item.media ?? []) {
     if (m.kind === "emoji") clues.push({ kind: "emoji", value: m.value });
-    else if (m.kind === "image") clues.push({ kind: "image", value: m.url, alt: m.alt });
+    else if (m.kind === "image") {
+      const { credit, license, licenseUrl, sourceUrl, provider } = m;
+      const credited = Boolean(credit || license || sourceUrl);
+      clues.push({ kind: "image", value: m.url, alt: m.alt, ...(credited ? { credit: { credit, license, licenseUrl, sourceUrl, provider } } : {}) });
+    }
   }
   for (const h of item.hints ?? []) clues.push({ kind: "text", value: h });
   if (!clues.length) return null;

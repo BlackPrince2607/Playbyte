@@ -1,0 +1,70 @@
+name: Monitor feed refresh
+
+# Runs separately from the refresh so it still reports when that workflow stops.
+# Read-only: it never starts generation.
+on:
+  schedule:
+    - cron: "37 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: monitor-feed-refresh
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    # Scheduled checks stay off until the repository variable REFRESH_MONITOR_ALERTS
+    # is "observe" (summaries only) or "true" (fail once per new critical alert).
+    if: github.event_name == 'workflow_dispatch' || vars.REFRESH_MONITOR_ALERTS == 'observe' || vars.REFRESH_MONITOR_ALERTS == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/monitor_feed_refresh.py
+            backend/app/__init__.py
+            backend/app/modules/__init__.py
+            backend/app/modules/content/__init__.py
+            backend/app/modules/content/schedule_monitor.py
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check refresh schedule
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MAJA_API_URL: ${{ secrets.MAJA_API_URL }}
+          MAJA_ADMIN_KEY: ${{ secrets.MAJA_ADMIN_KEY }}
+          # Off unless the repository variable is set to "true".
+          NOTIFY: ${{ vars.REFRESH_MONITOR_ALERTS == 'true' && '--notify' || '' }}
+        run: |
+          python -u scripts/monitor_feed_refresh.py \
+            --cron "0 */4 * * *" \
+            --state refresh-monitor-state.json \
+            --output refresh-monitor.json \
+            $NOTIFY
+
+      - name: Keep monitor state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-monitor-state
+          path: refresh-monitor-state.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Keep monitor report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-monitor
+          path: refresh-monitor.json
+          if-no-files-found: ignore
+          retention-days: 14

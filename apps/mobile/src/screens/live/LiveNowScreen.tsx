@@ -1,14 +1,18 @@
 import { useMemo } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { FeedMoment, formatCount } from "../../api";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { FeedTopBar } from "../../components/FeedTopBar";
 import { FriendAvatars } from "../../components/FriendAvatars";
+import { useImageCredits } from "../../components/ImageCreditsSheet";
+import { MomentImage, MomentImageCredit } from "../../components/MomentImage";
 import { ScreenLoading } from "../../components/ScreenLoading";
 import { MajorityChip } from "../../components/StitchPrimitives";
 import { isMoment, useApp } from "../../context/AppContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { categoryIcon } from "../../lib/categoryIcons";
+import { resolveImage } from "../../lib/momentImage";
 import { withSeededCrowd } from "../../lib/seededEngagement";
 import { colors, radius, spacing } from "../../theme/colors";
 import { fonts, type } from "../../theme/typography";
@@ -20,6 +24,7 @@ type Props = {
 export function LiveNowScreen({ onProfile }: Props) {
   const { t } = useLanguage();
   const { items, jumpToMoment, feedLoading, feedError, refreshFeed, friendAvatars } = useApp();
+  const credits = useImageCredits();
 
   const moments = useMemo(() => {
     return items
@@ -86,31 +91,43 @@ export function LiveNowScreen({ onProfile }: Props) {
                 majorityPct = Math.round((topCount / total) * 100);
               }
             }
+            const hero = resolveImage(m.promptImageUrl, m.promptImage);
+            const credit = hero?.attribution;
             return (
-              <Pressable key={m.id} style={styles.card} onPress={() => jumpToMoment(m.id)}>
-                {m.promptImageUrl ? (
-                  <Image source={{ uri: m.promptImageUrl }} style={styles.hero} resizeMode="cover" />
-                ) : null}
-                <View style={styles.cardTop}>
-                  <Text style={[type.metadata, styles.badge, { fontFamily: fonts.bodyBold }]}>
-                    {tag?.name?.toUpperCase() ?? m.category?.name?.toUpperCase() ?? "LIVE"}
-                  </Text>
-                  <View style={styles.countPill}>
-                    <View style={styles.liveDot} />
-                    <Text style={[type.statsSm, { color: colors.paper, fontSize: 12 }]}>{formatCount(total)}</Text>
+              <View key={m.id} style={styles.card}>
+                {hero ? (
+                  <View>
+                    <Pressable onPress={() => jumpToMoment(m.id)} accessible={false} importantForAccessibility="no-hide-descendants">
+                      <MomentImage image={hero} style={styles.hero} fallbackIcon={categoryIcon(m.category?.slug ?? tag?.slug, m.category?.name)} />
+                    </Pressable>
+                    {/* Outside the card's button so screen readers can reach it. */}
+                    {credit ? (
+                      <MomentImageCredit links={[{ ...credit, urls: [hero.url] }]} copy={credits.copy} onPress={() => credits.openOne(credit)} />
+                    ) : null}
                   </View>
-                </View>
-                <Text style={[type.gameQuestion, { color: colors.paper, fontSize: 22 }]} numberOfLines={2}>
-                  {m.prompt}
-                </Text>
-                {majorityLabel ? <MajorityChip label={majorityLabel} percent={majorityPct} /> : null}
-                {shownFriends.length > 0 ? (
-                  <FriendAvatars friends={shownFriends} compact />
                 ) : null}
-                {total > 0 ? (
-                  <Text style={[type.bodySm, { color: colors.lilac }]}>{formatCount(total)} responses</Text>
-                ) : null}
-              </Pressable>
+                <Pressable style={styles.body} accessibilityRole="button" onPress={() => jumpToMoment(m.id)}>
+                  <View style={styles.cardTop}>
+                    <Text style={[type.metadata, styles.badge, { fontFamily: fonts.bodyBold }]}>
+                      {tag?.name?.toUpperCase() ?? m.category?.name?.toUpperCase() ?? "LIVE"}
+                    </Text>
+                    <View style={styles.countPill}>
+                      <View style={styles.liveDot} />
+                      <Text style={[type.statsSm, { color: colors.paper, fontSize: 12 }]}>{formatCount(total)}</Text>
+                    </View>
+                  </View>
+                  <Text style={[type.gameQuestion, { color: colors.paper, fontSize: 22 }]} numberOfLines={2}>
+                    {m.prompt}
+                  </Text>
+                  {majorityLabel ? <MajorityChip label={majorityLabel} percent={majorityPct} /> : null}
+                  {shownFriends.length > 0 ? (
+                    <FriendAvatars friends={shownFriends} compact />
+                  ) : null}
+                  {total > 0 ? (
+                    <Text style={[type.bodySm, { color: colors.lilac }]}>{formatCount(total)} responses</Text>
+                  ) : null}
+                </Pressable>
+              </View>
             );
           })}
           {moments.length === 0 ? (
@@ -123,6 +140,7 @@ export function LiveNowScreen({ onProfile }: Props) {
           ) : null}
         </View>
       </ScrollView>
+      {credits.sheet}
     </View>
   );
 }
@@ -140,7 +158,8 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     overflow: "hidden",
   },
-  hero: { width: "100%", height: 120, borderRadius: radius.md, marginBottom: spacing.sm },
+  hero: { width: "100%", height: 120, borderRadius: radius.md },
+  body: { gap: spacing.md },
   cardTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   badge: {
     color: colors.lilac,

@@ -17,6 +17,7 @@ from dataclasses import replace
 from typing import Any
 
 from app.modules.content.budget import DEFAULT_BUDGET, Budget, BudgetExhausted, BudgetLedger
+from app.modules.content.game_metrics import Candidate, GameMetrics
 from app.modules.content.game_replenish import concept_key, generated_id, prepare_generated_item
 from app.modules.content.grounding import (
     _loose,
@@ -303,11 +304,23 @@ def to_item(item: dict[str, Any], pack_id: str, locale: str, language: str) -> d
 def generate(pack_id: str, locale: str, count: int, peers: list[dict[str, Any]], ledger: BudgetLedger, *,
              call: Callable[..., Any] = g.chat_json, loader: Callable[..., list[dict[str, Any]]] = load_subjects,
              rng: random.Random | None = None, sleep: Callable[[float], None] = time.sleep,
+             metrics: GameMetrics | None = None,
              ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Return verified candidates and the reasons others were dropped."""
+    """Return verified candidates and the reasons others were dropped.
+
+    `metrics`, when given, receives one entry per generated candidate. Returned
+    candidates stay open there, in the same order, for the caller to settle.
+    """
     language = "hi" if locale.lower().startswith("hi") else "en"
     pool = f"game:{pack_id}:{locale}"
     rng = rng or random.Random()
+    track = metrics if metrics is not None else GameMetrics(run_id="", pack_id=pack_id, locale=locale)
+
+    def stop(reason: str, earlier: list[str] | None = None) -> tuple[list[dict[str, Any]], list[str]]:
+        track.error(reason)
+        track.abandon(reason, stage="verification")
+        return [], [*(earlier or []), reason]
+
     subjects = []
     for attempt in range(2):
         try:
@@ -315,10 +328,11 @@ def generate(pack_id: str, locale: str, count: int, peers: list[dict[str, Any]],
             break
         except SourcesUnavailable:
             if attempt:
-                return [], ["sources-unavailable"]
+                return stop("sources-unavailable")
+            track.retries += 1
             sleep(ledger.budget.retry_backoff_seconds)
     if not subjects:
-        return [], ["no-new-subjects"]
+        return stop("no-new-subjects")
     used = {str(m.get("value")) for p in peers if p.get("locale") == locale for m in p.get("media") or [] if isinstance(m, dict)}
     taken, _ = known_names(peers)
     ledger.reserve(pool, PACKS[pack_id]["category"])
@@ -327,27 +341,42 @@ def generate(pack_id: str, locale: str, count: int, peers: list[dict[str, Any]],
         reply = _call(ledger, "generation", pool, generation_messages(pack_id, language, subjects, sorted(used)),
                       temperature=0.5, call=call, sleep=sleep)
         by_id = {s["id"]: s for s in subjects}
+        names = {s["id"]: s["name"] for s in subjects}
         items = []
+        tracked: list[Candidate] = []
         for raw in reply.get("items") if isinstance(reply.get("items"), list) else []:
+            sid = raw.get("subject") if isinstance(raw, dict) else None
+            sid = sid if isinstance(sid, str) else None
+            entry = track.add(names.get(sid, ""))
             item, reason = build(raw, by_id, pack_id, language, used)
             if item and _key(item["answer"]) in taken:
                 item, reason = None, "duplicate-answer"
             if item is None:
                 dropped.append(reason)
+                # Reporting only: name repeated subjects and clues as duplicates.
+                emoji = g._text(raw.get("emoji")).replace(" ", "") if isinstance(raw, dict) else ""
+                if reason == "unknown-subject" and sid in names:
+                    track.reject(entry, "build", "duplicate-subject")
+                elif reason == "invalid-emoji" and emoji in used:
+                    track.reject(entry, "build", "duplicate-clue")
+                else:
+                    track.reject(entry, "build", reason)
                 continue
             by_id.pop(item["subject"]["id"])
             used.add(item["emoji"])
             items.append(item)
+            tracked.append(entry)
         if not items:
             return [], dropped
         checked = _call(ledger, "verification", pool, verification_messages(pack_id, language, items),
                         temperature=0, call=call, sleep=sleep)
     except BudgetExhausted as exc:
-        return [], [*dropped, str(exc)]
+        return stop(str(exc), dropped)
     except g.ModelError as exc:
         # Nothing unverified leaves here; the caller decides whether the run failed.
-        return [], [*dropped, f"model-failed: {exc}"[:160]]
+        return stop(f"model-failed: {exc}"[:160], dropped)
     finally:
+        track.retries += sum(1 for r in ledger.records if r.pool == pool and r.retry)
         ledger.release(pool)
     results = checked.get("results") if isinstance(checked.get("results"), list) else []
     verdicts = {r.get("id"): r for r in results if isinstance(r, dict) and type(r.get("id")) is int}
@@ -356,6 +385,11 @@ def generate(pack_id: str, locale: str, count: int, peers: list[dict[str, Any]],
         reason = judge(item, verdicts.get(i), language)
         if reason:
             dropped.append(reason)
+            track.reject(tracked[i], "verification", reason)
         else:
             out.append(to_item(item, pack_id, locale, language))
+            tracked[i].item_id, tracked[i].label = out[-1]["id"], str(out[-1].get("answer") or "")[:120]
+            if len(out) > count:
+                tracked[i].validated = True
+                track.settle(tracked[i], "surplus", stage="selection")
     return out[:count], dropped

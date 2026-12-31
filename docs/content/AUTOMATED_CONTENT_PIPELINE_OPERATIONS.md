@@ -76,3 +76,49 @@ Do not lower quality or factual-verification gates just to make a pool green. If
 ## Operational metrics
 
 Track per run and per category/language: requested count, generated count, candidate rejection count by reason, staged count, published count, inventory before/after, model calls/cost, duration, retry count, and final status. Alert on failed runs, pool shortfalls, stale inventory, and repeated unproductive runs.
+
+## Pipeline selection
+
+The workflow requires `grounded-v2` through `REFRESH_PIPELINE`. A local run can pass `--pipeline`. Before anything is claimed, the script reads the generation catalogue and runtime config, and both must name the same pipeline. A timeout, dropped connection or incomplete catalogue is retried once after five seconds. If the catalogue still cannot be read, or either source names a different pipeline, the run stops without generating. The script never falls back to another pipeline.
+
+`POST /v1/admin/content/generation-plan` returns 409 `pipeline_mismatch` when the requested pipeline is not the active one. A request without `pipeline` counts as `legacy`.
+
+Every execution writes `refresh-report.json`, including executions that stop early. `pipeline` and `pipelineSelection` show what was required and what ran. `generationOutcome` describes feed generation separately from the workflow result: `generated`, `idle`, `partial`, `failed`, `not-started`, `disabled` or `dry-run`. `execution.refreshId` (`gha-<run>-<attempt>`) ties the report to its workflow run. `disabled` requires an explicit `scheduleEnabled: false`; an incomplete runtime config is `not-started`. When the planner refuses because scheduling was turned off or its settings name another pipeline, mini-game replenishment is skipped too.
+
+## Schedule monitoring
+
+`.github/workflows/monitor-feed-refresh.yml` runs `scripts/monitor_feed_refresh.py` every three hours, independently of the refresh. It reads GitHub Actions history, each run's report and runtime config. It never starts generation. The logic is in `backend/app/modules/content/schedule_monitor.py`.
+
+Scheduled checks are off until the repository variable `REFRESH_MONITOR_ALERTS` is set:
+
+- `observe` writes the step summary and the `refresh-monitor` artifact only.
+- `true` also fails the monitor job once for each new critical alert, so GitHub notifies the owner of the scheduled workflow.
+
+Exit code 1 means a new critical alert. Exit code 3, with a "Feed refresh monitor error" summary, means the monitor itself could not run the check, for example because the GitHub API failed.
+
+A manual dispatch works in either case. To check locally: `GITHUB_TOKEN=$(gh auth token) python scripts/monitor_feed_refresh.py --repo <owner/repo> --assume-enabled`.
+
+A run counts as successful only when its report says `generated` or `idle`. A green workflow without a report is `unreported`. Runs from before scheduling was last enabled are ignored.
+
+| Alert | Raised when |
+|---|---|
+| `missed-runs` | No scheduled run for 2.5 times the usual gap, kept between 12 and 24 hours |
+| `consecutive-failures` | Two scheduled runs in a row failed to generate |
+| `run-incomplete` | A run was cancelled, timed out, ran over 60 minutes or left an unfinished report |
+| `stale-success` | The latest run failed and the last success is older than the gap limit plus four hours |
+| `unexpected-pipeline` | The latest run executed a different pipeline |
+| `workflow-disabled`, `no-runs` | GitHub disabled the workflow, or no scheduled run exists |
+| `runtime-config-unavailable` | Runtime config could not be read twice |
+| `unreported-success`, `workflow-failed-after-generation`, `no-new-content`, `cron-mismatch` | Warnings shown in the summary only |
+
+A slot is listed as missed four hours after it was due. GitHub often starts this workflow two to four hours late and skips slots, so a single missed slot does not alert. Start delay is measured from the most recent slot, which understates delays longer than four hours.
+
+Raised alerts are kept in the `refresh-monitor-state` artifact and are not repeated until they resolve. The monitor depends on GitHub Actions itself, so a full Actions outage also delays its alerts.
+
+## Mini-game metrics
+
+Each mini-game job records `generated`, `validated`, `published`, `rejected`, `held`, `surplus` and `failed`, with its run ID, refresh ID, pack and language. `generated` equals the sum of the five outcomes. `validated` overlaps them and counts candidates that passed the local checks. `surplus` candidates exceeded the requested count, and `failed` candidates were left undecided by an infrastructure error. Job-level problems such as an exhausted budget appear under `errors` and are not counted as rejected candidates.
+
+Exact reasons are grouped into `source-unavailable`, `outdated-verification-rule`, `duplicate`, `quality`, `verification`, `format`, `budget`, `model`, `supply` and `publication`. The full detail is in `games` in the refresh report. Totals and a shortened detail list are stored on the generation run, and up to six generation-stage rejections per job are added to the rejection log.
+
+`GET /v1/admin/content/game-inventory` explains each hidden approved item in `rejected`, with `category`, `storedRuleVersion` and `currentRuleVersion`. An item verified under an older rule is reported as `outdated-verification-rule`. This diagnosis does not change or retire items.
